@@ -28,7 +28,7 @@ $('#gl').addEventListener('webglcontextrestored', () => { P.ok = true; document.
 function semTresD(msg) { document.body.classList.add('sem3d'); aviso(msg); }
 function aviso(html) { const a = $('#aviso'); a.innerHTML = html; a.hidden = !html; }
 $('#voltar').hidden = dados.modo !== 'web';   // no celular, a tela abre de dentro do app do Orbit
-$('#segModo').textContent = dados.modo === 'pc' ? 'mesa holográfica · PC' : dados.modo === 'demo' ? 'demonstração' : 'mesa holográfica · celular';
+$('#segModo').textContent = dados.modo === 'pc' ? 'mesa holográfica · PC' : dados.modo === 'demo' ? 'demonstração' : `mesa holográfica · ${celular ? 'celular' : 'navegador'}`;
 
 function medirTudo() { medir($('#fx'), $('#stage'), $('#voice')); ajustarTamanho(P.S.w, P.S.h); desenharMini(); }
 addEventListener('resize', medirTudo);
