@@ -1,0 +1,222 @@
+// App Sexta-feira: a mesa holográfica da Friday. Amarra o palco 3D (holo.js), os modelos (modelos.js), a camada 2D
+// (orbe, partículas, onda), as cenas (cenas/*.js) e os dados reais (dados.js: ponte do Orbit no PC, app do celular).
+// Cada cena: criar(dados) -> { g, U, frame(t, dt, h), labels?(h), atualizar?(dados), finished, tag, credito }.
+// A cena muda sozinha com o que a Friday está fazendo (evento "sexta" quando ela usa agenda, trânsito ou música;
+// palavras do pedido para hora e treino) e também pelos botões embaixo do palco (ou teclas 1–5, 0 = orbe).
+import { THREE, P, iniciar, ajustarTamanho, descartar } from './holo.js';
+import { preCarregar } from './modelos.js';
+import { C, medir, desenhar, soltar } from './camada2d.js';
+import * as dados from './dados.js';
+import { montarAgenda } from './cenas/agenda.js';
+
+const $ = (s) => document.querySelector(s);
+const celular = matchMedia('(pointer: coarse)').matches || Math.min(innerWidth, innerHeight) < 600;
+const CENAS = {
+  agenda: () => import('./cenas/agenda.js'), musica: () => import('./cenas/musica.js'), relogio: () => import('./cenas/relogio.js'),
+  rota: () => import('./cenas/rota.js'), treino: () => import('./cenas/treino.js'),
+};
+const VOLTA_AO_ORBE = 60;   // segundos com a cena terminada e parada até ela recolher e o orbe voltar
+let nomeAssistente = 'SEXTA-FEIRA', alvoEnergia = .7;
+
+// ---------- Palco ----------
+let tem3d = iniciar($('#gl'), { celular });
+if (!tem3d) semTresD('Este aparelho não abriu o 3D (WebGL). Os dados continuam aqui embaixo.');
+$('#gl').addEventListener('webglcontextlost', (e) => { e.preventDefault(); P.ok = false; semTresD('O 3D parou (placa de vídeo ocupada). Tentando voltar…'); });
+$('#gl').addEventListener('webglcontextrestored', () => { P.ok = true; document.body.classList.remove('sem3d'); aviso(''); });
+function semTresD(msg) { document.body.classList.add('sem3d'); aviso(msg); }
+function aviso(html) { const a = $('#aviso'); a.innerHTML = html; a.hidden = !html; }
+$('#segModo').textContent = dados.modo === 'pc' ? 'mesa holográfica · PC' : dados.modo === 'demo' ? 'demonstração' : 'mesa holográfica · celular';
+
+function medirTudo() { medir($('#fx'), $('#stage'), $('#voice')); ajustarTamanho(P.S.w, P.S.h); desenharMini(); }
+addEventListener('resize', medirTudo);
+new ResizeObserver(medirTudo).observe($('#stage'));
+
+// ---------- Cenas ----------
+let atual = null, pedido = 0, cenaPedida = 'orbe';
+
+async function dadosDa(nome, extra) {
+  if (nome === 'agenda') { const r = await dados.obter('agenda'); if (r.connected === false) throw new Error('Google Agenda não conectada nas Configurações do Orbit'); return montarAgenda(r.events || []); }
+  if (nome === 'musica') { const m = await dados.obter('media');
+    return { titulo: m.title || '', artista: m.artist || '', album: m.album || '', capa: m.art || (m.yt && m.yt.thumb_hq) || '', tocando: !!m.playing, app: m.app || '', pos: m.position, dur: m.duration }; }
+  if (nome === 'rota') return dados.obter('sexta/rota', extra || {});
+  if (nome === 'treino') return dados.obter('sexta/treino');
+  return { agora: new Date() };
+}
+
+export async function mostrar(nome, extra = null) {
+  ultimos.push([new Date().toTimeString().slice(0, 8), 'mostrar', nome]);
+  cenaPedida = nome;
+  document.querySelectorAll('#dock button').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.cena === nome)));
+  if (nome === 'orbe' || !CENAS[nome]) { if (atual) atual.out = true; acender(null); return; }
+  const meu = ++pedido;
+  $('#holoTag').innerHTML = `HOLO · <b>${nome}</b> · carregando…`; $('#holoTag').style.opacity = .9;
+  try {
+    const d = await dadosDa(nome, extra);
+    if (meu !== pedido) return;
+    preencher(nome, d); acender(nome); aviso('');
+    if (!P.ok) return;   // sem 3D: só o cartão
+    if (atual && !atual.out && atual.nome === nome && atual.atualizar && !extra) { await atual.atualizar(d); return; }
+    const h = await (await CENAS[nome]()).criar(d);
+    if (meu !== pedido) { descartar(h.g); return; }
+    Object.assign(h, { vis: 0, reveal: 0, out: false, nome, prev: atual, fim: 0 });
+    if (atual) atual.out = true;
+    P.scene.add(h.g); atual = h;
+    $('#credito').textContent = h.credito || '';
+  } catch (e) {
+    if (meu !== pedido) return;
+    console.error('cena', nome, e);
+    $('#holoTag').style.opacity = 0;
+    if (e instanceof dados.SemPareamento) aviso('Este aparelho ainda não está pareado. Abra o <b>app da Friday</b> neste celular e pareie com o código das Configurações do Orbit.');
+    else aviso(`Não consegui abrir <b>${nome}</b>: ${String(e.message || e).replace(/[<>]/g, '')}`);
+  }
+}
+
+function desenharHolo(t, dt) {
+  for (let h = atual; h; h = h.prev) {
+    const alvo = h.out ? 0 : C.modo === 'word' ? (h.city ? .3 : .12) : 1;   // palavra no palco: o holograma recua
+    h.vis += (alvo - h.vis) * (h.out ? .08 : .05);
+    if (!h.out) h.reveal = Math.min(1, h.reveal + dt * (h.city ? .3 : .45));
+    h.U.uOpacity.value = h.vis; if (h.out) h.U.uReveal.value = h.reveal * h.vis; h.U.uTime.value = t;
+  }
+  // as que já sumiram saem da cena e liberam a memória (geometria, materiais, texturas da capa e dos textos)
+  for (let h = atual; h; h = h.prev) while (h.prev && h.prev.out && h.prev.vis < .02) { const velho = h.prev; h.prev = velho.prev; descartar(velho.g); }
+  while (atual && atual.out && atual.vis < .02) { const velho = atual; atual = velho.prev; descartar(velho.g); }
+  if (atual && !atual.out) {
+    if (atual.finished && !atual.fim) atual.fim = t;
+    if (atual.fim && t - atual.fim > VOLTA_AO_ORBE) mostrar('orbe');
+  }
+  $('#holoTag').style.opacity = atual && !atual.out ? .9 : 0;
+  if (atual && !atual.out) $('#holoTag').innerHTML = atual.tag || '';
+  $('#credito').style.opacity = atual && !atual.out ? .7 : 0;
+  if (!atual) { P.renderer.clear(); return; }
+  const cam = P.cam, longe = !!atual.city;   // cidade: metros, câmera a quilômetros; o resto: alguns metros
+  if (cam.near !== (longe ? 1 : .01)) { cam.near = longe ? 1 : .01; cam.far = longe ? 2e6 : 400; cam.updateProjectionMatrix(); }
+  try {
+    atual.frame(t, dt, atual);
+    P.renderer.render(P.scene, cam);
+    if (atual.labels) atual.labels(atual);
+  } catch (e) { console.error('quadro da cena', atual.nome, e); atual.out = true; }
+}
+
+// ---------- Cartões (dados também sem 3D) ----------
+function acender(nome) { document.querySelectorAll('.card').forEach((c) => c.classList.toggle('on', c.id === 'c-' + nome)); }
+const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
+let rotaCartao = null;
+function preencher(nome, d) {
+  if (nome === 'agenda') {
+    $('#aTitulo').textContent = `Agenda · ${d.dia.toLowerCase()}`; $('#aConta').textContent = d.rotulo;
+    $('#aItens').innerHTML = d.itens.length ? d.itens.map((it) => `<div class="it${it.done ? ' done' : ''}"><b>${esc(it.h)}</b><div class="box"></div><span>${esc(it.t)}</span></div>`).join('')
+      : '<div class="it"><span>Nada marcado.</span></div>';
+  } else if (nome === 'musica') {
+    $('#mTrack').textContent = d.titulo || 'Nada tocando'; $('#mSub').textContent = [d.artista, d.album].filter(Boolean).join(' · ');
+    $('#mApp').textContent = (d.app || '').replace(/\.exe$/i, '').split(/[\\/.!]/).pop().toUpperCase().slice(0, 12);
+    const img = $('#mArt'); img.hidden = !d.capa; if (d.capa) img.src = d.capa;
+    $('#mProg').style.width = d.dur ? Math.min(100, (d.pos || 0) / d.dur * 100) + '%' : '0';
+    $('#mNote').textContent = 'toca-discos: Mateusz Kołakowski (CC BY)';
+  } else if (nome === 'rota') {
+    const R = rotaCartao = d, km = (m) => (m / 1000).toFixed(m < 100000 ? 1 : 0).replace('.', ','), hm = (m) => m >= 60 ? `${Math.floor(m / 60)} h ${String(m % 60).padStart(2, '0')}` : `${m} min`;
+    $('#rTitle').textContent = `${R.origem || 'daqui'} → ${R.destino || 'casa'} · TomTom`; $('#rKm').textContent = km(R.comprimento_m) + ' KM';
+    $('#rMin').textContent = hm(R.min_agora); $('#rSub').textContent = R.atraso_min > 1 ? `${R.atraso_min} min a mais pelo trânsito` : 'trânsito livre';
+    $('#rDelay').textContent = '+' + R.atraso_min + ' min'; $('#rDelay').classList.toggle('hot', R.atraso_min > 1); $('#rFree').textContent = hm(R.min_livre);
+    $('#rEta').textContent = new Date(Date.now() + R.min_agora * 60000).toTimeString().slice(0, 5);
+    $('#rNote').textContent = `trânsito medido às ${(R.medido || '').split(' ').pop()} · de carro`;
+    desenharMini();
+  } else if (nome === 'treino') {
+    $('#tDia').textContent = (d.dia || '').toUpperCase();
+    $('#tTexto').textContent = d.texto || 'Sem treino na Rotina.md';
+    $('#tPassos').textContent = d.passos && d.passos.length ? d.passos.map((p) => p.nome.toLowerCase()).join(' · ') : d.texto ? 'grupo não reconhecido' : `escreva "- Treino: peito e tríceps" em ${d.dia} na Rotina.md`;
+  }
+}
+function desenharMini() {
+  const c = $('#mini'), R = rotaCartao; if (!R || !R.rota) return;
+  const r = c.getBoundingClientRect(); if (!r.width) return;
+  const dpr = Math.min(2, devicePixelRatio || 1); if (c.width !== Math.round(r.width * dpr)) { c.width = r.width * dpr; c.height = r.height * dpr; }
+  const m = c.getContext('2d'), pts = R.rota; m.setTransform(dpr, 0, 0, dpr, 0, 0); m.clearRect(0, 0, r.width, r.height);
+  let x0 = 1e9, x1 = -1e9, z0 = 1e9, z1 = -1e9; for (const [x, z] of pts) { x0 = Math.min(x0, x); x1 = Math.max(x1, x); z0 = Math.min(z0, z); z1 = Math.max(z1, z); }
+  const k = Math.min((r.width - 16) / (x1 - x0 || 1), (r.height - 16) / (z1 - z0 || 1)), ox = (r.width - (x1 - x0) * k) / 2, oz = (r.height - (z1 - z0) * k) / 2;
+  const P2 = ([x, z]) => [ox + (x - x0) * k, oz + (z - z0) * k];
+  m.lineWidth = 2; m.strokeStyle = '#ff9a2e'; m.globalAlpha = .9; m.beginPath(); pts.forEach((q, i) => { const [a, b] = P2(q); i ? m.lineTo(a, b) : m.moveTo(a, b); }); m.stroke();
+  m.strokeStyle = '#ff3b1f'; m.lineWidth = 3; (R.lentos || []).forEach((s) => { m.beginPath(); let on = false;
+    (R.indices || []).forEach((ix, i) => { if (ix >= s.de && ix <= s.ate) { const [a, b] = P2(pts[i]); on ? m.lineTo(a, b) : m.moveTo(a, b); on = true; } }); m.stroke(); });
+  const pos = atual && atual.nome === 'rota' ? atual.miniPos : -1;
+  if (pos >= 0) { const [a, b] = P2(pts[Math.min(pts.length - 1, Math.floor(pos * (pts.length - 1)))]); m.fillStyle = '#fff'; m.shadowColor = '#ff7a12'; m.shadowBlur = 10; m.beginPath(); m.arc(a, b, 3.5, 0, Math.PI * 2); m.fill(); }
+}
+const DIAS = ['domingo', 'segunda', 'terça', 'quarta', 'quinta', 'sexta', 'sábado'];
+function relogioTopo() {
+  const d = new Date(), hh = d.toTimeString().slice(0, 8);
+  $('#segHora').textContent = `${DIAS[d.getDay()]} · ${hh}`; $('#hHora').textContent = hh;
+  $('#hData').textContent = d.toLocaleDateString('pt-BR', { weekday: 'long', day: 'numeric', month: 'long' });
+}
+setInterval(relogioTopo, 1000); relogioTopo();
+// No PC os cartões ficam todos à vista: preenche ao abrir e de tempos em tempos (o trajeto, só quando a cena dele não está aberta).
+async function atualizarCartoes() {
+  for (const nome of ['agenda', 'musica', 'treino', 'rota']) {
+    if (document.hidden || nome === cenaPedida) continue;
+    try { preencher(nome, await dadosDa(nome)); } catch (e) { if (e instanceof dados.SemPareamento) return; }
+  }
+}
+setTimeout(atualizarCartoes, 800); setInterval(atualizarCartoes, 5 * 60000);
+// música aberta: acompanha a troca de faixa e o play/pause (a cena troca a capa sem refazer o aparelho)
+setInterval(async () => {
+  if (cenaPedida !== 'musica' || document.hidden) return;
+  try { const d = await dadosDa('musica'); preencher('musica', d); if (atual && atual.nome === 'musica' && !atual.out && atual.atualizar) await atual.atualizar(d); } catch {}
+}, 5000);
+
+// ---------- Friday ao vivo ----------
+const ESTADOS = { idle: 'pronta', listening: 'ouvindo', thinking: 'pensando', speaking: 'falando' };
+// pedidos sem ferramenta (hora, treino) e reserva para quando o cérebro responde de memória
+const PALAVRAS = [[/\bque horas\b|\bhora certa\b|\bhoras s[aã]o\b/i, 'relogio'], [/\btreino\b|\bacademia\b|\bmalhar\b|\bmuscula/i, 'treino'],
+  [/\bagenda\b|\bcompromisso|\breuni[aã]o\b|\bo que (eu )?tenho\b/i, 'agenda'], [/\btr[aâ]nsito\b|\btrajeto\b|\bquanto tempo .* (at[eé]|pra|para)\b/i, 'rota'],
+  [/\bm[uú]sica\b|\btocando\b|\bspotify\b/i, 'musica']];
+let dicaEm = 0, legendaTimer = 0;
+function legenda(texto, quem) {
+  const cap = $('#caption'); clearInterval(legendaTimer);
+  if (quem === 'eu') { cap.innerHTML = `<span class="eu">${esc(texto)}</span>`; return; }
+  const ws = texto.split(/\s+/).filter(Boolean); cap.innerHTML = ws.map((w) => `<span class="w">${esc(w)}</span>`).join(' ');
+  const spans = [...cap.querySelectorAll('.w')]; let i = 0;
+  legendaTimer = setInterval(() => { if (i >= spans.length) return clearInterval(legendaTimer); spans[i++].classList.add('said'); }, 300);   // sem as marcas de tempo da voz: ~3 palavras/s
+}
+const ultimos = [];   // últimos eventos e trocas de cena (depuração: window.sexta.ultimos)
+function evento(ev) {
+  if (!ev || !ev.type) return;
+  if (ev.type !== 'level') { ultimos.push([new Date().toTimeString().slice(0, 8), ev.type, ev.cena || ev.state || (ev.text || '').slice(0, 60)]); ultimos.splice(0, ultimos.length - 30); }
+  if (ev.type === 'hello') { if (ev.assistente && ev.assistente.nome) nomeAssistente = ev.assistente.nome.toUpperCase(); $('#state').textContent = ESTADOS[ev.state] || 'pronta';
+    $('#segData').textContent = dados.modo === 'pc' ? 'dados ao vivo · ponte do Orbit' : 'dados ao vivo'; }
+  else if (ev.type === 'state') { $('#state').textContent = ESTADOS[ev.state] || ev.state; alvoEnergia = ev.state === 'speaking' ? 1.4 : ev.state === 'thinking' ? 1.0 : .7; }
+  else if (ev.type === 'level') alvoEnergia = .8 + Math.min(1.6, (ev.value || 0) * 1.8);
+  else if (ev.type === 'heard') { legenda(ev.text || '', 'eu'); const c = PALAVRAS.find(([re]) => re.test(ev.text || '')); if (c) mostrar(c[1]); }
+  else if (ev.type === 'reply') { legenda(ev.text || ''); if (Date.now() - dicaEm > 30000 && cenaPedida === 'orbe') { const c = PALAVRAS.slice(0, 2).find(([re]) => re.test(ev.text || '')); if (c) mostrar(c[1]); } }
+  else if (ev.type === 'sexta' && CENAS[ev.cena]) { dicaEm = Date.now(); mostrar(ev.cena, ev.cena === 'rota' && ev.destino ? { destino: ev.destino, origem: ev.origem || '' } : null); }
+  else if (ev.type === 'ponte') $('#segData').textContent = ev.ok ? 'dados ao vivo · ponte do Orbit' : 'Friday desligada · tentando de novo';
+}
+dados.ouvir(evento);
+
+// ---------- Controles ----------
+$('#dock').addEventListener('click', (e) => { const b = e.target.closest('button[data-cena]'); if (b) mostrar(b.dataset.cena); });
+addEventListener('keydown', (e) => {
+  if (e.target.closest('input, textarea') || e.ctrlKey || e.metaKey || e.altKey) return;
+  const k = { 1: 'agenda', 2: 'musica', 3: 'relogio', 4: 'rota', 5: 'treino', 0: 'orbe' }[e.key];
+  if (k) mostrar(k);
+  else if (e.key === 'f' || e.key === 'F') document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen().catch(() => {});
+});
+
+// ---------- Laço ----------
+let last = 0, t = 0;
+function quadro(now) {
+  const dt = Math.min(.05, (now - (last || now)) / 1000); last = now; t += dt * (.9 + P.energy * .3);
+  alvoEnergia += (.7 - alvoEnergia) * dt * .8;   // sem eventos de nível, a energia volta ao repouso
+  P.energy += (alvoEnergia - P.energy) * .08;
+  if (P.fx) { P.fx.globalCompositeOperation = 'source-over'; P.fx.clearRect(0, 0, C.W, C.H); }
+  if (P.ok) desenharHolo(now / 1000, dt);
+  else if (atual) { descartar(atual.g); atual = null; }
+  if (C.modo === 'word' && atual && !atual.out) soltar(true);
+  desenhar(t, !!(atual && !atual.out), nomeAssistente);
+  if (atual && atual.nome === 'rota' && !atual.out) desenharMini();
+  requestAnimationFrame(quadro);
+}
+medirTudo();
+if (tem3d) preCarregar();
+requestAnimationFrame(quadro);
+const inicial = (location.hash.match(/cena=(\w+)/) || [])[1];
+if (inicial) mostrar(inicial); else if (dados.modo === 'demo') mostrar('agenda');
+window.sexta = { mostrar, THREE, P, ultimos };   // depuração (DevTools)

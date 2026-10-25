@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://i.scdn.co https://i.ytimg.com; connect-src 'self' data: blob:">
+<meta name="theme-color" content="#04050a">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<title>Sexta-feira</title>
+<link rel="stylesheet" href="sexta.css">
+</head>
+<body>
+<div id="app">
+  <div id="top">
+    <b>SEXTA-FEIRA</b><span class="seg" id="segModo">mesa holográfica</span>
+    <span class="seg wide" id="segHora"></span><span class="seg wide" id="segData">conectando…</span>
+    <div id="state">pronta</div>
+  </div>
+  <div id="stage"><canvas id="gl" aria-hidden="true"></canvas><div class="frame"></div><div class="tag" id="holoTag"></div><div class="tag" id="credito"></div>
+    <div id="aviso" hidden></div></div>
+  <div id="voice"></div>
+  <div id="caption" aria-live="polite"></div>
+  <nav id="dock" aria-label="Cenas">
+    <button type="button" data-cena="agenda">Agenda</button>
+    <button type="button" data-cena="musica">Música</button>
+    <button type="button" data-cena="relogio">Hora</button>
+    <button type="button" data-cena="rota">Trajeto</button>
+    <button type="button" data-cena="treino">Treino</button>
+    <button type="button" data-cena="orbe" title="Só a Friday">Orbe</button>
+  </nav>
+  <div id="side">
+    <div class="card" id="c-agenda"><div class="lab"><span id="aTitulo">Agenda</span><i id="aConta"></i></div><div class="page" id="aItens"></div></div>
+    <div class="card" id="c-rota"><div class="lab"><span id="rTitle">Trajeto · TomTom</span><i id="rKm"></i></div>
+      <div class="row"><div style="min-width:0"><div class="big" id="rMin">—</div><div class="sub" id="rSub"></div></div></div>
+      <canvas id="mini" aria-hidden="true"></canvas>
+      <div class="stats"><div>atraso<b id="rDelay">—</b></div><div>sem trânsito<b id="rFree">—</b></div><div>chega<b id="rEta">—</b></div></div>
+      <div class="note" id="rNote"></div></div>
+    <div class="card" id="c-musica"><div class="lab">Tocando agora<i id="mApp"></i></div><div class="row">
+      <img class="art" id="mArt" alt="" hidden><div style="min-width:0;flex:1"><div class="big" style="font-size:20px" id="mTrack">—</div><div class="sub" id="mSub"></div>
+      <div class="prog"><i id="mProg"></i></div></div></div><div class="note" id="mNote"></div></div>
+    <div class="card" id="c-treino"><div class="lab">Treino de hoje<i id="tDia"></i></div><div class="big" style="font-size:20px" id="tTexto">—</div><div class="sub" id="tPassos"></div></div>
+    <div class="card" id="c-relogio"><div class="lab">Hora certa<i>AGORA</i></div><div class="big" id="hHora">—</div><div class="sub" id="hData"></div></div>
+  </div>
+</div>
+<canvas id="fx" aria-hidden="true"></canvas>
+<script type="module" src="js/app.js"></script>
+</body>
+</html>

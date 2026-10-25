@@ -23,7 +23,7 @@
     "copyright": "Orbit (beta)",
     "directories": { "output": "../build/dist", "buildResources": "build-assets" },
     "asar": false,
-    "files": ["main.js", "beta.js", "preload.js", "package.json", "island/**", "settings/**", "shared/**", "setup/**"],
+    "files": ["main.js", "beta.js", "preload.js", "package.json", "island/**", "settings/**", "shared/**", "setup/**", "sexta/**"],
     "extraResources": [
       { "from": "../build/core", "to": "core" },
       { "from": "../build/python", "to": "python" }

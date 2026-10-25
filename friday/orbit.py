@@ -50,7 +50,7 @@ def muted() -> bool:
 
 
 def publish(event_type: str, **data) -> None:
-    """event_type: state | level | notify | heard | reply | mute | show | timer."""
+    """event_type: state | level | notify | heard | reply | mute | show | timer | sexta (cena da tela holográfica)."""
     if event_type == "state":
         _state["state"] = data["state"]
     event = {"type": event_type, "t": time.time(), **data}
@@ -307,6 +307,20 @@ async def agenda(request: web.Request) -> web.Response:
             cached = cached or (0.0, [])
     done = _done()
     return web.json_response({"connected": True, "events": [{**e, "done": e.get("id") in done} for e in cached[1]]})
+
+
+async def sexta_treino(request: web.Request) -> web.Response:
+    """Treino do dia para a tela Sexta-feira (linha "Treino: ..." do dia na Rotina.md)."""
+    from . import sexta
+    return web.json_response(await asyncio.to_thread(sexta.treino))
+
+
+async def sexta_rota(request: web.Request) -> web.Response:
+    """Trajeto com trânsito para a tela Sexta-feira. ?destino=&origem= (nomes salvos, endereço ou lat,lon)."""
+    from . import sexta
+    o, d = sexta.trajeto_padrao()
+    q = request.query
+    return web.json_response(await asyncio.to_thread(sexta.rota, q.get("destino") or d, q.get("origem") or o))
 
 
 async def agenda_done(request: web.Request) -> web.Response:
@@ -735,6 +749,8 @@ async def start(send_to_telegram=None) -> None:
     app.router.add_post("/orbit/media/{action}", media_post)
     app.router.add_get("/orbit/agenda", agenda)
     app.router.add_post("/orbit/agenda/done", agenda_done)
+    app.router.add_get("/orbit/sexta/treino", sexta_treino)
+    app.router.add_get("/orbit/sexta/rota", sexta_rota)
     app.router.add_get("/orbit/reminders", reminders)
     app.router.add_get("/orbit/resolve", resolve_info)
     app.router.add_get("/orbit/timers", timers_get)

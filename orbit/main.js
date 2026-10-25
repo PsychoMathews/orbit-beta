@@ -8,6 +8,9 @@ const path = require('path');
 const { execFile } = require('child_process');
 const { MODULES, DEFAULTS, names, assist } = require('./shared/catalog');
 
+// Tela Sexta-feira (3D): mesmo executável, processo próprio com a placa de vídeo ligada (ver sexta/janela.js).
+if (process.argv.includes('--sexta')) { require('./sexta/janela'); return; }
+
 // Programa instalado (ou ORBIT_BETA=1): pasta e porta próprias, e o Orbit liga o bot sozinho (beta.js).
 const beta = require('./beta');
 if (beta.ON) app.setPath('userData', path.join(app.getPath('appData'), 'Orbit Beta'));
@@ -169,6 +172,15 @@ function createIsland() {
   setInterval(() => { if (island && !island.isDestroyed()) island.moveTop(); }, 5000);
 }
 
+// Abre a tela Sexta-feira (ou traz para a frente, se já está aberta: o processo dela tem trava de instância única).
+function openSexta() {
+  const args = app.isPackaged ? ['--sexta'] : [app.getAppPath(), '--sexta'];
+  const { spawn } = require('child_process');
+  const p = spawn(process.execPath, args, { detached: true, stdio: 'ignore', env: { ...process.env, ORBIT_PORT: String(PORT) } });
+  p.on('error', (e) => olog('Sexta-feira não abriu:', e.message));
+  p.unref();
+}
+
 function openSettings(page) {
   if (settingsWin && !settingsWin.isDestroyed()) {
     settingsWin.show(); settingsWin.focus();
@@ -205,6 +217,7 @@ function menuTemplate() {
     { label: muted ? 'Tirar do mudo' : 'Mudo', click: () => bridgePost('/orbit/mute') },
     { label: status.game ? '🎮 Desligar modo jogo' : '🎮 Modo jogo', click: () => bridgePost('/orbit/gamemode', { on: !status.game }) },
     { type: 'separator' },
+    { label: 'Sexta-feira (tela 3D)', click: () => openSexta() },
     { label: 'Configurações', click: () => openSettings() },
     ...(beta.ON ? [{ label: 'Refazer configuração', click: () => beta.openSetup() }] : []),
     { label: 'Recarregar a ilha', click: () => island && island.reload() },
@@ -766,6 +779,7 @@ function micShortcut() {
 }
 ipcMain.on('menu', () => Menu.buildFromTemplate(menuTemplate()).popup({ window: island }));
 ipcMain.on('open-settings', (_e, page) => openSettings(page));
+ipcMain.on('open-sexta', () => openSexta());
 ipcMain.on('open-url', (_e, url) => { if (/^https:\/\//.test(url)) shell.openExternal(url); });
 ipcMain.handle('bridge', (_e, method, p, body) => (p.startsWith('/orbit/') ? bridge(method, p, body) : null));
 ipcMain.handle('status', () => status);

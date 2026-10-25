@@ -1,0 +1,47 @@
+// De onde vêm os dados: no PC, pela ponte do Orbit (preload da janela: window.sextaPonte -> 127.0.0.1:8788/orbit/...);
+// no celular, pelo app do iPhone (friday/mobile.py: /api/..., com o cookie do pareamento). ?demo=1 usa dados de exemplo.
+const ponte = window.sextaPonte;
+const demo = new URLSearchParams(location.search).has('demo');
+export const modo = ponte ? 'pc' : demo ? 'demo' : 'web';
+
+export class SemPareamento extends Error {}
+
+export async function obter(caminho, query = {}) {
+  const qs = Object.keys(query).length ? '?' + new URLSearchParams(query) : '';
+  if (modo === 'demo') return DEMO[caminho];
+  if (modo === 'pc') {
+    const r = await ponte.get(`/orbit/${caminho}${qs}`);
+    if (r && r.erroPonte) throw new Error(r.erroPonte);
+    return r;
+  }
+  const r = await fetch(`/api/${caminho}${qs}`, { credentials: 'same-origin', cache: 'no-store' });
+  if (r.status === 401) throw new SemPareamento('aparelho não pareado');
+  if (!r.ok) throw new Error(`${caminho}: ${r.status}`);
+  return r.json();
+}
+
+// Eventos da Friday ao vivo: state, level, heard, reply, sexta (dica de cena)...
+export function ouvir(cb) {
+  if (modo === 'pc') return ponte.onEvento(cb);
+  if (modo === 'demo') return;
+  let es, espera = 1000;
+  const abrir = () => {
+    es = new EventSource('/api/events', { withCredentials: true });
+    es.onmessage = (m) => { espera = 1000; try { cb(JSON.parse(m.data)); } catch {} };
+    es.onerror = () => { es.close(); setTimeout(abrir, espera = Math.min(espera * 2, 30000)); };
+  };
+  abrir();
+}
+
+// Exemplo para abrir sem a Friday ligada (desenvolvimento e prévia).
+const hoje = new Date(), em = (h, m) => { const d = new Date(hoje); d.setHours(h, m, 0, 0); return d.toISOString(); };
+const DEMO = {
+  agenda: { connected: true, events: [{ id: '1', title: 'Treino', start: em(23, 0), done: false }, { id: '2', title: 'Revisar cortes do GTA 6', start: em(23, 30) },
+    { id: '3', title: 'Organizar agenda semanal', start: em(23, 50) }] },
+  media: { title: 'Let It Happen', artist: 'Tame Impala', album: 'Currents', playing: true,
+    art: 'data:image/svg+xml,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256"><defs><linearGradient id="a" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#3b2bd9"/><stop offset=".5" stop-color="#e2306c"/><stop offset="1" stop-color="#ffb000"/></linearGradient></defs><rect width="256" height="256" fill="url(#a)"/><circle cx="128" cy="128" r="60" fill="none" stroke="#fff" stroke-width="10"/></svg>') },
+  'sexta/treino': { dia: 'Segunda', texto: 'peito e tríceps', descanso: false,
+    passos: [{ nome: 'PEITO', grupos: ['Peito'], lado: 0 }, { nome: 'TRÍCEPS', grupos: ['Triceps'], lado: 1 }] },
+  'sexta/rota': { tipo: 'cidade', origem: 'trabalho', destino: 'casa', comprimento_m: 3400, min_agora: 11, min_livre: 10, atraso_min: 1, medido: 'exemplo',
+    rota: [[0, 0], [300, -200], [650, -260], [900, -700], [1200, -900], [1500, -1600], [1650, -2100]], indices: [0, 1, 2, 3, 4, 5, 6], lentos: [{ de: 3, ate: 4 }] },
+};

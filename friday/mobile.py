@@ -1071,6 +1071,8 @@ async def start() -> None:
     r.add_post("/api/media/{action}", orbit.media_post)
     r.add_get("/api/agenda", orbit.agenda)
     r.add_post("/api/agenda/done", orbit.agenda_done)
+    r.add_get("/api/sexta/treino", orbit.sexta_treino)
+    r.add_get("/api/sexta/rota", orbit.sexta_rota)
     r.add_get("/api/reminders", orbit.reminders)
     r.add_post("/api/reminders/{action}", reminders_post)
     r.add_get("/api/timers", orbit.timers_get)

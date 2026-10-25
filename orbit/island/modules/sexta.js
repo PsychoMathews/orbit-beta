@@ -14,6 +14,7 @@ Orbit.register({
           </div>
           <button class="btn round primary tint" id="sx-talk" title="Falar">${icon('mic', 18)}</button>
           <button class="btn round" id="sx-mute" title="Mudo">${icon('micOff', 18)}</button>
+          <button class="btn round" id="sx-tela" title="Abrir a tela 3D (Sexta-feira)">${icon('spark', 18)}</button>
         </div>
         <div class="card" style="flex:1;min-height:0;overflow-y:auto" id="sx-log">
           <div class="empty" style="padding:18px 0">Pergunte qualquer coisa: agenda, e-mails, o PC, um timer…</div>
@@ -26,6 +27,7 @@ Orbit.register({
     this.$ = (s) => view.querySelector(s);
     this.$('#sx-talk').onclick = () => api.post('/orbit/trigger');
     this.$('#sx-mute').onclick = () => api.post('/orbit/mute');
+    this.$('#sx-tela').onclick = () => window.orbit.openSexta();
     const input = this.$('#sx-input');
     input.addEventListener('mousedown', () => api.focus(true));
     input.addEventListener('blur', () => api.focus(false));
