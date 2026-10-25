@@ -39,12 +39,13 @@ addEventListener('resize', medirTudo);
 new ResizeObserver(medirTudo).observe($('#stage'));
 
 // ---------- Cenas ----------
-let atual = null, pedido = 0, cenaPedida = 'orbe';
+let atual = null, pedido = 0, cenaPedida = 'orbe', ultimaRota = {};
 
 async function dadosDa(nome, extra) {
   if (nome === 'agenda') { const r = await dados.obter('agenda'); if (r.connected === false) throw new Error('Google Agenda não conectada nas Configurações do Orbit'); return montarAgenda(r.events || []); }
   if (nome === 'musica') return dados.obter('sexta/musica');   // Spotify (capa grande) ou o player do Windows
-  if (nome === 'rota') return dados.obter('sexta/rota', extra || {});
+  if (nome === 'rota') { const q = {}; for (const k of ['destino', 'origem']) if (extra && extra[k]) q[k] = extra[k]; if (celular) q.leve = '1';
+    ultimaRota = q; return dados.obter('sexta/rota', q); }
   if (nome === 'treino') return dados.obter('sexta/treino');
   return extra || { agora: new Date() };
 }
@@ -160,8 +161,10 @@ function preencher(nome, d) {
     $('#rMin').textContent = hm(R.min_agora); $('#rSub').textContent = R.atraso_min > 1 ? `${R.atraso_min} min a mais pelo trânsito` : 'trânsito livre';
     $('#rDelay').textContent = '+' + R.atraso_min + ' min'; $('#rDelay').classList.toggle('hot', R.atraso_min > 1); $('#rFree').textContent = hm(R.min_livre);
     $('#rEta').textContent = new Date(Date.now() + R.min_agora * 60000).toTimeString().slice(0, 5);
-    $('#rNote').textContent = `trânsito medido às ${(R.medido || '').split(' ').pop()} · de carro`;
+    $('#rNote').textContent = `trânsito medido às ${(R.medido || '').split(' ').pop()} · de carro` + ({ baixando: ' · baixando o mapa 3D da região (alguns minutos, só da primeira vez)…', indisponivel: ' · mapa 3D indisponível (falta o duckdb)' }[R.mapa] || '');
     desenharMini();
+    clearTimeout(preencher.mapa);   // mapa baixando: confere de novo daqui a pouco (caso o aviso de pronto se perca)
+    if (R.mapa === 'baixando') preencher.mapa = setTimeout(() => { if (cenaPedida === 'rota') mostrar('rota', { ...ultimaRota, refazer: true }); }, 45000);
   } else if (nome === 'treino') {
     $('#tDia').textContent = (d.dia || '').toUpperCase();
     $('#tTexto').textContent = d.texto || 'Sem treino na Rotina.md';
@@ -248,6 +251,8 @@ function evento(ev) {
     if (Date.now() - dicaEm > 30000 && cenaDoPedido) mostrar(cenaDoPedido);
     else if (cenaPedida === 'cerebro') setTimeout(() => { if (cenaPedida === 'cerebro') mostrar('orbe'); }, 2500);
     cenaDoPedido = null; }
+  else if (ev.type === 'sexta' && ev.mapa) {   // o mapa 3D da região terminou de baixar: remonta o trajeto se ele está na tela
+    if (cenaPedida === 'rota') mostrar('rota', { ...ultimaRota, refazer: true }); }
   else if (ev.type === 'sexta' && CENAS[ev.cena]) { dicaEm = Date.now(); mostrar(ev.cena, ev.cena === 'rota' && ev.destino ? { destino: ev.destino, origem: ev.origem || '' } : null); }
   else if (ev.type === 'ponte') online(ev.ok ? true : false);
 }

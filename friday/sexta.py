@@ -118,7 +118,25 @@ def _ponto(lugar: str, perto: str = "") -> str:
     return f"{p['lat']},{p['lon']}"
 
 
-def rota(destino: str, origem: str) -> dict:
+def rota(destino: str, origem: str, leve: bool = False) -> dict:
+    """Trajeto (ver _rota) com a maquete da cidade em volta, se já baixada; se falta, baixa em segundo plano e avisa a
+    tela (evento sexta, mapa=True) para ela pedir de novo."""
+    from . import mapa, orbit
+    out = _rota(destino, origem)
+    if "erro" in out:
+        return out
+    ks, origem0 = out.pop("_ladrilhos"), out.pop("_origem")
+    if out["tipo"] != "cidade":   # viagem longa: a mesa é o estado, sem prédios
+        return out
+    if not mapa.faltando(ks):
+        return {**out, **mapa.montar(ks, *origem0, out["rota"], out["mesa"], leve), "mapa": "pronto"}
+    if not mapa.disponivel():
+        return {**out, "mapa": "indisponivel"}
+    mapa.baixar(ks, lambda: orbit.publish("sexta", cena="rota", mapa=True, destino=destino, origem=origem))   # se já está baixando, só segue
+    return {**out, "mapa": "baixando"}
+
+
+def _rota(destino: str, origem: str) -> dict:
     """Rota de carro com trânsito agora: {tipo, origem, destino, comprimento_m, min_agora, min_livre, atraso_min,
     rota:[[x,z]...] em metros (origem em 0,0; z para o sul), indices, lentos:[{de, ate}], medido}."""
     if not config.TOMTOM_API_KEY:
@@ -126,7 +144,7 @@ def rota(destino: str, origem: str) -> dict:
     chave = (origem.strip().lower(), destino.strip().lower())
     hit = _rotas.get(chave)
     if hit and time.time() - hit[0] < 90:
-        return hit[1]
+        return dict(hit[1])
     try:
         o = _ponto(origem)
         r = httpx.get(f"https://api.tomtom.com/routing/1/calculateRoute/{o}:{_ponto(destino, o)}/json", timeout=20, params={
@@ -155,8 +173,15 @@ def rota(destino: str, origem: str) -> dict:
            "atraso_min": round(s.get("trafficDelayInSeconds", 0) / 60),
            "rota": [xy[i] for i in idx], "indices": idx, "lentos": lentos, "predios": [],
            "medido": datetime.now(TZ).strftime("%d/%m %H:%M")}
+    # a mesa (quadrado em volta do trajeto, mínimo 2,4 km) e os ladrilhos do mapa que cobrem a faixa da rota
+    xs, zs = [p[0] for p in out["rota"]], [p[1] for p in out["rota"]]
+    cx, cz, half = (min(xs) + max(xs)) / 2, (min(zs) + max(zs)) / 2, max(1200, max(max(xs) - min(xs), max(zs) - min(zs)) / 2 * 1.3)
+    out["mesa"] = [round(cx - half), round(cz - half), round(cx + half), round(cz + half)]
+    from . import mapa
+    out["_origem"] = (lat0, lon0)
+    out["_ladrilhos"] = mapa.ladrilhos([pts[i] for i in range(0, len(pts), max(1, len(pts) // 300))] + [pts[-1]])
     _rotas[chave] = (time.time(), out)
-    return out
+    return dict(out)
 
 
 def trajeto_padrao() -> tuple[str, str]:

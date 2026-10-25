@@ -329,7 +329,7 @@ async def sexta_rota(request: web.Request) -> web.Response:
     from . import sexta
     o, d = sexta.trajeto_padrao()
     q = request.query
-    return web.json_response(await asyncio.to_thread(sexta.rota, q.get("destino") or d, q.get("origem") or o))
+    return web.json_response(await asyncio.to_thread(sexta.rota, q.get("destino") or d, q.get("origem") or o, q.get("leve") == "1"))
 
 
 async def agenda_done(request: web.Request) -> web.Response:
