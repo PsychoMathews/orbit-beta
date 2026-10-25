@@ -20,6 +20,10 @@ export const REGISTRO = {
     credito: 'Relógio: BlackCube (CC BY)' },
   anatomia: { arquivo: 'anatomia.glb', escala: { altura: 2.3 }, nos: { corpo: 'Corpo_base' },
     credito: 'Anatomia: Ruslan Gadzhiev (CC BY)' },
+  // nuvem de pontos (POINTS), 17 cm, um nó por região; sem material: a cena pinta
+  cerebro: { arquivo: 'cerebro.glb', escala: 13, nos: { frontal: 'Lobo_frontal', cerebelo: 'Cerebelo' }, credito: 'Cérebro: Terrie Simmons-Ehrhardt (CC BY)' },
+  // 25 cm, nariz para +z; COLOR_0 = máscara de brilho (R olhos, G lábios, B sobrancelhas)
+  rosto: { arquivo: 'rosto.glb', escala: 8, nos: { rosto: 'Rosto' } },
 };
 
 const BASE = new URL('../', import.meta.url);
@@ -39,7 +43,7 @@ function baixar(nome) {
     const reg = REGISTRO[nome], pasta = P.celular ? 'cel' : 'pc';
     const p = carregador().loadAsync(new URL(`modelos/${pasta}/${reg.arquivo}`, BASE).href).then((gltf) => {
       gltf.scene.traverse((o) => {
-        if (o.geometry) { o.geometry.userData.cache = true; if (!o.geometry.attributes.normal) o.geometry.computeVertexNormals(); }
+        if (o.geometry) { o.geometry.userData.cache = true; if (o.isMesh && !o.geometry.attributes.normal) o.geometry.computeVertexNormals(); }
       });
       return gltf.scene;
     });
@@ -53,7 +57,8 @@ function baixar(nome) {
 export function preCarregar(nomes = Object.keys(REGISTRO)) { for (const n of nomes) baixar(n).catch((e) => console.warn('modelo', n, e)); }
 
 // Uma cópia pronta para a cena: { raiz (já em pé, na escala e com a base em y = 0, centrada em x/z), nos, caixa }.
-export async function modelo(nome, { centrar = true } = {}) {
+// naBase: false mantém a origem do modelo (o rosto gira em volta da origem dele).
+export async function modelo(nome, { centrar = true, naBase = true } = {}) {
   const reg = REGISTRO[nome];
   if (!reg) throw new Error(`modelo desconhecido: ${nome}`);
   const original = await baixar(nome), copia = original.clone(true);
@@ -65,7 +70,7 @@ export async function modelo(nome, { centrar = true } = {}) {
   eixo.scale.setScalar(k);
   caixa = new THREE.Box3().setFromObject(raiz);
   const c = caixa.getCenter(new THREE.Vector3());
-  eixo.position.set(centrar ? -c.x : 0, -caixa.min.y, centrar ? -c.z : 0);   // base em y = 0
+  eixo.position.set(centrar ? -c.x : 0, naBase ? -caixa.min.y : 0, centrar ? -c.z : 0);   // base em y = 0
   raiz.updateMatrixWorld(true);
   const nos = {};
   for (const [k2, n] of Object.entries(reg.nos || {})) {

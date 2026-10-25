@@ -8,7 +8,7 @@ const path = require('path');
 const { execFile } = require('child_process');
 const { MODULES, DEFAULTS, names, assist } = require('./shared/catalog');
 
-// Tela Sexta-feira (3D): mesmo executável, processo próprio com a placa de vídeo ligada (ver sexta/janela.js).
+// Tela 3D (holograma): mesmo executável, processo próprio com a placa de vídeo ligada (ver sexta/janela.js).
 if (process.argv.includes('--sexta')) { require('./sexta/janela'); return; }
 
 // Programa instalado (ou ORBIT_BETA=1): pasta e porta próprias, e o Orbit liga o bot sozinho (beta.js).
@@ -172,12 +172,12 @@ function createIsland() {
   setInterval(() => { if (island && !island.isDestroyed()) island.moveTop(); }, 5000);
 }
 
-// Abre a tela Sexta-feira (ou traz para a frente, se já está aberta: o processo dela tem trava de instância única).
+// Abre a tela 3D (ou traz para a frente, se já está aberta: o processo dela tem trava de instância única).
 function openSexta() {
   const args = app.isPackaged ? ['--sexta'] : [app.getAppPath(), '--sexta'];
   const { spawn } = require('child_process');
   const p = spawn(process.execPath, args, { detached: true, stdio: 'ignore', env: { ...process.env, ORBIT_PORT: String(PORT) } });
-  p.on('error', (e) => olog('Sexta-feira não abriu:', e.message));
+  p.on('error', (e) => olog('Tela 3D não abriu:', e.message));
   p.unref();
 }
 
@@ -217,7 +217,7 @@ function menuTemplate() {
     { label: muted ? 'Tirar do mudo' : 'Mudo', click: () => bridgePost('/orbit/mute') },
     { label: status.game ? '🎮 Desligar modo jogo' : '🎮 Modo jogo', click: () => bridgePost('/orbit/gamemode', { on: !status.game }) },
     { type: 'separator' },
-    { label: 'Sexta-feira (tela 3D)', click: () => openSexta() },
+    { label: 'Tela 3D (holograma)', click: () => openSexta() },
     { label: 'Configurações', click: () => openSettings() },
     ...(beta.ON ? [{ label: 'Refazer configuração', click: () => beta.openSetup() }] : []),
     { label: 'Recarregar a ilha', click: () => island && island.reload() },

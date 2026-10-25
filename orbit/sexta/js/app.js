@@ -1,4 +1,4 @@
-// App Sexta-feira: a mesa holográfica da Friday. Amarra o palco 3D (holo.js), os modelos (modelos.js), a camada 2D
+// Tela 3D do Orbit: a mesa holográfica da assistente. Amarra o palco 3D (holo.js), os modelos (modelos.js), a camada 2D
 // (orbe, partículas, onda), as cenas (cenas/*.js) e os dados reais (dados.js: ponte do Orbit no PC, app do celular).
 // Cada cena: criar(dados) -> { g, U, frame(t, dt, h), labels?(h), atualizar?(dados), finished, tag, credito }.
 // Um palco só: a Friday é o orbe e decide o que mostrar pelo assunto (evento "sexta" quando ela usa agenda, trânsito
@@ -15,9 +15,10 @@ const celular = matchMedia('(pointer: coarse)').matches || Math.min(innerWidth, 
 const CENAS = {
   agenda: () => import('./cenas/agenda.js'), musica: () => import('./cenas/musica.js'), relogio: () => import('./cenas/relogio.js'),
   rota: () => import('./cenas/rota.js'), treino: () => import('./cenas/treino.js'),
+  cerebro: () => import('./cenas/cerebro.js'), rosto: () => import('./cenas/rosto.js'),
 };
 const VOLTA_AO_ORBE = 60;   // segundos com a cena terminada e parada até ela recolher e o orbe voltar
-let nomeAssistente = 'SEXTA-FEIRA', alvoEnergia = .7;
+let nomeAssistente = 'ORBIT', alvoEnergia = .7;   // o nome vem do bot (assistente.json), no "hello"
 
 // ---------- Palco ----------
 let tem3d = iniciar($('#gl'), { celular });
@@ -42,7 +43,7 @@ async function dadosDa(nome, extra) {
     return { titulo: m.title || '', artista: m.artist || '', album: m.album || '', capa: m.art || (m.yt && m.yt.thumb_hq) || '', tocando: !!m.playing, app: m.app || '', pos: m.position, dur: m.duration }; }
   if (nome === 'rota') return dados.obter('sexta/rota', extra || {});
   if (nome === 'treino') return dados.obter('sexta/treino');
-  return { agora: new Date() };
+  return extra || { agora: new Date() };
 }
 
 export async function mostrar(nome, extra = null) {
@@ -170,10 +171,13 @@ setInterval(async () => {
 // ---------- Friday ao vivo ----------
 const ESTADOS = { idle: 'pronta', listening: 'ouvindo', thinking: 'pensando', speaking: 'falando' };
 // pedidos sem ferramenta (hora, treino) e reserva para quando o cérebro responde de memória
-const PALAVRAS = [[/\bque horas\b|\bhora certa\b|\bhoras s[aã]o\b/i, 'relogio'], [/\btreino\b|\bacademia\b|\bmalhar\b|\bmuscula/i, 'treino'],
-  [/\bagenda\b|\bcompromisso|\breuni[aã]o\b|\bo que (eu )?tenho\b/i, 'agenda'], [/\btr[aâ]nsito\b|\btrajeto\b|\bquanto tempo .* (at[eé]|pra|para)\b/i, 'rota'],
+const PALAVRAS = [[/\bcomo voc[eê] [eé](?![a-zà-ú])|\bseu rosto\b|\bsua cara\b/i, 'rosto'], [/\bque horas\b|\bhora certa\b|\bhoras s[aã]o\b/i, 'relogio'], [/\btreino\b|\bacademia\b|\bmalhar\b|\bmuscula/i, 'treino'],
+  [/\bagenda\b|\bcompromisso|\breuni[aã]o\b|\bo que (eu )?tenho\b/i, 'agenda'], [/\btr[aâ]nsito\b|\btrajeto\b|\bquanto tempo .* (at[eé]|pra|para)(?![a-zà-ú])/i, 'rota'],
   [/\bm[uú]sica\b|\btocando\b|\bspotify\b/i, 'musica']];
-let dicaEm = 0, legendaTimer = 0;
+// enquanto ela pensa: o cérebro, com a região da tarefa acesa (pela pergunta)
+const TAREFAS = [[/agenda|compromisso|reuni|amanh[aã]|hoje/i, 'agenda'], [/m[uú]sica|tocando|spotify/i, 'musica'], [/tr[aâ]nsito|rota|trajeto|chegar|caminho/i, 'rota'],
+  [/treino|academia|m[uú]scul/i, 'treino'], [/urgente|r[aá]pido|socorro/i, 'urgente'], [/foto|imagem|v[ií]deo|print/i, 'imagem'], [/triste|feliz|cansad|ansios|humor/i, 'humor']];
+let dicaEm = 0, legendaTimer = 0, oQueEleDisse = '', cenaDoPedido = null;
 function legenda(texto, quem) {
   const cap = $('#caption'); clearInterval(legendaTimer);
   if (quem === 'eu') { cap.innerHTML = `<span class="eu">${esc(texto)}</span>`; return; }
@@ -185,12 +189,17 @@ const ultimos = [];   // últimos eventos e trocas de cena (depuração: window.
 function evento(ev) {
   if (!ev || !ev.type) return;
   if (ev.type !== 'level') { ultimos.push([new Date().toTimeString().slice(0, 8), ev.type, ev.cena || ev.state || (ev.text || '').slice(0, 60)]); ultimos.splice(0, ultimos.length - 30); }
-  if (ev.type === 'hello') { if (ev.assistente && ev.assistente.nome) nomeAssistente = ev.assistente.nome.toUpperCase(); $('#state').textContent = ESTADOS[ev.state] || 'pronta';
+  if (ev.type === 'hello') { if (ev.assistente && ev.assistente.nome) { nomeAssistente = P.nome = ev.assistente.nome.toUpperCase(); $('#marca').textContent = nomeAssistente; document.title = ev.assistente.nome; } $('#state').textContent = ESTADOS[ev.state] || 'pronta';
     $('#segData').textContent = dados.modo === 'pc' ? 'dados ao vivo · ponte do Orbit' : 'dados ao vivo'; }
-  else if (ev.type === 'state') { $('#state').textContent = ESTADOS[ev.state] || ev.state; alvoEnergia = ev.state === 'speaking' ? 1.4 : ev.state === 'thinking' ? 1.0 : .7; }
+  else if (ev.type === 'state') { $('#state').textContent = ESTADOS[ev.state] || ev.state; alvoEnergia = ev.state === 'speaking' ? 1.4 : ev.state === 'thinking' ? 1.0 : .7;
+    if (ev.state === 'thinking' && Date.now() - dicaEm > 4000) mostrar('cerebro', { tarefa: (TAREFAS.find(([re]) => re.test(oQueEleDisse)) || [0, 'agenda'])[1] }); }
   else if (ev.type === 'level') alvoEnergia = .8 + Math.min(1.6, (ev.value || 0) * 1.8);
-  else if (ev.type === 'heard') { legenda(ev.text || '', 'eu'); const c = PALAVRAS.find(([re]) => re.test(ev.text || '')); if (c) mostrar(c[1]); }
-  else if (ev.type === 'reply') { legenda(ev.text || ''); if (Date.now() - dicaEm > 30000 && cenaPedida === 'orbe') { const c = PALAVRAS.slice(0, 2).find(([re]) => re.test(ev.text || '')); if (c) mostrar(c[1]); } }
+  else if (ev.type === 'heard') { legenda(ev.text || '', 'eu'); oQueEleDisse = ev.text || ''; const c = PALAVRAS.find(([re]) => re.test(oQueEleDisse)); cenaDoPedido = c ? c[1] : null; }
+  else if (ev.type === 'reply') {   // a resposta chegou: a cena do assunto (se a ferramenta já não trouxe), senão o cérebro recolhe
+    legenda(ev.text || '');
+    if (Date.now() - dicaEm > 30000 && cenaDoPedido) mostrar(cenaDoPedido);
+    else if (cenaPedida === 'cerebro') setTimeout(() => { if (cenaPedida === 'cerebro') mostrar('orbe'); }, 2500);
+    cenaDoPedido = null; }
   else if (ev.type === 'sexta' && CENAS[ev.cena]) { dicaEm = Date.now(); mostrar(ev.cena, ev.cena === 'rota' && ev.destino ? { destino: ev.destino, origem: ev.origem || '' } : null); }
   else if (ev.type === 'ponte') $('#segData').textContent = ev.ok ? 'dados ao vivo · ponte do Orbit' : 'Friday desligada · tentando de novo';
 }
@@ -204,7 +213,7 @@ document.querySelectorAll('.card').forEach((c) => { c.tabIndex = 0; c.addEventLi
 $('#dock').addEventListener('click', (e) => { const b = e.target.closest('button[data-cena]'); if (b) mostrar(b.dataset.cena); });
 addEventListener('keydown', (e) => {
   if (e.target.closest('input, textarea') || e.ctrlKey || e.metaKey || e.altKey) return;
-  const k = { 1: 'agenda', 2: 'musica', 3: 'relogio', 4: 'rota', 5: 'treino', 0: 'orbe' }[e.key];
+  const k = { 1: 'agenda', 2: 'musica', 3: 'relogio', 4: 'rota', 5: 'treino', 6: 'cerebro', 7: 'rosto', 0: 'orbe' }[e.key];
   if (k) mostrar(k);
   else if (e.key === 'c' || e.key === 'C') $('#dock').hidden = !$('#dock').hidden;
   else if (e.key === 'f' || e.key === 'F') document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen().catch(() => {});
@@ -229,4 +238,4 @@ if (tem3d) preCarregar();
 requestAnimationFrame(quadro);
 const inicial = (location.hash.match(/cena=(\w+)/) || [])[1];
 if (inicial) mostrar(inicial); else if (dados.modo === 'demo') mostrar('agenda');
-window.sexta = { mostrar, THREE, P, ultimos };   // depuração (DevTools)
+window.sexta = { mostrar, evento, THREE, P, ultimos };   // depuração (DevTools)

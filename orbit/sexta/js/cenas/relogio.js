@@ -42,7 +42,7 @@ export async function criar() {
   marcas.add(segs(UL, ML, ENERGY[4], .7), segs(UL, MI, '#ffffff', .95), segs(UL, JW, ENERGY[1], 1));
   for (const [txt, h] of [['12', 0], ['6', 6], ['9', 9]]) { const a = Math.PI / 2 - h / 12 * TAU, m = textMesh(UL, txt, 0, 0, .15, 0, { color: '#ffffff', glow: '', weight: 800 });
     m.position.set(Math.cos(a) * .76 - m.width / 2 + .02, Math.sin(a) * .76, 0); m.write.value = 1; marcas.add(m); }
-  const marca = textMesh(UL, 'SEXTA-FEIRA', 0, 0, .06, 0, { color: '#ffc27a', glow: '', weight: 700 }); marca.position.set(-marca.width / 2 + .01, .42, 0); marca.write.value = 1; marcas.add(marca);
+  const marca = textMesh(UL, P.nome || 'ORBIT', 0, 0, .06, 0, { color: '#ffc27a', glow: '', weight: 700 }); marca.position.set(-marca.width / 2 + .01, .42, 0); marca.write.value = 1; marcas.add(marca);
   nos.mostrador.add(marcas);
   // disco da data: números 1–31; o do dia para na janela das 3 h (+x) quando o disco gira +2π(dia-1)/31
   nos.data.traverse((o) => { if (o.isMesh) o.material = fillMat(0x1a120a, .7, true); });

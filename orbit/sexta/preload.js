@@ -1,4 +1,4 @@
-// Ponte da tela Sexta-feira (PC): só leitura das rotas /orbit/ do bot e os eventos ao vivo. Ver janela.js.
+// Ponte da tela 3D (PC): só leitura das rotas /orbit/ do bot e os eventos ao vivo. Ver janela.js.
 const { contextBridge, ipcRenderer } = require('electron');
 
 contextBridge.exposeInMainWorld('sextaPonte', {

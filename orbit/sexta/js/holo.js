@@ -1,4 +1,4 @@
-// Núcleo 3D da Sexta-feira: renderizador, câmera, materiais de holograma (pontos e arestas que se materializam de baixo
+// Núcleo 3D da tela holográfica: renderizador, câmera, materiais de holograma (pontos e arestas que se materializam de baixo
 // para cima, com varredura), textos em luz, enquadramento pela caixa do objeto e descarte de memória ao trocar de cena.
 // Veio do protótipo (scratchpad/jarvis da sessão de design); aqui em módulo, com three r170 local.
 import * as THREE from '../vendor/three.module.min.js';
@@ -21,7 +21,7 @@ export function iniciar(canvas, { celular }) {
   try {
     P.renderer = new THREE.WebGLRenderer({ canvas, alpha: true, antialias: true, powerPreference: 'high-performance' });
   } catch (e) {
-    console.warn('Sexta-feira: sem WebGL', e);
+    console.warn('Tela 3D: sem WebGL', e);
     return false;
   }
   P.renderer.setClearColor(0x000000, 0);

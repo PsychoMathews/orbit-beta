@@ -14,7 +14,7 @@ Orbit.register({
           </div>
           <button class="btn round primary tint" id="sx-talk" title="Falar">${icon('mic', 18)}</button>
           <button class="btn round" id="sx-mute" title="Mudo">${icon('micOff', 18)}</button>
-          <button class="btn round" id="sx-tela" title="Abrir a tela 3D (Sexta-feira)">${icon('spark', 18)}</button>
+          <button class="btn round" id="sx-tela" title="Abrir a tela 3D">${icon('spark', 18)}</button>
         </div>
         <div class="card" style="flex:1;min-height:0;overflow-y:auto" id="sx-log">
           <div class="empty" style="padding:18px 0">Pergunte qualquer coisa: agenda, e-mails, o PC, um timer…</div>

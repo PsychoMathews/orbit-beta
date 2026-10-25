@@ -310,13 +310,13 @@ async def agenda(request: web.Request) -> web.Response:
 
 
 async def sexta_treino(request: web.Request) -> web.Response:
-    """Treino do dia para a tela Sexta-feira (linha "Treino: ..." do dia na Rotina.md)."""
+    """Treino do dia para a tela 3D do Orbit (linha "Treino: ..." do dia na Rotina.md)."""
     from . import sexta
     return web.json_response(await asyncio.to_thread(sexta.treino))
 
 
 async def sexta_rota(request: web.Request) -> web.Response:
-    """Trajeto com trânsito para a tela Sexta-feira. ?destino=&origem= (nomes salvos, endereço ou lat,lon)."""
+    """Trajeto com trânsito para a tela 3D do Orbit. ?destino=&origem= (nomes salvos, endereço ou lat,lon)."""
     from . import sexta
     o, d = sexta.trajeto_padrao()
     q = request.query

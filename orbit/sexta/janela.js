@@ -1,4 +1,4 @@
-// Processo da tela Sexta-feira: o mesmo executável do Orbit, aberto com --sexta (main.js desvia para cá antes de tudo).
+// Processo da tela 3D (holograma da assistente): o mesmo executável do Orbit, aberto com --sexta (main.js desvia para cá antes de tudo).
 // Processo separado de propósito: o Orbit desliga a aceleração da placa de vídeo (a ilha transparente ficava preta em
 // algumas NVIDIA) e o 3D precisa dela. Aqui a placa fica ligada, com pasta de dados própria (dois processos do Electron
 // não podem dividir a mesma) e uma janela normal, que dá para pôr em tela cheia (F11) ou em outro monitor.
@@ -15,8 +15,8 @@ const RAIZ = __dirname;
 const TIPOS = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.wasm': 'application/wasm',
   '.glb': 'model/gltf-binary', '.png': 'image/png', '.jpg': 'image/jpeg', '.svg': 'image/svg+xml', '.txt': 'text/plain' };
 
-app.setPath('userData', path.join(app.getPath('appData'), beta.ON ? 'Orbit Beta' : 'orbit', 'sexta-feira'));
-app.setName('Sexta-feira');
+app.setPath('userData', path.join(app.getPath('appData'), beta.ON ? 'Orbit Beta' : 'orbit', 'tela-3d'));
+app.setName('Orbit tela 3D');
 protocol.registerSchemesAsPrivileged([{ scheme: 'sexta', privileges: { standard: true, secure: true, supportFetchAPI: true, corsEnabled: true, stream: true } }]);
 
 let win = null;
@@ -82,7 +82,7 @@ function deNovo() {
 
 function abrir() {
   win = new BrowserWindow({
-    width: 1440, height: 900, minWidth: 360, minHeight: 560, title: 'Sexta-feira', backgroundColor: '#04050a', autoHideMenuBar: true, show: false,
+    width: 1440, height: 900, minWidth: 360, minHeight: 560, title: 'Tela 3D', backgroundColor: '#04050a', autoHideMenuBar: true, show: false,
     icon: app.isPackaged ? undefined : path.join(RAIZ, '..', 'build-assets', 'icon.png'),
     webPreferences: { preload: path.join(RAIZ, 'preload.js'), backgroundThrottling: true },
   });
@@ -98,7 +98,7 @@ function abrir() {
     if (i.key === 'F12' || (i.control && i.shift && i.key.toLowerCase() === 'i')) win.webContents.toggleDevTools();
     if (i.key === 'F5' || (i.control && i.key.toLowerCase() === 'r')) win.webContents.reload();
   });
-  win.webContents.on('render-process-gone', (_e, d) => { console.error('Sexta-feira: a página caiu', d.reason); setTimeout(() => win && !win.isDestroyed() && win.reload(), 1500); });
+  win.webContents.on('render-process-gone', (_e, d) => { console.error('Tela 3D: a página caiu', d.reason); setTimeout(() => win && !win.isDestroyed() && win.reload(), 1500); });
   win.on('closed', () => { win = null; });
 }
 

@@ -1,4 +1,4 @@
-"""Dados da tela holográfica (app Sexta-feira, orbit/sexta): treino do dia e trajeto com trânsito.
+"""Dados da tela holográfica (tela 3D do Orbit, orbit/sexta): treino do dia e trajeto com trânsito.
 
 Agenda e música a tela já pega das rotas que a ilha usa (/orbit/agenda e /orbit/media). Aqui fica só o que faltava:
 - treino: a linha "Treino: ..." do dia na Rotina.md do cofre, traduzida em grupos musculares do modelo de anatomia;
