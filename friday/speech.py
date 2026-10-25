@@ -23,6 +23,27 @@ def _unit(m: re.Match) -> str:
     return f"{number} {UNITS[unit]}"
 
 
+# Russo em cirílico (as palavras que a Sexta-feira solta): vira a pronúncia escrita em português, senão a voz
+# pula ou soletra. As conhecidas têm a pronúncia certa; o resto passa letra a letra.
+RUSSO = {
+    "боже мой": "bôje moí", "привет": "priviêt", "хорошо": "rrarashô", "плохо": "plôrra", "молодец": "moladietsi",
+    "да": "dá", "нет": "niét", "спасибо": "ispaissiba", "пока": "paka", "конечно": "kaniechna",
+}
+CIRILICO = dict(zip("абвгдеёжзийклмнопрстуфхцчшщъыьэюя",
+                    ["a", "b", "v", "g", "d", "ie", "io", "j", "z", "i", "i", "k", "l", "m", "n", "o", "p", "r",
+                     "s", "t", "u", "f", "rr", "ts", "tch", "ch", "ch", "", "i", "", "é", "iu", "ia"]))
+
+
+def _russo(m: re.Match) -> str:
+    w = m.group(0).lower()
+    if w in RUSSO:
+        out = RUSSO[w]
+    else:
+        out = "".join(CIRILICO.get(ch, ch) for ch in w)
+        out = "r" + out[2:] if out.startswith("rr") else out  # "r" no começo já soa como o х russo
+    return out[:1].upper() + out[1:] if m.group(0)[:1].isupper() else out
+
+
 MESES = ["janeiro", "fevereiro", "março", "abril", "maio", "junho", "julho", "agosto", "setembro",
          "outubro", "novembro", "dezembro"]
 
@@ -45,6 +66,8 @@ def for_speech(text: str) -> str:
     # Emoji não se fala ("beber água 💧" virava "beber água, gota"): sai antes de tudo.
     t = "".join(ch for ch in t if unicodedata.category(ch) != "So" and ch not in "‍️︎"
                 and not "\U0001f3fb" <= ch <= "\U0001f3ff")  # tons de pele
+    t = t.replace("́", "")  # acento de tonicidade (приве́т)
+    t = re.sub(r"(?i)боже\s+мой|[а-яё]+", _russo, t)
     # Markdown e símbolos que a voz lê errado
     t = re.sub(r"[*_`#>|]+", "", t)
     t = re.sub(r"https?://\S+", "o link", t)
