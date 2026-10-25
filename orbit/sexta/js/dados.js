@@ -20,6 +20,17 @@ export async function obter(caminho, query = {}) {
   return r.json();
 }
 
+// Mandar algo para a Friday (pergunta, microfone, controle de mídia). corpo: objeto (JSON) ou Blob (áudio do celular).
+export async function enviar(caminho, corpo = {}) {
+  if (modo === 'demo') return { ok: true, reply: 'Estou no modo de demonstração: ligue a Friday para conversar de verdade.' };
+  if (modo === 'pc') return ponte.post(`/orbit/${caminho}`, corpo);
+  const blob = corpo instanceof Blob;
+  const r = await fetch(`/api/${caminho}`, { method: 'POST', credentials: 'same-origin', body: blob ? corpo : JSON.stringify(corpo),
+    headers: { 'Content-Type': blob ? corpo.type || 'application/octet-stream' : 'application/json' } });
+  if (r.status === 401) throw new SemPareamento('aparelho não pareado');
+  return r.json().catch(() => ({ ok: r.ok }));
+}
+
 // Eventos da Friday ao vivo: state, level, heard, reply, sexta (dica de cena)...
 export function ouvir(cb) {
   if (modo === 'pc') return ponte.onEvento(cb);
@@ -28,7 +39,7 @@ export function ouvir(cb) {
   const abrir = () => {
     es = new EventSource('/api/events', { withCredentials: true });
     es.onmessage = (m) => { espera = 1000; try { cb(JSON.parse(m.data)); } catch {} };
-    es.onerror = () => { es.close(); setTimeout(abrir, espera = Math.min(espera * 2, 30000)); };
+    es.onerror = () => { es.close(); cb({ type: 'ponte', ok: false }); setTimeout(abrir, espera = Math.min(espera * 2, 30000)); };
   };
   abrir();
 }
@@ -38,8 +49,8 @@ const hoje = new Date(), em = (h, m) => { const d = new Date(hoje); d.setHours(h
 const DEMO = {
   agenda: { connected: true, events: [{ id: '1', title: 'Treino', start: em(23, 0), done: false }, { id: '2', title: 'Revisar cortes do GTA 6', start: em(23, 30) },
     { id: '3', title: 'Organizar agenda semanal', start: em(23, 50) }] },
-  media: { title: 'Let It Happen', artist: 'Tame Impala', album: 'Currents', playing: true,
-    art: 'data:image/svg+xml,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256"><defs><linearGradient id="a" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#3b2bd9"/><stop offset=".5" stop-color="#e2306c"/><stop offset="1" stop-color="#ffb000"/></linearGradient></defs><rect width="256" height="256" fill="url(#a)"/><circle cx="128" cy="128" r="60" fill="none" stroke="#fff" stroke-width="10"/></svg>') },
+  'sexta/musica': { titulo: 'Let It Happen', artista: 'Tame Impala', album: 'Currents', tocando: true, pos: 80, dur: 467, app: 'Spotify',
+    capa: 'data:image/svg+xml,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256"><defs><linearGradient id="a" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#3b2bd9"/><stop offset=".5" stop-color="#e2306c"/><stop offset="1" stop-color="#ffb000"/></linearGradient></defs><rect width="256" height="256" fill="url(#a)"/><circle cx="128" cy="128" r="60" fill="none" stroke="#fff" stroke-width="10"/></svg>') },
   'sexta/treino': { dia: 'Segunda', texto: 'peito e tríceps', descanso: false,
     passos: [{ nome: 'PEITO', grupos: ['Peito'], lado: 0 }, { nome: 'TRÍCEPS', grupos: ['Triceps'], lado: 1 }] },
   'sexta/rota': { tipo: 'cidade', origem: 'trabalho', destino: 'casa', comprimento_m: 3400, min_agora: 11, min_livre: 10, atraso_min: 1, medido: 'exemplo',

@@ -14,7 +14,7 @@ export const v3 = (x, y, z) => new THREE.Vector3(x, y, z);
 THREE.ColorManagement.enabled = false;
 
 // Estado compartilhado do palco: preenchido por iniciar() e pelo app (retângulo do palco, energia da voz, camada 2D).
-export const P = { renderer: null, scene: null, cam: null, S: { x: 0, y: 0, w: 1, h: 1 }, fx: null, energy: .7, celular: false, ok: false };
+export const P = { renderer: null, scene: null, cam: null, alvo: new THREE.Vector3(), S: { x: 0, y: 0, w: 1, h: 1 }, fx: null, energy: .7, celular: false, ok: false };
 
 export function iniciar(canvas, { celular }) {
   P.celular = celular;
@@ -28,6 +28,9 @@ export function iniciar(canvas, { celular }) {
   P.renderer.outputColorSpace = THREE.LinearSRGBColorSpace;
   P.scene = new THREE.Scene();
   P.cam = new THREE.PerspectiveCamera(40, 1, .02, 2e7);
+  // guarda para onde a cena mandou a câmera olhar: é em volta desse ponto que o mouse gira (ver girar, em app.js)
+  const olhar = P.cam.lookAt.bind(P.cam);
+  P.cam.lookAt = (x, y, z) => { if (x.isVector3) P.alvo.copy(x); else P.alvo.set(x, y, z); olhar(P.alvo); };
   P.ok = true;
   return true;
 }

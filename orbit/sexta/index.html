@@ -13,14 +13,18 @@
 <body>
 <div id="app">
   <div id="top">
-    <a id="voltar" href="/" hidden>‹ Orbit</a><b id="marca">ORBIT</b><span class="seg" id="segModo">mesa holográfica</span>
-    <span class="seg wide" id="segHora"></span><span class="seg wide" id="segData">conectando…</span>
+    <a id="voltar" href="/" hidden>‹ Orbit</a><b id="marca">ORBIT</b><span class="seg online" id="segOnline"><i></i><span>conectando…</span></span>
+    <span class="seg wide" id="segHora"></span>
     <div id="state">pronta</div>
   </div>
   <div id="stage"><canvas id="gl" aria-hidden="true"></canvas><div class="frame"></div><div class="tag" id="holoTag"></div><div class="tag" id="credito"></div>
     <div id="aviso" hidden></div></div>
   <div id="voice"></div>
   <div id="caption" aria-live="polite"></div>
+  <form id="fala" autocomplete="off">
+    <input id="falaTexto" placeholder="Escreva para ela… (Enter)" aria-label="Pergunta">
+    <button type="button" id="falaMic" title="Falar (barra de espaço)" aria-label="Falar"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg></button>
+  </form>
   <nav id="dock" aria-label="Cenas" hidden>   <!-- oculto: a Friday escolhe a cena pela conversa (tecla C mostra, para testar) -->
     <button type="button" data-cena="agenda">Agenda</button>
     <button type="button" data-cena="musica">Música</button>
@@ -35,10 +39,13 @@
       <div class="row"><div style="min-width:0"><div class="big" id="rMin">—</div><div class="sub" id="rSub"></div></div></div>
       <canvas id="mini" aria-hidden="true"></canvas>
       <div class="stats"><div>atraso<b id="rDelay">—</b></div><div>sem trânsito<b id="rFree">—</b></div><div>chega<b id="rEta">—</b></div></div>
-      <div class="note" id="rNote"></div></div>
+      <div class="note" id="rNote"></div>
+      <form id="rForm" class="rform" autocomplete="off"><input id="rDe" placeholder="de (casa)" aria-label="Origem"><span>→</span>
+        <input id="rPara" placeholder="para onde?" aria-label="Destino"><button type="submit" aria-label="Calcular trajeto">ir</button></form></div>
     <div class="card" id="c-musica"><div class="lab">Tocando agora<i id="mApp"></i></div><div class="row">
       <img class="art" id="mArt" alt="" hidden><div style="min-width:0;flex:1"><div class="big" style="font-size:20px" id="mTrack">—</div><div class="sub" id="mSub"></div>
-      <div class="prog"><i id="mProg"></i></div></div></div><div class="note" id="mNote"></div></div>
+      <div class="prog"><i id="mProg"></i></div>
+      <div class="ctl"><button type="button" data-midia="previous" aria-label="Anterior">⏮</button><button type="button" data-midia="play_pause" aria-label="Tocar ou pausar">⏯</button><button type="button" data-midia="next" aria-label="Próxima">⏭</button></div></div></div><div class="note" id="mNote"></div></div>
     <div class="card" id="c-treino"><div class="lab">Treino de hoje<i id="tDia"></i></div><div class="big" style="font-size:20px" id="tTexto">—</div><div class="sub" id="tPassos"></div></div>
     <div class="card" id="c-relogio"><div class="lab">Hora certa<i>AGORA</i></div><div class="big" id="hHora">—</div><div class="sub" id="hData"></div></div>
   </div>

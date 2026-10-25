@@ -12,12 +12,16 @@
 html, body { margin: 0; height: 100%; overflow: hidden; background: var(--bg); color: var(--fg); font: 15px/1.4 var(--ui); -webkit-font-smoothing: antialiased; }
 #app { position: fixed; inset: 0; display: grid; gap: 10px;
   padding: calc(env(safe-area-inset-top, 0px) + 12px) max(16px, env(safe-area-inset-right, 0px)) calc(env(safe-area-inset-bottom, 0px) + 12px) max(16px, env(safe-area-inset-left, 0px));
-  grid-template: "top" auto "stage" minmax(0, 1fr) "voice" 56px "cap" auto "dock" auto "side" auto / minmax(0, 1fr); }
+  grid-template: "top" auto "stage" minmax(0, 1fr) "voice" 56px "cap" auto "fala" auto "dock" auto "side" auto / minmax(0, 1fr); }
 #top { grid-area: top; display: flex; align-items: center; gap: 10px; min-width: 0; }
 #voltar { font: 600 12px var(--mono); color: var(--energy-hi); text-decoration: none; padding: 6px 8px 6px 0; white-space: nowrap; }
 #top b { font-size: 13px; letter-spacing: 3px; font-weight: 700; white-space: nowrap; }
 #top .seg { font: 10.5px var(--mono); letter-spacing: 1.2px; color: var(--faint); text-transform: uppercase; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 #top .seg.wide { display: none; }
+#top .online { display: inline-flex; align-items: center; gap: 6px; color: var(--dim); }
+#top .online i { width: 7px; height: 7px; border-radius: 50%; background: var(--faint); }
+#top .online.on i { background: #3ddc84; box-shadow: 0 0 8px #3ddc84aa; } #top .online.on { color: var(--fg); }
+#top .online.off i { background: var(--jam); }
 #state { margin-left: auto; font: 11px var(--mono); letter-spacing: 1.6px; text-transform: uppercase; color: var(--energy-hi); white-space: nowrap; }
 #stage { grid-area: stage; position: relative; min-height: 0; }
 #stage canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
@@ -33,6 +37,15 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: var(--bg); c
 #caption .eu { color: var(--dim); }
 #caption .w { color: #ffffff3d; transition: color .18s; }
 #caption .w.said { color: #e9ecf1; }
+#fala { grid-area: fala; display: flex; gap: 8px; z-index: 3; }
+#fala input { flex: 1; min-width: 0; font: 15px var(--ui); color: var(--fg); background: var(--glass); border: 0; box-shadow: inset 0 0 0 1px var(--edge); border-radius: 999px; padding: 11px 16px; outline: none; }
+#fala input:focus { box-shadow: inset 0 0 0 1px var(--energy); }
+#falaMic { width: 44px; height: 44px; flex: none; border-radius: 50%; border: 0; display: grid; place-items: center; cursor: pointer; color: var(--bg); background: var(--energy); box-shadow: 0 0 18px #ff7a1255; }
+#falaMic.on { background: var(--jam); animation: pulso 1s ease-in-out infinite; }
+@keyframes pulso { 50% { box-shadow: 0 0 0 8px #ff3b1f33, 0 0 24px #ff3b1f88; } }
+.ctl { display: flex; gap: 6px; margin-top: 8px; }
+.ctl button { font-size: 14px; color: var(--fg); background: rgba(255,255,255,.06); border: 0; border-radius: 5px; padding: 5px 12px; cursor: pointer; }
+.ctl button:hover { background: rgba(255,255,255,.12); }
 #dock[hidden] { display: none; }
 #dock { grid-area: dock; display: flex; gap: 6px; overflow-x: auto; scrollbar-width: none; z-index: 3; }
 #dock::-webkit-scrollbar { display: none; }
@@ -77,6 +90,12 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: var(--bg); c
 .art { width: 60px; height: 60px; border-radius: 6px; flex: none; object-fit: cover; box-shadow: 0 0 22px #ff7a1255; }
 .prog { height: 3px; border-radius: 2px; background: rgba(255,255,255,.14); margin-top: 10px; overflow: hidden; }
 .prog i { display: block; height: 100%; width: 0; background: var(--energy); box-shadow: 0 0 8px var(--energy); }
+.rform { display: flex; gap: 6px; align-items: center; margin-top: 10px; }
+.rform input { flex: 1; min-width: 0; font: 13px var(--ui); color: var(--fg); background: rgba(255,255,255,.05); border: 0; box-shadow: inset 0 0 0 1px var(--edge);
+  border-radius: 5px; padding: 7px 9px; outline: none; }
+.rform input:focus { box-shadow: inset 0 0 0 1px var(--energy); }
+.rform span { color: var(--faint); }
+.rform button { font: 600 11px var(--mono); letter-spacing: 1px; text-transform: uppercase; color: var(--bg); background: var(--energy); border: 0; border-radius: 5px; padding: 8px 10px; cursor: pointer; }
 .note { font: 10px var(--mono); color: var(--faint); letter-spacing: .6px; margin-top: 8px; }
 @keyframes rise { from { opacity: 0; transform: translateY(20px) scale(.97); filter: blur(10px); } }
 /* Sem WebGL: o palco fica só com o orbe 2D e o cartão da cena aparece sempre. */
@@ -84,7 +103,7 @@ body.sem3d #gl { display: none; }
 
 /* PC (tela deitada): palco grande à esquerda; painéis de dados empilhados à direita, todos visíveis, o ativo aceso. */
 @media (min-width: 900px) and (min-aspect-ratio: 4/3) {
-  #app { gap: 12px 14px; grid-template: "top top" auto "stage side" minmax(0, 1fr) "voice side" 64px "cap side" auto "dock side" auto / minmax(0, 1fr) clamp(300px, 27vw, 380px); }
+  #app { gap: 12px 14px; grid-template: "top top" auto "stage side" minmax(0, 1fr) "voice side" 64px "cap side" auto "fala side" auto "dock side" auto / minmax(0, 1fr) clamp(300px, 27vw, 380px); }
   #top { border-bottom: 1px solid var(--line); padding-bottom: 10px; }
   #top .seg.wide { display: inline; padding-left: 12px; border-left: 1px solid var(--line); }
   .frame { border-color: var(--line); }

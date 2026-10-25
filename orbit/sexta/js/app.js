@@ -28,7 +28,11 @@ $('#gl').addEventListener('webglcontextrestored', () => { P.ok = true; document.
 function semTresD(msg) { document.body.classList.add('sem3d'); aviso(msg); }
 function aviso(html) { const a = $('#aviso'); a.innerHTML = html; a.hidden = !html; }
 $('#voltar').hidden = dados.modo !== 'web';   // no celular, a tela abre de dentro do app do Orbit
-$('#segModo').textContent = dados.modo === 'pc' ? 'mesa holográfica · PC' : dados.modo === 'demo' ? 'demonstração' : `mesa holográfica · ${celular ? 'celular' : 'navegador'}`;
+function online(estado) {   // "SEXTA-FEIRA ● online": a Friday está ligada e mandando os eventos?
+  const el = $('#segOnline'); el.classList.toggle('on', estado === true); el.classList.toggle('off', estado === false);
+  el.querySelector('span').textContent = estado === true ? 'online' : estado === false ? 'offline · tentando de novo' : dados.modo === 'demo' ? 'demonstração' : 'conectando…';
+}
+online(null);
 
 function medirTudo() { medir($('#fx'), $('#stage'), $('#voice')); ajustarTamanho(P.S.w, P.S.h); desenharMini(); }
 addEventListener('resize', medirTudo);
@@ -39,8 +43,7 @@ let atual = null, pedido = 0, cenaPedida = 'orbe';
 
 async function dadosDa(nome, extra) {
   if (nome === 'agenda') { const r = await dados.obter('agenda'); if (r.connected === false) throw new Error('Google Agenda não conectada nas Configurações do Orbit'); return montarAgenda(r.events || []); }
-  if (nome === 'musica') { const m = await dados.obter('media');
-    return { titulo: m.title || '', artista: m.artist || '', album: m.album || '', capa: m.art || (m.yt && m.yt.thumb_hq) || '', tocando: !!m.playing, app: m.app || '', pos: m.position, dur: m.duration }; }
+  if (nome === 'musica') return dados.obter('sexta/musica');   // Spotify (capa grande) ou o player do Windows
   if (nome === 'rota') return dados.obter('sexta/rota', extra || {});
   if (nome === 'treino') return dados.obter('sexta/treino');
   return extra || { agora: new Date() };
@@ -63,7 +66,7 @@ export async function mostrar(nome, extra = null) {
     if (meu !== pedido) { descartar(h.g); return; }
     Object.assign(h, { vis: 0, reveal: 0, out: false, nome, prev: atual, fim: 0 });
     if (atual) atual.out = true;
-    P.scene.add(h.g); atual = h;
+    P.scene.add(h.g); atual = h; zerarGiro();
     $('#credito').textContent = h.credito || '';
   } catch (e) {
     if (meu !== pedido) return;
@@ -96,9 +99,41 @@ function desenharHolo(t, dt) {
   if (cam.near !== (longe ? 1 : .01)) { cam.near = longe ? 1 : .01; cam.far = longe ? 2e6 : 400; cam.updateProjectionMatrix(); }
   try {
     atual.frame(t, dt, atual);
+    aplicarGiro();
     P.renderer.render(P.scene, cam);
     if (atual.labels) atual.labels(atual);
   } catch (e) { console.error('quadro da cena', atual.nome, e); atual.out = true; }
+}
+
+// ---------- Palco interativo (como no Blender) ----------
+// Arrastar gira em volta do que a cena está olhando; roda do mouse ou pinça dá zoom; dois cliques voltam ao normal.
+// A cena continua animando e enquadrando; o giro do usuário é somado por cima, depois de cada quadro dela.
+const giro = { yaw: 0, pitch: 0, zoom: 1, y: 0, p: 0, z: 1 }, toques = new Map();
+function zerarGiro() { giro.yaw = giro.pitch = 0; giro.zoom = 1; }
+const palco = $('#stage');
+palco.style.touchAction = 'none';
+palco.addEventListener('pointerdown', (e) => { if (e.target.closest('#aviso')) return; toques.set(e.pointerId, { x: e.clientX, y: e.clientY }); palco.setPointerCapture(e.pointerId); palco.style.cursor = 'grabbing'; });
+palco.addEventListener('pointermove', (e) => {
+  const t = toques.get(e.pointerId); if (!t) return;
+  if (toques.size === 1) { giro.yaw -= (e.clientX - t.x) * .008; giro.pitch -= (e.clientY - t.y) * .006; }
+  else if (toques.size === 2) { const [a, b] = [...toques.values()], antes = Math.hypot(a.x - b.x, a.y - b.y);
+    t.x = e.clientX; t.y = e.clientY; const [c, d] = [...toques.values()]; giro.zoom *= antes / Math.max(1, Math.hypot(c.x - d.x, c.y - d.y)); }
+  t.x = e.clientX; t.y = e.clientY;
+  giro.pitch = Math.max(-1.2, Math.min(1.2, giro.pitch)); giro.zoom = Math.max(.3, Math.min(3, giro.zoom));
+});
+const soltarToque = (e) => { toques.delete(e.pointerId); if (!toques.size) palco.style.cursor = ''; };
+palco.addEventListener('pointerup', soltarToque); palco.addEventListener('pointercancel', soltarToque);
+palco.addEventListener('wheel', (e) => { e.preventDefault(); giro.zoom = Math.max(.3, Math.min(3, giro.zoom * Math.exp(e.deltaY * .0012))); }, { passive: false });
+palco.addEventListener('dblclick', zerarGiro);
+function aplicarGiro() {
+  giro.y += (giro.yaw - giro.y) * .2; giro.p += (giro.pitch - giro.p) * .2; giro.z += (giro.zoom - giro.z) * .2;
+  if (Math.abs(giro.y) < 1e-4 && Math.abs(giro.p) < 1e-4 && Math.abs(giro.z - 1) < 1e-4) return;
+  const cam = P.cam, alvo = P.alvo.clone(), off = cam.position.clone().sub(alvo), cima = new THREE.Vector3(0, 1, 0);
+  off.applyAxisAngle(cima, giro.y);
+  const lado = off.clone().cross(cima); const elev = Math.asin(Math.max(-1, Math.min(1, off.y / off.length())));
+  const p = Math.max(-1.45 - elev, Math.min(1.45 - elev, giro.p));   // não passa do topo nem de baixo
+  if (lado.lengthSq() > 1e-9) off.applyAxisAngle(lado.normalize(), -p);
+  cam.position.copy(alvo).addScaledVector(off, giro.z); cam.lookAt(alvo);
 }
 
 // ---------- Cartões (dados também sem 3D) ----------
@@ -162,6 +197,19 @@ async function atualizarCartoes() {
   }
 }
 setTimeout(atualizarCartoes, 800); setInterval(atualizarCartoes, 5 * 60000);
+// Agenda sincronizada: confere a cada minuto e logo depois de cada resposta (ela pode ter marcado ou desmarcado algo).
+// Mudou: atualiza o cartão e, se a cena da agenda está aberta, refaz o holograma com os itens novos.
+let agendaVista = '';
+async function sincronizarAgenda() {
+  if (document.hidden) return;
+  try {
+    const d = await dadosDa('agenda'), chave = JSON.stringify(d);
+    if (chave === agendaVista) return;
+    const primeira = !agendaVista; agendaVista = chave; preencher('agenda', d);
+    if (!primeira && cenaPedida === 'agenda' && atual && atual.nome === 'agenda' && !atual.out) mostrar('agenda', { refazer: true });
+  } catch {}
+}
+setInterval(sincronizarAgenda, 60000); setTimeout(sincronizarAgenda, 1000);
 // música aberta: acompanha a troca de faixa e o play/pause (a cena troca a capa sem refazer o aparelho)
 setInterval(async () => {
   if (cenaPedida !== 'musica' || document.hidden) return;
@@ -190,31 +238,101 @@ function evento(ev) {
   if (!ev || !ev.type) return;
   if (ev.type !== 'level') { ultimos.push([new Date().toTimeString().slice(0, 8), ev.type, ev.cena || ev.state || (ev.text || '').slice(0, 60)]); ultimos.splice(0, ultimos.length - 30); }
   if (ev.type === 'hello') { if (ev.assistente && ev.assistente.nome) { nomeAssistente = P.nome = ev.assistente.nome.toUpperCase(); $('#marca').textContent = nomeAssistente; document.title = ev.assistente.nome; } $('#state').textContent = ESTADOS[ev.state] || 'pronta';
-    $('#segData').textContent = dados.modo === 'pc' ? 'dados ao vivo · ponte do Orbit' : 'dados ao vivo'; }
+    online(true); }
   else if (ev.type === 'state') { $('#state').textContent = ESTADOS[ev.state] || ev.state; alvoEnergia = ev.state === 'speaking' ? 1.4 : ev.state === 'thinking' ? 1.0 : .7;
     if (ev.state === 'thinking' && Date.now() - dicaEm > 4000) mostrar('cerebro', { tarefa: (TAREFAS.find(([re]) => re.test(oQueEleDisse)) || [0, 'agenda'])[1] }); }
   else if (ev.type === 'level') alvoEnergia = .8 + Math.min(1.6, (ev.value || 0) * 1.8);
   else if (ev.type === 'heard') { legenda(ev.text || '', 'eu'); oQueEleDisse = ev.text || ''; const c = PALAVRAS.find(([re]) => re.test(oQueEleDisse)); cenaDoPedido = c ? c[1] : null; }
   else if (ev.type === 'reply') {   // a resposta chegou: a cena do assunto (se a ferramenta já não trouxe), senão o cérebro recolhe
-    legenda(ev.text || '');
+    legenda(ev.text || ''); setTimeout(sincronizarAgenda, 4000);   // a agenda do Google leva uns segundos para refletir
     if (Date.now() - dicaEm > 30000 && cenaDoPedido) mostrar(cenaDoPedido);
     else if (cenaPedida === 'cerebro') setTimeout(() => { if (cenaPedida === 'cerebro') mostrar('orbe'); }, 2500);
     cenaDoPedido = null; }
   else if (ev.type === 'sexta' && CENAS[ev.cena]) { dicaEm = Date.now(); mostrar(ev.cena, ev.cena === 'rota' && ev.destino ? { destino: ev.destino, origem: ev.origem || '' } : null); }
-  else if (ev.type === 'ponte') $('#segData').textContent = ev.ok ? 'dados ao vivo · ponte do Orbit' : 'Friday desligada · tentando de novo';
+  else if (ev.type === 'ponte') online(ev.ok ? true : false);
 }
 dados.ouvir(evento);
 
+// ---------- Falar com ela ----------
+// PC (janela do Orbit ou navegador no próprio PC): o mesmo microfone do Ctrl+Alt+F e a pergunta vai para o bot;
+// a resposta, a voz no PC e a onda (níveis da voz dele e dela) chegam pelos eventos.
+// Celular: grava aqui, manda o áudio, e a resposta volta com a voz dela em MP3, tocada aqui (a onda segue o som).
+const noPC = dados.modo === 'pc' || ['127.0.0.1', 'localhost'].includes(location.hostname);
+let gravando = null, somDela = null, ctxAudio = null;
+const audioCtx = () => (ctxAudio ||= new (window.AudioContext || window.webkitAudioContext)());
+function medidor(no, ctx) { const an = ctx.createAnalyser(), buf = new Uint8Array(512); an.fftSize = 512; no.connect(an);
+  return () => { an.getByteTimeDomainData(buf); let s = 0; for (const v of buf) s += ((v - 128) / 128) ** 2; return Math.sqrt(s / buf.length); }; }
+function responder(r) {
+  if (!r || r.ok === false) { legenda(r && r.erro || 'Não consegui falar com ela agora.'); evento({ type: 'state', state: 'idle' }); return; }
+  if (!r.reply) return;   // PC: a resposta vem pelos eventos
+  evento({ type: 'state', state: 'speaking' }); evento({ type: 'reply', text: r.reply });
+  if (!r.audio) return setTimeout(() => evento({ type: 'state', state: 'idle' }), r.reply.split(' ').length * 330);
+  const el = new Audio('data:audio/mpeg;base64,' + r.audio), ctx = audioCtx(), src = ctx.createMediaElementSource(el), mede = medidor(src, ctx);
+  src.connect(ctx.destination); somDela = mede;
+  el.onended = () => { somDela = null; evento({ type: 'state', state: 'idle' }); };
+  el.play().catch(() => { somDela = null; });
+}
+async function perguntar(texto) {
+  texto = texto.trim(); if (!texto) return;
+  evento({ type: 'heard', text: texto });
+  try {
+    if (noPC) { const r = await dados.enviar('ask', { text: texto, speak: true }); if (r && r.erroPonte) responder({ ok: false, erro: 'A Friday não respondeu (ela está ligada?).' }); return; }
+    evento({ type: 'state', state: 'thinking' });
+    responder(await dados.enviar('ask', { text: texto, voice: true }));
+  } catch (e) { responder({ ok: false, erro: e instanceof dados.SemPareamento ? 'Pareie este aparelho no app da Friday primeiro.' : 'Não consegui falar com ela agora.' }); }
+}
+async function falar() {
+  if (noPC) { const r = await dados.enviar('trigger').catch(() => null); if (!r || r.ok === false) legenda(r && r.erro === 'modo jogo' ? 'Modo jogo ligado: ela não escuta pelo PC agora.' : 'O microfone do PC não respondeu.'); return; }
+  if (gravando) return gravando.stop();
+  if (!window.MediaRecorder) return legenda('Este navegador não grava áudio.');
+  let stream; try { stream = await navigator.mediaDevices.getUserMedia({ audio: true }); } catch { return legenda('Sem acesso ao microfone.'); }
+  const tipo = ['audio/mp4', 'audio/webm'].find((t) => MediaRecorder.isTypeSupported(t)) || '', rec = new MediaRecorder(stream, tipo ? { mimeType: tipo } : undefined), partes = [];
+  const ctx = audioCtx(); gravando = rec; gravando.mede = medidor(ctx.createMediaStreamSource(stream), ctx);
+  $('#falaMic').classList.add('on'); evento({ type: 'state', state: 'listening' });
+  const limite = setTimeout(() => rec.state === 'recording' && rec.stop(), 30000);
+  rec.ondataavailable = (e) => e.data.size && partes.push(e.data);
+  rec.onstop = async () => {
+    clearTimeout(limite); stream.getTracks().forEach((t) => t.stop()); gravando = null; $('#falaMic').classList.remove('on');
+    const blob = new Blob(partes, { type: rec.mimeType || tipo }); if (blob.size < 2000) return evento({ type: 'state', state: 'idle' });
+    evento({ type: 'state', state: 'thinking' }); legenda('…', 'eu');
+    try {
+      const r = await dados.enviar('voice', blob);
+      if (r && r.heard) { oQueEleDisse = r.heard; legenda(r.heard, 'eu'); const c = PALAVRAS.find(([re]) => re.test(r.heard)); cenaDoPedido = c ? c[1] : null; }
+      responder(r);
+    } catch { responder({ ok: false, erro: 'Não consegui mandar o áudio.' }); }
+  };
+  rec.start();
+}
+// a onda acompanha a voz dele (gravando no celular) e a dela (resposta tocando aqui)
+setInterval(() => { const m = gravando ? gravando.mede : somDela; if (m) alvoEnergia = .8 + Math.min(1.6, m() * 9); }, 50);
+$('#fala').addEventListener('submit', (e) => { e.preventDefault(); const i = $('#falaTexto'); perguntar(i.value); i.value = ''; i.blur(); });
+$('#falaMic').addEventListener('click', falar);
+document.querySelector('#c-musica .ctl').addEventListener('click', async (e) => {
+  const b = e.target.closest('[data-midia]'); if (!b) return; e.stopPropagation();
+  await dados.enviar('media/' + b.dataset.midia).catch(() => {});
+  setTimeout(async () => { try { const d = await dadosDa('musica'); preencher('musica', d); if (atual && atual.nome === 'musica' && atual.atualizar) atual.atualizar(d); } catch {} }, 700);
+});
+
 // ---------- Controles ----------
 // cartões da barra lateral: clicar abre o holograma do assunto (clicar no aceso de novo recolhe para o orbe)
-$('#side').addEventListener('click', (e) => { const c = e.target.closest('.card'); if (!c) return; const nome = c.id.slice(2);
+// trajeto para qualquer lugar: "de" vazio = no celular o GPS, no PC o padrão (casa de manhã, trabalho depois)
+$('#rForm').addEventListener('submit', async (e) => {
+  e.preventDefault(); const para = $('#rPara').value.trim(); if (!para) return;
+  let de = $('#rDe').value.trim();
+  if (!de && celular && navigator.geolocation) de = await new Promise((ok) => navigator.geolocation.getCurrentPosition(
+    (p) => ok(`${p.coords.latitude.toFixed(6)},${p.coords.longitude.toFixed(6)}`), () => ok(''), { timeout: 8000, maximumAge: 60000 }));
+  mostrar('rota', { destino: para, origem: de });
+});
+$('#side').addEventListener('click', (e) => { if (e.target.closest('form')) return; const c = e.target.closest('.card'); if (!c) return; const nome = c.id.slice(2);
   mostrar(cenaPedida === nome ? 'orbe' : nome); });
 document.querySelectorAll('.card').forEach((c) => { c.tabIndex = 0; c.addEventListener('keydown', (e) => { if (e.key === 'Enter') c.click(); }); });
 $('#dock').addEventListener('click', (e) => { const b = e.target.closest('button[data-cena]'); if (b) mostrar(b.dataset.cena); });
 addEventListener('keydown', (e) => {
-  if (e.target.closest('input, textarea') || e.ctrlKey || e.metaKey || e.altKey) return;
+  if (e.target.closest && e.target.closest('input, textarea') || e.ctrlKey || e.metaKey || e.altKey) return;
   const k = { 1: 'agenda', 2: 'musica', 3: 'relogio', 4: 'rota', 5: 'treino', 6: 'cerebro', 7: 'rosto', 0: 'orbe' }[e.key];
-  if (k) mostrar(k);
+  if (e.key === ' ') { e.preventDefault(); falar(); }
+  else if (e.key === 'Enter') { e.preventDefault(); $('#falaTexto').focus(); }
+  else if (k) mostrar(k);
   else if (e.key === 'c' || e.key === 'C') $('#dock').hidden = !$('#dock').hidden;
   else if (e.key === 'f' || e.key === 'F') document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen().catch(() => {});
 });

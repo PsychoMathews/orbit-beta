@@ -3,5 +3,6 @@ const { contextBridge, ipcRenderer } = require('electron');
 
 contextBridge.exposeInMainWorld('sextaPonte', {
   get: (p) => ipcRenderer.invoke('sexta:get', p),
+  post: (p, corpo) => ipcRenderer.invoke('sexta:post', p, corpo),
   onEvento: (fn) => ipcRenderer.on('sexta:evento', (_e, ev) => fn(ev)),
 });

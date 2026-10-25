@@ -36,18 +36,22 @@ function servir() {
 }
 
 // ---------- Ponte do bot ----------
-function ponte(p) {
+function ponte(p, corpo) {
   return new Promise((ok) => {
-    const req = http.request({ host: '127.0.0.1', port: PORT, path: p, method: 'GET', timeout: 25000, headers: { 'X-Orbit': '1' } }, (res) => {
+    const dados = corpo === undefined ? null : Buffer.from(JSON.stringify(corpo));
+    const req = http.request({ host: '127.0.0.1', port: PORT, path: p, method: dados ? 'POST' : 'GET', timeout: 25000,
+      headers: { 'X-Orbit': '1', ...(dados ? { 'Content-Type': 'application/json', 'Content-Length': dados.length } : {}) } }, (res) => {
       let out = ''; res.setEncoding('utf8'); res.on('data', (c) => { out += c; });
       res.on('end', () => { try { ok(JSON.parse(out)); } catch { ok({ erroPonte: `resposta inválida (${res.statusCode})` }); } });
     });
     req.on('timeout', () => req.destroy(new Error('demorou demais')));
     req.on('error', (e) => ok({ erroPonte: `a Friday não respondeu (${e.message})` }));
-    req.end();
+    req.end(dados || undefined);
   });
 }
 ipcMain.handle('sexta:get', (_e, p) => (typeof p === 'string' && p.startsWith('/orbit/') ? ponte(p) : { erroPonte: 'rota não permitida' }));
+// POST só para falar com ela e controlar a mídia (nada de ferramentas, arquivos ou configurações)
+ipcMain.handle('sexta:post', (_e, p, corpo) => (typeof p === 'string' && /^\/orbit\/(ask|trigger|media\/[a-z_]+)$/.test(p) ? ponte(p, corpo || {}) : { erroPonte: 'rota não permitida' }));
 
 // O "hello" (estado e nome da assistente) chega logo ao conectar, às vezes antes de a página carregar: fica guardado
 // e vai de novo quando ela (re)carrega.

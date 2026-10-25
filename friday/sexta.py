@@ -11,6 +11,8 @@ import re
 import time
 from datetime import datetime
 
+from urllib.parse import quote
+
 import httpx
 
 from . import config
@@ -63,17 +65,57 @@ def treino(dia: int | None = None) -> dict:
     return {"dia": today.DIAS[dia], "texto": texto, "passos": passos, "descanso": bool(texto and DESCANSO.search(texto) and not passos)}
 
 
+# ---------- Música ----------
+
+def musica() -> dict:
+    """O que está tocando, no formato da tela: {titulo, artista, album, capa, tocando, pos, dur, app, fonte}.
+    Spotify conectado e tocando: vem de lá (capa grande, 640 px, para o rótulo do vinil, e a posição exata).
+    Senão, o que o Windows diz que toca (qualquer player; a capa é a miniatura do Windows); se nada toca no
+    Windows, a última do Spotify, pausada."""
+    from . import nowplaying, spotify
+    sp = None
+    if spotify.connected():
+        try:
+            r = spotify._api("GET", "/me/player/currently-playing") or {}
+            it = r.get("item") or {}
+            if it:   # guardado: só ganha do Windows se estiver tocando (ou se o Windows não tem nada)
+                imgs = (it.get("album") or {}).get("images") or (it.get("images") or [])
+                sp = {"titulo": it.get("name", ""), "artista": ", ".join(a["name"] for a in it.get("artists", [])) or (it.get("show") or {}).get("name", ""),
+                        "album": (it.get("album") or {}).get("name", ""), "capa": imgs[0]["url"] if imgs else "", "tocando": bool(r.get("is_playing")),
+                        "pos": (r.get("progress_ms") or 0) / 1000, "dur": (it.get("duration_ms") or 0) / 1000, "app": "Spotify", "fonte": "spotify"}
+        except Exception:
+            log.debug("Spotify indisponível para a tela", exc_info=True)
+    if sp and sp["tocando"]:
+        return sp
+    m = nowplaying.now_playing()
+    if sp and not (m.get("title") and m.get("playing")):
+        return sp
+    return {"titulo": m.get("title") or "", "artista": m.get("artist") or "", "album": m.get("album") or "", "capa": m.get("art") or "",
+            "tocando": bool(m.get("playing")), "pos": m.get("position") or 0, "dur": m.get("duration") or 0, "app": m.get("app") or "", "fonte": "windows"}
+
+
 # ---------- Trajeto ----------
 
 _rotas: dict = {}  # (origem, destino) -> (quando, resposta)
 
 
-def _ponto(lugar: str) -> str:
-    """'lat,lon' direto (GPS do celular) ou nome/endereço resolvido pela TomTom."""
+def _ponto(lugar: str, perto: str = "") -> str:
+    """'lat,lon' direto (GPS do celular), lugar salvo (casa, trabalho) ou endereço. perto = 'lat,lon' da origem:
+    a busca prefere resultados em volta dela (sem isso, "Praça Sete" já caiu em outro estado)."""
     from . import web
     if re.fullmatch(r"\s*-?\d+(\.\d+)?\s*,\s*-?\d+(\.\d+)?\s*", lugar):
         return lugar.replace(" ", "")
-    return web._geocode(web._place(lugar))
+    endereco = web._place(lugar)
+    if not perto or endereco != lugar:
+        return web._geocode(endereco)
+    la, lo = perto.split(",")
+    r = httpx.get(f"https://api.tomtom.com/search/2/search/{quote(endereco)}.json", timeout=15, params={
+        "key": config.TOMTOM_API_KEY, "countrySet": "BR", "limit": 1, "language": "pt-BR", "lat": la, "lon": lo})
+    res = r.json().get("results") if r.status_code == 200 else None
+    if not res:
+        return web._geocode(endereco)
+    p = res[0]["position"]
+    return f"{p['lat']},{p['lon']}"
 
 
 def rota(destino: str, origem: str) -> dict:
@@ -86,7 +128,8 @@ def rota(destino: str, origem: str) -> dict:
     if hit and time.time() - hit[0] < 90:
         return hit[1]
     try:
-        r = httpx.get(f"https://api.tomtom.com/routing/1/calculateRoute/{_ponto(origem)}:{_ponto(destino)}/json", timeout=20, params={
+        o = _ponto(origem)
+        r = httpx.get(f"https://api.tomtom.com/routing/1/calculateRoute/{o}:{_ponto(destino, o)}/json", timeout=20, params={
             "key": config.TOMTOM_API_KEY, "traffic": "true", "travelMode": "car", "sectionType": "traffic",
             "computeTravelTimeFor": "all", "language": "pt-BR"})
         r.raise_for_status()
@@ -105,7 +148,8 @@ def rota(destino: str, origem: str) -> dict:
     lentos = [{"de": sec["startPointIndex"], "ate": sec["endPointIndex"]} for sec in rt.get("sections", [])
               if sec.get("sectionType") == "TRAFFIC" and sec.get("simpleCategory") in ("JAM", "ROAD_WORK", "ROAD_CLOSURE")
               or sec.get("sectionType") == "TRAFFIC" and (sec.get("delayInSeconds") or 0) > 60]
-    out = {"tipo": "estado" if s["lengthInMeters"] > 150_000 else "cidade", "origem": origem, "destino": destino,
+    nome = lambda x: "você" if re.match(r"\s*-?\d", x) else x   # GPS: na tela aparece "você", não as coordenadas
+    out = {"tipo": "estado" if s["lengthInMeters"] > 150_000 else "cidade", "origem": nome(origem), "destino": destino,
            "comprimento_m": s["lengthInMeters"], "min_agora": round(s["travelTimeInSeconds"] / 60),
            "min_livre": round(s.get("noTrafficTravelTimeInSeconds", s["travelTimeInSeconds"]) / 60),
            "atraso_min": round(s.get("trafficDelayInSeconds", 0) / 60),
@@ -133,6 +177,8 @@ def dica(nome: str, args: dict) -> None:
     if not cena:
         return
     from . import orbit
+    if nome in ("create_event", "rsvp_event"):
+        orbit._agenda_cache.clear()  # a tela relê a agenda logo depois da resposta: sem esperar o cache de 2 min
     extra = {}
     if cena == "rota":
         extra = {"destino": str(args.get("destination", "")), "origem": str(args.get("origin") or "casa")}

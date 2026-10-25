@@ -315,6 +315,15 @@ async def sexta_treino(request: web.Request) -> web.Response:
     return web.json_response(await asyncio.to_thread(sexta.treino))
 
 
+async def sexta_musica(request: web.Request) -> web.Response:
+    """O que toca agora para a tela 3D: Spotify (capa grande) se conectado, senão o player do Windows."""
+    from . import sexta
+    try:
+        return web.json_response(await asyncio.wait_for(asyncio.to_thread(sexta.musica), 8))
+    except asyncio.TimeoutError:
+        return web.json_response({"titulo": "", "tocando": False})
+
+
 async def sexta_rota(request: web.Request) -> web.Response:
     """Trajeto com trânsito para a tela 3D do Orbit. ?destino=&origem= (nomes salvos, endereço ou lat,lon)."""
     from . import sexta
@@ -751,6 +760,7 @@ async def start(send_to_telegram=None) -> None:
     app.router.add_post("/orbit/agenda/done", agenda_done)
     app.router.add_get("/orbit/sexta/treino", sexta_treino)
     app.router.add_get("/orbit/sexta/rota", sexta_rota)
+    app.router.add_get("/orbit/sexta/musica", sexta_musica)
     app.router.add_get("/orbit/reminders", reminders)
     app.router.add_get("/orbit/resolve", resolve_info)
     app.router.add_get("/orbit/timers", timers_get)
