@@ -1,8 +1,9 @@
 // App Sexta-feira: a mesa holográfica da Friday. Amarra o palco 3D (holo.js), os modelos (modelos.js), a camada 2D
 // (orbe, partículas, onda), as cenas (cenas/*.js) e os dados reais (dados.js: ponte do Orbit no PC, app do celular).
 // Cada cena: criar(dados) -> { g, U, frame(t, dt, h), labels?(h), atualizar?(dados), finished, tag, credito }.
-// A cena muda sozinha com o que a Friday está fazendo (evento "sexta" quando ela usa agenda, trânsito ou música;
-// palavras do pedido para hora e treino) e também pelos botões embaixo do palco (ou teclas 1–5, 0 = orbe).
+// Um palco só: a Friday é o orbe e decide o que mostrar pelo assunto (evento "sexta" quando ela usa agenda, trânsito
+// ou música; palavras do pedido para hora e treino). A barra lateral complementa: o cartão do assunto fica aceso e
+// clicar num cartão abre o holograma dele. Teclas 1–5 (0 = orbe) e C (mostra os botões de cena) ficam para teste.
 import { THREE, P, iniciar, ajustarTamanho, descartar } from './holo.js';
 import { preCarregar } from './modelos.js';
 import { C, medir, desenhar, soltar } from './camada2d.js';
@@ -25,6 +26,7 @@ $('#gl').addEventListener('webglcontextlost', (e) => { e.preventDefault(); P.ok 
 $('#gl').addEventListener('webglcontextrestored', () => { P.ok = true; document.body.classList.remove('sem3d'); aviso(''); });
 function semTresD(msg) { document.body.classList.add('sem3d'); aviso(msg); }
 function aviso(html) { const a = $('#aviso'); a.innerHTML = html; a.hidden = !html; }
+$('#voltar').hidden = dados.modo !== 'web';   // no celular, a tela abre de dentro do app do Orbit
 $('#segModo').textContent = dados.modo === 'pc' ? 'mesa holográfica · PC' : dados.modo === 'demo' ? 'demonstração' : 'mesa holográfica · celular';
 
 function medirTudo() { medir($('#fx'), $('#stage'), $('#voice')); ajustarTamanho(P.S.w, P.S.h); desenharMini(); }
@@ -99,7 +101,10 @@ function desenharHolo(t, dt) {
 }
 
 // ---------- Cartões (dados também sem 3D) ----------
-function acender(nome) { document.querySelectorAll('.card').forEach((c) => c.classList.toggle('on', c.id === 'c-' + nome)); }
+function acender(nome) {
+  document.querySelectorAll('.card').forEach((c) => c.classList.toggle('on', c.id === 'c-' + nome));
+  const c = nome && $('#c-' + nome); if (c && $('#side').scrollWidth > $('#side').clientWidth) $('#side').scrollTo({ left: c.offsetLeft - 2, behavior: 'smooth' });
+}
 const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
 let rotaCartao = null;
 function preencher(nome, d) {
@@ -192,11 +197,16 @@ function evento(ev) {
 dados.ouvir(evento);
 
 // ---------- Controles ----------
+// cartões da barra lateral: clicar abre o holograma do assunto (clicar no aceso de novo recolhe para o orbe)
+$('#side').addEventListener('click', (e) => { const c = e.target.closest('.card'); if (!c) return; const nome = c.id.slice(2);
+  mostrar(cenaPedida === nome ? 'orbe' : nome); });
+document.querySelectorAll('.card').forEach((c) => { c.tabIndex = 0; c.addEventListener('keydown', (e) => { if (e.key === 'Enter') c.click(); }); });
 $('#dock').addEventListener('click', (e) => { const b = e.target.closest('button[data-cena]'); if (b) mostrar(b.dataset.cena); });
 addEventListener('keydown', (e) => {
   if (e.target.closest('input, textarea') || e.ctrlKey || e.metaKey || e.altKey) return;
   const k = { 1: 'agenda', 2: 'musica', 3: 'relogio', 4: 'rota', 5: 'treino', 0: 'orbe' }[e.key];
   if (k) mostrar(k);
+  else if (e.key === 'c' || e.key === 'C') $('#dock').hidden = !$('#dock').hidden;
   else if (e.key === 'f' || e.key === 'F') document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen().catch(() => {});
 });
 

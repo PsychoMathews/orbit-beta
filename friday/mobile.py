@@ -16,6 +16,7 @@ import base64
 import ctypes
 import hashlib
 import json
+import mimetypes
 import logging
 import os
 import re
@@ -39,6 +40,10 @@ PUSH_IDLE = int(os.getenv("MOBILE_PUSH_IDLE", "120"))
 PUSH_SUB = os.getenv("MOBILE_PUSH_SUB", "mailto:orbit@example.com")  # contato exigido pelo padrão de push
 WEB = APP_DIR / "orbit" / "mobile"
 SHARED = APP_DIR / "orbit" / "shared"
+SEXTA = APP_DIR / "orbit" / "sexta"  # tela holográfica 3D (a mesma página do PC; aqui com os modelos leves)
+# No Windows o tipo dos arquivos vem do registro (o .js pode virar text/plain e o navegador recusa o módulo).
+for _ext, _tipo in ((".js", "text/javascript"), (".mjs", "text/javascript"), (".wasm", "application/wasm"), (".glb", "model/gltf-binary"), (".css", "text/css")):
+    mimetypes.add_type(_tipo, _ext)
 STATE = MEMORIA / "celular.json"
 VAPID = MEMORIA / ".vapid.pem"
 FEED = MEMORIA / "avisos_celular.json"
@@ -1028,10 +1033,19 @@ async def static(request: web.Request) -> web.StreamResponse:
     if rel in ("icon-180.png", "icon-192.png", "icon-512.png"):
         png = await asyncio.to_thread(icon_png, int(rel[5:8]))
         return web.Response(body=png, content_type="image/png", headers={"Cache-Control": "no-cache"})
-    base = SHARED if rel.startswith("shared/") else WEB
-    path = (base / (rel[7:] if rel.startswith("shared/") else rel)).resolve()
+    if rel == "sexta":
+        raise web.HTTPFound("/sexta/")  # os caminhos da página são relativos à pasta
+    if rel.startswith("sexta/"):
+        base, rel = SEXTA, rel[6:] or "index.html"
+        if rel in ("janela.js", "preload.js"):  # código do processo do PC, não da página
+            rel = "index.html"
+    elif rel.startswith("shared/"):
+        base, rel = SHARED, rel[7:]
+    else:
+        base = WEB
+    path = (base / rel).resolve()
     if not str(path).startswith(str(base.resolve())) or not path.is_file():
-        path = WEB / "index.html"  # app de página única
+        path = base / "index.html" if base is SEXTA else WEB / "index.html"  # app de página única
     headers = {"Cache-Control": "no-cache"}
     if path.name == "sw.js":
         headers["Service-Worker-Allowed"] = "/"

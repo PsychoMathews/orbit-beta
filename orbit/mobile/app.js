@@ -93,6 +93,7 @@ view({
         <input class="input" id="say" placeholder="Fale com %nome%…" enterkeyhint="send" autocomplete="off">
         <button class="btn round" id="send">${icon('send', 20)}</button>
         <button class="btn round tint" id="mic">${icon('mic', 22)}</button>
+        <a class="btn round" id="tela3d" href="/sexta/" title="Tela 3D (Sexta-feira)" aria-label="Abrir a tela 3D">${icon('spark', 20)}</a>
       </div>`;
     $('#say').placeholder = `Escreva para ${nome()}…`;
     $('#say').onkeydown = (e) => { if (e.key === 'Enter') this.send(); };

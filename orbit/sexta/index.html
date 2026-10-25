@@ -13,7 +13,7 @@
 <body>
 <div id="app">
   <div id="top">
-    <b>SEXTA-FEIRA</b><span class="seg" id="segModo">mesa holográfica</span>
+    <a id="voltar" href="/" hidden>‹ Orbit</a><b>SEXTA-FEIRA</b><span class="seg" id="segModo">mesa holográfica</span>
     <span class="seg wide" id="segHora"></span><span class="seg wide" id="segData">conectando…</span>
     <div id="state">pronta</div>
   </div>
@@ -21,7 +21,7 @@
     <div id="aviso" hidden></div></div>
   <div id="voice"></div>
   <div id="caption" aria-live="polite"></div>
-  <nav id="dock" aria-label="Cenas">
+  <nav id="dock" aria-label="Cenas" hidden>   <!-- oculto: a Friday escolhe a cena pela conversa (tecla C mostra, para testar) -->
     <button type="button" data-cena="agenda">Agenda</button>
     <button type="button" data-cena="musica">Música</button>
     <button type="button" data-cena="relogio">Hora</button>
