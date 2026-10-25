@@ -343,9 +343,16 @@ addEventListener('keydown', (e) => {
 });
 
 // ---------- Laço ----------
-let last = 0, t = 0;
+let last = 0, t = 0, media = 1 / 60, ajustado = 0;
 function quadro(now) {
   const dt = Math.min(.05, (now - (last || now)) / 1000); last = now; t += dt * (.9 + P.energy * .3);
+  // qualidade automática do 3D: quadro médio lento (< ~52 fps) baixa a escala de pixels; folga (> ~58 fps) sobe de volta
+  media = media * .95 + dt * .05;
+  if (now - ajustado > 2000 && P.ok) {
+    const antes = P.qual;
+    if (media > 1 / 52 && P.qual > .6) P.qual = Math.max(.6, P.qual - .15); else if (media < 1 / 58 && P.qual < 1) P.qual = Math.min(1, P.qual + .1);
+    if (P.qual !== antes) { ajustado = now; ajustarTamanho(P.S.w, P.S.h); }
+  }
   alvoEnergia += (.7 - alvoEnergia) * dt * .8;   // sem eventos de nível, a energia volta ao repouso
   P.energy += (alvoEnergia - P.energy) * .08;
   if (P.fx) { P.fx.globalCompositeOperation = 'source-over'; P.fx.clearRect(0, 0, C.W, C.H); }

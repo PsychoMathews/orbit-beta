@@ -2,44 +2,57 @@
 // a onda da voz. Também é a tela inteira quando não há WebGL (o orbe e os cartões continuam funcionando).
 import { P, TAU, ENERGY, FONTE } from './holo.js';
 
-// Orbe de energia (inspirado no "Mystic Orb", de Tycho Magnetic Anomaly; recriado em código, em laranja): laços de luz
+// Orbe de energia (inspirado no "Mystic Orb", de Tycho Magnetic Anomaly; recriado em código, em laranja): dezenas de laços de luz
 // enrolados numa esfera, girando e ondulando; quando ela fala, os laços pulsam e se soltam um pouco da superfície.
+// Desempenho: o brilho largo é desenhado numa camada de 1/3 da resolução e ampliado (o borrado da ampliação faz o brilho, sem
+// shadowBlur); os traços finos ficam numa camada própria do tamanho do orbe. Assim o orbe roda a 60 fps em tela 2×.
 const ORBE = (() => {
   const curves = [], NC = 34, NP = 240;
   const cores = ['#ff5a00', '#ff7a12', '#ff9a2e', '#ffc27a', '#ff3b1f', '#fff1de'];
   for (let i = 0; i < NC; i++) curves.push({ n: 3 + (i % 5), psi: i * 1.71, th0: i * .37, tilt: [0, .55, -.55][i % 3], dir: i % 2 ? 1 : -1, cor: i % cores.length, sp: .45 + (i % 7) * .08 });
-  return { curves, NP, cores };
+  const fina = document.createElement('canvas'), brilho = document.createElement('canvas');
+  return { curves, NP, cores, fina, brilho, gf: fina.getContext('2d'), gb: brilho.getContext('2d') };
 })();
 function desenharOrbe(g, { cx, cy, R, t, energy: e, alpha: A }) {
-  const { curves, cores } = ORBE, NP = P.celular ? 140 : ORBE.NP, ex = Math.max(0, e - .7);
+  const O = ORBE, { curves, cores } = O, NP = P.celular ? 140 : O.NP, ex = Math.max(0, e - .7);
   const ry = t * .18, rx = .32 + Math.sin(t * .21) * .08, cY = Math.cos(ry), sY = Math.sin(ry), cX = Math.cos(rx), sX = Math.sin(rx);
+  // halo: brilho difuso em volta da esfera
   g.save(); g.globalCompositeOperation = 'lighter';
   const halo = g.createRadialGradient(cx, cy, R * .55, cx, cy, R * 1.6);
   halo.addColorStop(0, `rgba(255,90,0,${.10 * A})`); halo.addColorStop(.55, `rgba(255,60,0,${(.10 + .08 * ex) * A})`); halo.addColorStop(1, 'rgba(255,40,0,0)');
   g.fillStyle = halo; g.beginPath(); g.arc(cx, cy, R * 1.6, 0, TAU); g.fill();
+  // laços em coordenadas do orbe (raio 1), agrupados por cor e profundidade; os mesmos caminhos servem às duas camadas
   const paths = cores.map(() => [new Path2D(), new Path2D(), new Path2D()]);
   for (const c of curves) {
-    const ct = Math.cos(c.tilt), st = Math.sin(c.tilt); let prev = null, pb = -1;
+    const ct = Math.cos(c.tilt), st = Math.sin(c.tilt); let px0 = 0, py0 = 0, pb = -1;
     for (let k = 0; k <= NP; k++) {
       const u = k / NP, th = TAU * u + c.th0 + t * .12 * c.dir, y0 = .97 * Math.sin(c.n * TAU * u + c.psi + t * c.sp);
       const rr = Math.sqrt(1 - y0 * y0), wob = 1 + (.012 + .05 * ex) * Math.sin(u * 40 + t * 6 + c.psi);
       let x = rr * Math.cos(th) * wob, y = y0 * wob, z = rr * Math.sin(th) * wob;
-      let y2 = y * ct - z * st, z2 = y * st + z * ct; y = y2; z = z2;
-      let x3 = x * cY + z * sY, z3 = -x * sY + z * cY; x = x3; z = z3;
+      let y2 = y * ct - z * st, z2 = y * st + z * ct; y = y2; z = z2;                        // família de laços inclinada
+      const x3 = x * cY + z * sY, z3 = -x * sY + z * cY; x = x3; z = z3;                     // giro da esfera
       y2 = y * cX - z * sX; z2 = y * sX + z * cX; y = y2; z = z2;
-      const px = cx + x * R, py = cy + y * R, b = z > .25 ? 2 : z > -.35 ? 1 : 0;
-      if (prev && b === pb) paths[c.cor][b].lineTo(px, py); else { paths[c.cor][b].moveTo(prev ? prev[0] : px, prev ? prev[1] : py); paths[c.cor][b].lineTo(px, py); }
-      prev = [px, py]; pb = b;
+      const b = z > .25 ? 2 : z > -.35 ? 1 : 0, p = paths[c.cor][b];                         // frente, meio, fundo
+      if (k && b === pb) p.lineTo(x, y); else { p.moveTo(k ? px0 : x, k ? py0 : y); p.lineTo(x, y); }
+      px0 = x; py0 = y; pb = b;
     }
   }
-  const depthA = [.22, .55, 1];
-  for (let pass = 0; pass < 2; pass++) for (let ci = 0; ci < cores.length; ci++) for (let b = 0; b < 3; b++) {
-    g.strokeStyle = cores[ci]; g.globalAlpha = A * depthA[b] * (pass ? .9 : .22 + .12 * ex);
-    g.lineWidth = pass ? Math.max(.8, R * .0045) : R * (.014 + .006 * ex); g.shadowColor = '#ff5a00'; g.shadowBlur = pass || P.celular ? 0 : R * .05;
-    g.stroke(paths[ci][b]);
-  }
-  g.globalAlpha = A * (.35 + .2 * ex); g.strokeStyle = '#ff3b1f'; g.lineWidth = R * .012; g.shadowBlur = R * .08; g.shadowColor = '#ff3b1f';
-  g.beginPath(); g.arc(cx, cy, R * 1.01, 0, TAU); g.stroke();
+  const depthA = [.22, .55, 1], M = 1.25;                                   // M: margem da camada em volta do orbe (em raios)
+  const desenha = (cv, k, larga) => {                                      // k = pixels por px de tela
+    const lado = Math.ceil(2 * M * R * k); if (cv.width !== lado) { cv.width = lado; cv.height = lado; }
+    const c2 = cv === O.fina ? O.gf : O.gb; c2.setTransform(1, 0, 0, 1, 0, 0); c2.clearRect(0, 0, lado, lado);
+    c2.setTransform(R * k, 0, 0, R * k, lado / 2, lado / 2); c2.globalCompositeOperation = 'lighter'; c2.lineCap = 'round';
+    for (let ci = 0; ci < cores.length; ci++) for (let b = 0; b < 3; b++) {
+      c2.strokeStyle = cores[ci]; c2.globalAlpha = depthA[b] * (larga ? .1 + .06 * ex : .9);
+      c2.lineWidth = larga ? .03 + .012 * ex : Math.max(.8, R * .0045) / R; c2.stroke(paths[ci][b]);
+    }
+    c2.globalAlpha = larga ? .35 : .5 + .2 * ex; c2.strokeStyle = '#ff3b1f'; c2.lineWidth = larga ? .05 : .012;   // anel quente na borda
+    c2.beginPath(); c2.arc(0, 0, 1.01, 0, TAU); c2.stroke();
+  };
+  desenha(O.brilho, .32, true); desenha(O.fina, 1, false);   // camada fina em 1×: acima disso o navegador perde os 60 fps
+  const L = 2 * M * R; g.imageSmoothingEnabled = true;
+  g.globalAlpha = A; g.drawImage(O.brilho, cx - L / 2, cy - L / 2, L, L);                   // brilho ampliado = borrado
+  g.globalAlpha = A; g.drawImage(O.fina, cx - L / 2, cy - L / 2, L, L);
   g.restore();
 }
 
@@ -47,13 +60,13 @@ export const C = { modo: 'orb', orbVis: 1, W: 1, H: 1, V: { x: 0, y: 0, w: 1, h:
 const parts = [];
 
 export function medir(canvas, palco, voz) {
-  const dpr = Math.min(P.celular ? 2 : 2, devicePixelRatio || 1);
+  const dpr = Math.min(1.5, devicePixelRatio || 1);   // canvas 2D grande acima de 1,5x derruba o fps em tela 2x
   C.W = innerWidth; C.H = innerHeight; canvas.width = C.W * dpr; canvas.height = C.H * dpr;
   P.fx = canvas.getContext('2d'); P.fx.setTransform(dpr, 0, 0, dpr, 0, 0);
   const s = palco.getBoundingClientRect(), v = voz.getBoundingClientRect();
   P.S = { x: s.left, y: s.top, w: s.width, h: s.height }; C.V = { x: v.left, y: v.top, w: v.width, h: v.height };
   C.orb = { x: P.S.x + P.S.w / 2, y: P.S.y + P.S.h * .46, R: Math.min(P.S.w, P.S.h) * .3 };
-  if (!parts.length) semear();
+  if (!parts.length && P.S.w > 50) semear();   // só depois de o palco ter tamanho (senão nascem num anel no canto)
 }
 function semear() {
   const N = P.celular ? 1200 : 2400;
@@ -96,10 +109,10 @@ function onda(g, t, nome) {
     const ph = s * .9, sp = .8 + s * .11, k = s === 0 ? 1 : .35 + (s % 4) * .2; g.beginPath();
     for (let x = 0; x <= V.w; x += 5) { const u = x / V.w, en = Math.sin(Math.PI * u) ** .6;
       const y = mid + en * amp * k * (Math.sin(u * 9 + t * sp + ph) + .6 * Math.sin(u * 23 - t * sp * 1.3 + ph * 2) + .3 * Math.sin(u * 51 + t * 3 + s)); x ? g.lineTo(V.x + x, y) : g.moveTo(V.x + x, y); }
-    g.strokeStyle = s === 0 ? '#fff' : ENERGY[s % 5]; g.shadowColor = ENERGY[0]; g.shadowBlur = P.celular ? 0 : s === 0 ? 14 : 6;
+    g.strokeStyle = s === 0 ? '#fff' : ENERGY[s % 5];   // sem shadowBlur: por quadro ele custa caro
     g.globalAlpha = s === 0 ? .8 : .16 + .1 * (s % 3); g.lineWidth = s === 0 ? 1.6 : 1; g.stroke();
   }
-  g.globalAlpha = .5; g.shadowBlur = 0; g.fillStyle = '#c9ced8'; g.font = '10px ' + getComputedStyle(document.documentElement).getPropertyValue('--mono');
+  g.globalAlpha = .5; g.fillStyle = '#c9ced8'; g.font = '10px ' + getComputedStyle(document.documentElement).getPropertyValue('--mono');
   g.fillText(`VOZ  [ ${nome} ]`, V.x, V.y + 6); g.textAlign = 'right'; g.fillText(String(Math.round(e * 60)).padStart(3, '0') + ' dB', V.x + V.w, V.y + 6);
   g.restore();
 }

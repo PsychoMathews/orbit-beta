@@ -14,7 +14,7 @@ export const v3 = (x, y, z) => new THREE.Vector3(x, y, z);
 THREE.ColorManagement.enabled = false;
 
 // Estado compartilhado do palco: preenchido por iniciar() e pelo app (retângulo do palco, energia da voz, camada 2D).
-export const P = { renderer: null, scene: null, cam: null, alvo: new THREE.Vector3(), S: { x: 0, y: 0, w: 1, h: 1 }, fx: null, energy: .7, celular: false, ok: false };
+export const P = { renderer: null, scene: null, cam: null, alvo: new THREE.Vector3(), qual: 1, S: { x: 0, y: 0, w: 1, h: 1 }, fx: null, energy: .7, celular: false, ok: false };
 
 export function iniciar(canvas, { celular }) {
   P.celular = celular;
@@ -37,7 +37,8 @@ export function iniciar(canvas, { celular }) {
 
 export function ajustarTamanho(w, h) {
   if (!P.ok || !w || !h) return;
-  const dpr = Math.min(P.celular ? 1.5 : 2, devicePixelRatio || 1), c = P.renderer.domElement;
+  // P.qual (0,6–1): escala de pixels automática, ajustada pelo tempo médio de quadro (ver app.js)
+  const dpr = Math.min(P.celular ? 1.5 : 2, devicePixelRatio || 1) * P.qual, c = P.renderer.domElement;
   if (c.width !== Math.round(w * dpr) || c.height !== Math.round(h * dpr)) {
     P.renderer.setPixelRatio(dpr); P.renderer.setSize(w, h, false);
   }
