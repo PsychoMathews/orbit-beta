@@ -489,13 +489,17 @@ def _salvar_marcas() -> None:
 def remover_marca(nome: str) -> str:
     """Tira uma marca do mapa e do histórico (pela pílula da tela ou pedindo a ela)."""
     antes = len(_ler_marcas())
-    _marcas[:] = [m for m in _marcas if m["nome"].lower() != nome.strip().lower()]
+    alvo = _sem_acento(nome)
+    bate = lambda m: alvo and (alvo in _sem_acento(m["nome"]) or _sem_acento(m["nome"]) in alvo)
+    tiradas = [m["nome"] for m in _marcas if bate(m)]
+    _marcas[:] = [m for m in _marcas if not bate(m)]
     if len(_marcas) == antes:
-        return f"Não tinha '{nome}' marcado no mapa."
+        return f"Não tinha '{nome}' marcado no mapa. Marcas atuais: " + (", ".join(m["nome"] for m in _marcas) or "nenhuma") + "."
     _salvar_marcas()
     from . import orbit
-    orbit.publish("sexta", cena="transito", marca_removida=nome.strip())
-    return f"Tirei {nome} do mapa."
+    for n in tiradas:
+        orbit.publish("sexta", cena="transito", marca_removida=n)
+    return "Tirei do mapa: " + ", ".join(tiradas) + "."
 
 
 def _xy(la: float, lo: float) -> list:
@@ -539,7 +543,35 @@ def marcar_no_mapa(lugar: str) -> str:
     return f"Marquei {lugar} no mapa da tela 3D (pin e câmera lá)."
 
 
-TOOLS = {"health_record": registrar_saude, "workout_log": registrar_treino, "map_mark": marcar_no_mapa, "map_unmark": remover_marca}
+def ver_no_mapa(acao: str, alvo: str = "") -> str:
+    """Comanda a câmera do mapa 3D da cidade: visão geral, uma zona, um lugar (sem pin), aproximar ou afastar."""
+    from . import orbit
+    acao = acao.strip().lower()
+    if acao == "geral":
+        orbit.publish("sexta", cena="transito", camera={"acao": "geral"})
+        return "Mapa da cidade inteira na tela."
+    if acao == "zona":
+        z = _sem_acento(alvo)
+        nome = next((k for k in ("centro", "norte", "sul", "leste", "oeste") if k in z), "")
+        if not nome:
+            return "Qual zona: centro, norte, sul, leste ou oeste?"
+        orbit.publish("sexta", cena="transito", camera={"acao": "zona", "zona": nome})
+        return f"Mostrando a zona {nome}."
+    if acao in ("aproximar", "afastar"):
+        orbit.publish("sexta", cena="transito", camera={"acao": acao})
+        return "Aproximando." if acao == "aproximar" else "Afastando."
+    if acao == "lugar":
+        try:
+            la, lo = map(float, _ponto(alvo, perto=f"{SE[0]},{SE[1]}").split(","))
+        except Exception:
+            return f"Não achei '{alvo}' no mapa."
+        x, z = _xy(la, lo)
+        orbit.publish("sexta", cena="transito", camera={"acao": "lugar", "x": x, "z": z, "nome": alvo.strip()})
+        return f"Câmera em {alvo}."
+    return "Ação desconhecida: use geral, zona, lugar, aproximar ou afastar."
+
+
+TOOLS = {"health_record": registrar_saude, "workout_log": registrar_treino, "map_mark": marcar_no_mapa, "map_unmark": remover_marca, "map_view": ver_no_mapa}
 SCHEMAS = [
     fn("health_record", "Anota um dado de saúde dele na nota Saúde.md do cofre (aparece no perfil da tela 3D). tipo:"
        " 'medida' (peso, altura, % de gordura: troca o valor atual), 'exame' (resultado de exame de sangue etc., um"
@@ -566,6 +598,12 @@ SCHEMAS = [
     fn("map_unmark", "Tira do mapa 3D da cidade uma marca que ela fez antes (ex.: 'tira a Paulista do mapa').", {
         "nome": {"type": "string", "description": "O nome do lugar como foi marcado"},
     }, ["nome"]),
+    fn("map_view", "Comanda a câmera do mapa 3D da cidade na tela 3D: 'geral' volta à visão da cidade inteira; 'zona'"
+       " vai para centro/norte/sul/leste/oeste; 'lugar' leva a câmera a um endereço ou lugar sem marcar pin;"
+       " 'aproximar' e 'afastar' dão zoom. Use quando ele pedir para afastar, aproximar, ver o mapa todo ou ir a um lugar.", {
+        "acao": {"type": "string", "enum": ["geral", "zona", "lugar", "aproximar", "afastar"]},
+        "alvo": {"type": "string", "description": "A zona (para 'zona') ou o lugar (para 'lugar')"},
+    }, ["acao"]),
 ]
 
 
