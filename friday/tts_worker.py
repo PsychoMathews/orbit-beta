@@ -17,7 +17,7 @@ def main() -> None:
     ref_audio, ref_text_file, modelo = sys.argv[1:4]
     from faster_qwen3_tts import FasterQwen3TTS
     from pathlib import Path
-    from .voz_texto import carregar_pronuncia, max_passos, preparar, tirar_respiros
+    from .voz_texto import carregar_pronuncia, max_passos, nivelar, preparar, tirar_respiros
     carregar_pronuncia(Path(ref_audio).parent / "pronuncia.txt")
     ref_text = open(ref_text_file, encoding="utf-8").read().strip()
     model = FasterQwen3TTS.from_pretrained(modelo)
@@ -26,14 +26,14 @@ def main() -> None:
     # sem isso a primeira fala de verdade levava o dobro.
     aquece = preparar("Pronto! Já conferi a sua agenda: a reunião começa às três. Quer abrir o Google Chrome?")
     wavs, sr = model.generate_voice_clone(text=aquece, max_new_tokens=max_passos(aquece), **kw)
-    tirar_respiros(np.asarray(wavs[0], np.float32).squeeze(), sr)
+    nivelar(tirar_respiros(np.asarray(wavs[0], np.float32).squeeze(), sr), sr)
     out = sys.stdout.buffer
     out.write(b'{"ready": true}\n'); out.flush()
     for line in sys.stdin.buffer:
         try:
             text = preparar(json.loads(line)["text"])
             wavs, sr = model.generate_voice_clone(text=text, max_new_tokens=max_passos(text), **kw)
-            data = tirar_respiros(np.asarray(wavs[0], np.float32).squeeze(), sr).tobytes()
+            data = nivelar(tirar_respiros(np.asarray(wavs[0], np.float32).squeeze(), sr), sr).tobytes()
             out.write(json.dumps({"sr": sr, "n": len(data)}).encode() + b"\n" + data)
         except Exception as e:
             out.write(json.dumps({"error": str(e)}).encode() + b"\n")

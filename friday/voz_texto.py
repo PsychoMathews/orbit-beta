@@ -5,6 +5,8 @@
 - Algumas palavras vão com outra grafia só para a voz (nome com "th" lido em inglês, por exemplo): lista em
   pronuncia.txt, na pasta da referência da voz (models/voz-propria), "palavra = grafia" por linha (fica só no PC).
 - Respiros (trechos de ar entre as palavras) são abaixados depois de gerar.
+- O volume é nivelado ao longo da fala: em frases longas o modelo vai perdendo força (uns 6 a 8 dB em 25 s, medido
+  em 26/10), então o começo saía alto e o fim baixo.
 """
 import re
 from pathlib import Path
@@ -252,3 +254,47 @@ def tirar_respiros(a: np.ndarray, sr: int, ganho_db: float = -35) -> np.ndarray:
         env[-k:] = np.linspace(g, 1, k)
         a[s:e] *= env
     return a
+
+
+# ---------- nível ao longo da fala ----------
+
+def _nivel_db(a: np.ndarray, sr: int, passo: float = 0.02) -> tuple[np.ndarray, int]:
+    """RMS em dB por janela de 20 ms."""
+    n = int(sr * passo)
+    k = len(a) // n
+    if k == 0:
+        return np.zeros(0), n
+    q = a[:k * n].reshape(k, n).astype(np.float64)
+    return 10 * np.log10((q ** 2).mean(1) + 1e-12), n
+
+
+def nivelar(a: np.ndarray, sr: int, faixa_db: float = 8, janela: float = 2.5) -> np.ndarray:
+    """Deixa a fala no mesmo nível do começo ao fim.
+
+    Mede a potência só onde há fala (pausas não contam), tira a média móvel de ~2,5 s (em potência, para as sílabas
+    fortes mandarem e um ataque suave não puxar o ganho para cima), e aplica o ganho que leva cada trecho à potência
+    média da frase inteira, no máximo faixa_db para cima ou para baixo. Se algum pico passar do teto, a frase
+    inteira desce um pouco (sem distorcer).
+    """
+    a = np.asarray(a, dtype=np.float32)
+    db, n = _nivel_db(a, sr)
+    if len(db) < 10:
+        return a
+    fala = db > np.percentile(db, 95) - 25  # bem abaixo do pico é pausa, respiro ou cauda
+    if fala.sum() < 10:
+        return a
+    idx = np.arange(len(db))
+    pot = 10 ** (db / 10)
+    curva = np.interp(idx, idx[fala], pot[fala])  # nas pausas, segue o nível da fala em volta
+    w = max(1, int(janela / 0.02))
+    nucleo = np.ones(w) / w
+    curva = np.convolve(np.pad(curva, w, mode="edge"), nucleo, mode="same")[w:-w]  # ida e volta: sem atraso
+    alvo = pot[fala].mean()
+    ganho_db = np.clip(10 * np.log10(alvo / (curva + 1e-12)), -faixa_db, faixa_db)
+    centros = (idx + 0.5) * n
+    ganho = 10 ** (np.interp(np.arange(len(a)), centros, ganho_db) / 20)
+    out = (a * ganho).astype(np.float32)
+    pico = float(np.abs(out).max()) if len(out) else 0.0
+    if pico > 0.95:
+        out *= 0.95 / pico
+    return out
