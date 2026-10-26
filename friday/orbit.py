@@ -24,7 +24,7 @@ import logging
 import os
 import secrets
 import time
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 
 from aiohttp import web
 
@@ -310,9 +310,14 @@ async def agenda(request: web.Request) -> web.Response:
 
 
 async def sexta_treino(request: web.Request) -> web.Response:
-    """Treino do dia para a tela 3D do Orbit (linha "Treino: ..." do dia na Rotina.md)."""
+    """Treino do dia para a tela 3D do Orbit (linha "Treino: ..." do dia na Rotina.md), a recuperação de cada grupo
+    muscular e os últimos 7 dias do Treinos.md. ?hoje=aaaa-mm-dd simula outra data (para ver as cores mudarem)."""
     from . import sexta
-    return web.json_response(await asyncio.to_thread(sexta.treino))
+    try:
+        hoje = date.fromisoformat(request.query["hoje"]) if request.query.get("hoje") else None
+    except ValueError:
+        hoje = None
+    return web.json_response(await asyncio.to_thread(sexta.treino, None, hoje))
 
 
 async def sexta_eu(request: web.Request) -> web.Response:

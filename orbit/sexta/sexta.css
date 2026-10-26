@@ -127,6 +127,14 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: var(--bg); c
 #eu .ficha small { display: block; font: 600 9.5px var(--mono); letter-spacing: 1px; text-transform: uppercase; color: var(--energy-hi); margin-bottom: 2px; }
 #eu .ficha strong { display: block; font-size: 17px; font-weight: 600; }
 #eu .ficha.texto { grid-column: span 2; }
+/* força: mini gráfico de linha da carga por exercício (canvas desenhado em app.js) e a frase da tendência */
+#stage #eu .ficha.forca canvas { position: static; inset: auto; display: block; width: 100%; height: 44px; margin: 4px 0 2px; }   /* sem a regra de #stage canvas */
+#eu .ficha.forca .vazio { display: block; font-size: 11px; line-height: 1.3; }
+/* recuperação por grupo: bolinha vermelha (machucado), amarela (recuperando) ou verde (pronto) */
+.recups { display: flex; flex-wrap: wrap; gap: 2px 6px; margin-top: 6px; font: 500 11px var(--mono); color: var(--dim); }
+.recups:empty { display: none; }
+.recup { white-space: nowrap; } .recup i { display: inline-block; width: 7px; height: 7px; border-radius: 50%; margin-right: 4px; vertical-align: 0; background: #3bff8a; box-shadow: 0 0 6px #3bff8a88; }
+.recup.machucado i { background: #ff3b3b; box-shadow: 0 0 6px #ff3b3b88; } .recup.recuperando i { background: #ffd23b; box-shadow: 0 0 6px #ffd23b88; }
 @media (min-width: 900px) and (min-aspect-ratio: 4/3) { #eu { width: min(62%, 760px); } #eu .grade { grid-template-columns: 1fr 1fr; } #eu .bloco.largo { grid-column: 1 / -1; } }
 /* Cérebro fixo (picture in picture): só a moldura e a etiqueta; o 3D é desenhado por baixo, no mesmo canvas (pip.js). */
 #pip { position: absolute; top: 8px; right: 8px; width: clamp(110px, 24%, 250px); aspect-ratio: 1; pointer-events: none; border-radius: 6px;

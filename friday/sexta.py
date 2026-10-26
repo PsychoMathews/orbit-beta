@@ -1,7 +1,9 @@
 """Dados da tela holográfica (tela 3D do Orbit, orbit/sexta): treino do dia e trajeto com trânsito.
 
 Agenda e música a tela já pega das rotas que a ilha usa (/orbit/agenda e /orbit/media). Aqui fica só o que faltava:
-- treino: a linha "Treino: ..." do dia na Rotina.md do cofre, traduzida em grupos musculares do modelo de anatomia;
+- treino: a linha "Treino: ..." do dia na Rotina.md do cofre, traduzida em grupos musculares do modelo de anatomia,
+  mais a recuperação de cada grupo (dias desde o último treino) e os últimos 7 dias, lidos do Treinos.md;
+- força: a carga de cada exercício por dia e a tendência ("supino subiu de 60 para 70 kg em 3 semanas"), do mesmo Treinos.md;
 - trajeto: a rota real da TomTom (pontos e trechos lentos) em metros locais, no formato do tabuleiro do protótipo.
 E a dica de cena: quando a Friday usa uma ferramenta (agenda, trânsito, música), a tela troca para a cena dela.
 """
@@ -11,7 +13,7 @@ import math
 import re
 import threading
 import time
-from datetime import datetime
+from datetime import date, datetime, timedelta
 
 from urllib.parse import quote
 
@@ -45,10 +47,22 @@ PASSOS = [
 DESCANSO = re.compile(r"descanso|folga|off\b|sem treino", re.I)
 
 
-def treino(dia: int | None = None) -> dict:
-    """{dia, texto, passos:[{nome, grupos, lado}], descanso}. texto vazio: ele ainda não escreveu o treino desse dia."""
+def _passos_de(texto: str) -> list[dict]:
+    """Passos da cena (nome na tela, grupos do modelo, lado) que as palavras de um texto acendem."""
+    passos, vistos = [], set()
+    for pad, nome, grupos, lado in PASSOS:
+        if re.search(pad, texto, re.I) and nome not in vistos:
+            vistos.add(nome)
+            passos.append({"nome": nome, "grupos": grupos, "lado": lado})
+    return passos
+
+
+def treino(dia: int | None = None, hoje: date | None = None) -> dict:
+    """{dia, texto, passos:[{nome, grupos, lado}], descanso, recuperacao:{grupo: dias}, historico:[...]}.
+    texto vazio: ele ainda não escreveu o treino desse dia. hoje: só para testar com outra data."""
     from . import today
-    dia = datetime.now(TZ).weekday() if dia is None else dia
+    hoje = hoje or datetime.now(TZ).date()
+    dia = hoje.weekday() if dia is None else dia
     try:
         linhas = today._rotina(dia).splitlines()
     except Exception:
@@ -59,12 +73,225 @@ def treino(dia: int | None = None) -> dict:
         m = re.match(r"^\s*[-*]?\s*treino\s*(?:de hoje)?\s*[:\-–]\s*(.+)$", l, re.I)
         if m:
             texto = m.group(1).strip()
-    passos, vistos = [], set()
-    for pad, nome, grupos, lado in PASSOS:
-        if re.search(pad, texto, re.I) and nome not in vistos:
-            vistos.add(nome)
-            passos.append({"nome": nome, "grupos": grupos, "lado": lado})
-    return {"dia": today.DIAS[dia], "texto": texto, "passos": passos, "descanso": bool(texto and DESCANSO.search(texto) and not passos)}
+    passos = _passos_de(texto)
+    registro = treinos_registro()
+    feito = next((r for r in registro if r["data"] == hoje), None)   # o que ele contou que treinou hoje também acende
+    if feito:
+        vistos = {p["nome"] for p in passos}
+        passos += [p for p in feito["passos"] if p["nome"] not in vistos]
+        texto = texto or feito["texto"]
+    return {"dia": today.DIAS[dia], "texto": texto, "passos": passos, "hoje": hoje.isoformat(),
+            "descanso": bool(texto and DESCANSO.search(texto) and not passos),
+            "recuperacao": recuperacao(registro, hoje), "historico": historico(registro, hoje)}
+
+
+# ---------- Registro de treinos (Treinos.md no cofre: um dia por linha; quem escreve é a assistente) ----------
+
+def _nota_treinos():
+    from . import vault
+    return vault.VAULT / "Treinos.md"
+
+
+TREINOS_MODELO = """# Treinos
+
+> A assistente anota aqui cada treino que você conta: grupos, exercícios, séries e cargas. Ela também lê isto:
+> as cores de recuperação do avatar da tela 3D e a progressão de carga do perfil saem daqui.
+> Uma linha por dia: `- dd/mm/aaaa · Grupos · Exercício séries x repetições carga kg; ...`
+
+"""
+# "Supino reto 4x10 70 kg", "Agachamento 3x8-10 com 80 kg", "Barra fixa 4x8"
+RX_EXERCICIO = re.compile(r"^(?P<nome>.+?)\s+(?P<series>\d+)\s*[x×]\s*(?P<reps>\d+(?:\s*[-–a]\s*\d+)?)"
+                          r"(?:\s*(?:com|de|a|@|·)?\s*(?P<carga>\d+(?:[.,]\d+)?)\s*(?P<un>kg|quilos?|lbs?)?)?\s*\.?$", re.I)
+OMBRO = {"OMBRO FRONTAL", "OMBRO LATERAL", "OMBRO POSTERIOR"}
+GRUPOS_MODELO = sorted({g for _, _, gs, _ in PASSOS for g in gs})   # Musculo_* do anatomia.glb (sem o prefixo)
+SEMANA = ["segunda", "terça", "quarta", "quinta", "sexta", "sábado", "domingo"]
+SEMANA_CURTA = ["Seg", "Ter", "Qua", "Qui", "Sex", "Sáb", "Dom"]
+
+
+def _kg(x: float) -> str:
+    return f"{x:g}".replace(".", ",")
+
+
+def _exercicio(txt: str) -> dict:
+    """'Supino 4x10 70 kg' -> {nome, series, reps, carga (kg ou None), texto}. O que não casar fica só com o nome."""
+    txt = re.sub(r"\s+", " ", txt.strip().rstrip("."))
+    m = RX_EXERCICIO.match(txt)
+    if m:
+        carga = m.group("carga")
+        return {"nome": m.group("nome").strip(" :-"), "series": int(m.group("series")), "reps": re.sub(r"\s*[-–a]\s*", "-", m.group("reps")),
+                "carga": float(carga.replace(",", ".")) if carga else None, "texto": txt}
+    c = re.search(r"(\d+(?:[.,]\d+)?)\s*(?:kg|quilos?)\b", txt, re.I)
+    nome = re.sub(r"\s*(?:com\s+)?\d+(?:[.,]\d+)?\s*(?:kg|quilos?)\b.*$", "", txt, flags=re.I).strip(" :-") or txt
+    return {"nome": nome, "series": 0, "reps": "", "carga": float(c.group(1).replace(",", ".")) if c else None, "texto": txt}
+
+
+def _texto_exercicio(e: dict) -> str:
+    """Forma canônica que vai para a nota: 'Supino 4x10 70 kg'."""
+    if not e["series"]:
+        return e["texto"]
+    return f"{e['nome']} {e['series']}x{e['reps']}" + (f" {_kg(e['carga'])} kg" if e["carga"] is not None else "")
+
+
+def _data_de(s: str, hoje: date) -> date | None:
+    """dd/mm/aaaa, dd/mm, aaaa-mm-dd, 'hoje', 'ontem', 'anteontem' ou um dia da semana (o mais recente até hoje)."""
+    s = _sem_acento(s or "").strip().lower()
+    if not s or s == "hoje":
+        return hoje
+    if s == "ontem":
+        return hoje - timedelta(days=1)
+    if s == "anteontem":
+        return hoje - timedelta(days=2)
+    for i, nome in enumerate(SEMANA):
+        if s.startswith(_sem_acento(nome)[:3]):
+            return hoje - timedelta(days=(hoje.weekday() - i) % 7)
+    for fmt in ("%d/%m/%Y", "%d/%m/%y", "%Y-%m-%d", "%d/%m"):
+        try:
+            d = datetime.strptime(s, fmt).date()
+            return d.replace(year=hoje.year) if fmt == "%d/%m" else d
+        except ValueError:
+            pass
+    return None
+
+
+def _nomes_grupos(passos: list[dict]) -> list[str]:
+    """Nomes como vão para a nota: 'Peito', 'Tríceps'; os três lados do ombro viram só 'Ombro'."""
+    nomes = [p["nome"] for p in passos]
+    if OMBRO <= set(nomes):
+        nomes = [n for n in nomes if n not in OMBRO]
+        nomes.insert(0, "OMBRO")
+    return [n.capitalize() for n in nomes]
+
+
+def treinos_registro() -> list[dict]:
+    """[{data (date), texto, nomes:[PEITO...], passos, grupos:[Musculo_* sem prefixo], exercicios:[...]}], do mais antigo ao mais novo."""
+    try:
+        texto = _nota_treinos().read_text(encoding="utf-8")
+    except OSError:
+        return []
+    out = []
+    for l in texto.splitlines():
+        m = re.match(r"^\s*[-*]\s*(\d{1,2})/(\d{1,2})/(\d{4})\s*[·|:-]\s*([^·|]*)(?:[·|]\s*(.*))?$", l.strip())
+        if not m:
+            continue
+        try:
+            d = date(int(m.group(3)), int(m.group(2)), int(m.group(1)))
+        except ValueError:
+            continue
+        passos = _passos_de(m.group(4))
+        out.append({"data": d, "texto": m.group(4).strip(), "nomes": [p["nome"] for p in passos], "passos": passos,
+                    "grupos": sorted({g for p in passos for g in p["grupos"]}),
+                    "exercicios": [_exercicio(x) for x in (m.group(5) or "").split(";") if x.strip()]})
+    out.sort(key=lambda r: r["data"])
+    return out
+
+
+def recuperacao(registro: list[dict] | None = None, hoje: date | None = None) -> dict:
+    """{grupo do modelo: dias desde o último treino}, só dos grupos que já apareceram no registro (os outros estão prontos).
+    Na tela: 0–2 dias vermelho (machucado), 3–4 amarelo (recuperando), 5+ verde (pronto)."""
+    hoje = hoje or datetime.now(TZ).date()
+    out = {}
+    for r in (treinos_registro() if registro is None else registro):   # em ordem: o último treino de cada grupo fica
+        if r["data"] <= hoje:
+            for g in r["grupos"]:
+                out[g] = (hoje - r["data"]).days
+    return out
+
+
+def historico(registro: list[dict] | None = None, hoje: date | None = None, dias: int = 7) -> list[dict]:
+    """Os treinos dos últimos `dias` dias, do mais novo ao mais antigo, prontos para a tela."""
+    hoje = hoje or datetime.now(TZ).date()
+    out = []
+    for r in reversed(treinos_registro() if registro is None else registro):
+        if 0 <= (hoje - r["data"]).days < dias:
+            out.append({"data": r["data"].strftime("%d/%m"), "iso": r["data"].isoformat(), "dia": SEMANA_CURTA[r["data"].weekday()],
+                        "ha": (hoje - r["data"]).days, "texto": r["texto"], "nomes": r["nomes"], "grupos": r["grupos"],
+                        "passos": r["passos"], "exercicios": [_texto_exercicio(e) for e in r["exercicios"]]})
+    return out
+
+
+def registrar_treino(grupos: str, exercicios: str = "", data: str = "") -> str:
+    """Grava um treino no Treinos.md: uma linha por dia (treinar de novo no mesmo dia soma à linha: grupos novos
+    entram, exercício com o mesmo nome é trocado). Responde o que gravou e a progressão de carga de cada exercício."""
+    hoje = datetime.now(TZ).date()
+    dia = _data_de(data, hoje)
+    if dia is None:
+        return f"Não entendi a data '{data}'. Use dd/mm/aaaa, 'ontem' ou o dia da semana."
+    passos = _passos_de(grupos)
+    if not passos:
+        return (f"Não reconheci o grupo muscular em '{grupos}'. Grupos que conheço: peito, costas, ombro, bíceps, tríceps,"
+                " antebraço, abdômen, quadríceps, posterior de coxa, glúteo, panturrilha, lombar, trapézio.")
+    novos = [_exercicio(x) for x in re.split(r"[;\n]", exercicios or "") if x.strip()]
+    anterior = {}   # progressão: a última carga de cada exercício antes deste registro
+    for r in treinos_registro():
+        if r["data"] < dia:
+            for e in r["exercicios"]:
+                if e["carga"] is not None:
+                    anterior[_sem_acento(e["nome"]).lower()] = e["carga"]
+    arq = _nota_treinos()
+    texto = arq.read_text(encoding="utf-8") if arq.exists() else TREINOS_MODELO
+    chave = dia.strftime("%d/%m/%Y")
+    linhas = texto.splitlines()
+    idx = next((i for i, l in enumerate(linhas) if re.match(rf"^\s*[-*]\s*{re.escape(chave)}\s*[·|:-]", l)), None)
+    nomes, exs = _nomes_grupos(passos), novos
+    if idx is not None:   # soma à linha do dia
+        r = next(r for r in treinos_registro() if r["data"] == dia)
+        nomes = _nomes_grupos(r["passos"] + [p for p in passos if p["nome"] not in r["nomes"]])
+        chaves_novas = {_sem_acento(e["nome"]).lower() for e in novos}
+        exs = [e for e in r["exercicios"] if _sem_acento(e["nome"]).lower() not in chaves_novas] + novos
+    linha = f"- {chave} · {', '.join(nomes)}" + (" · " + "; ".join(_texto_exercicio(e) for e in exs) if exs else "")
+    if idx is not None:
+        linhas[idx] = linha
+    else:
+        linhas.append(linha)
+    eh_treino = lambda l: re.match(r"^\s*[-*]\s*\d{1,2}/\d{1,2}/\d{4}\s*[·|:-]", l)   # a nota fica em ordem de data
+    cab = [l for l in linhas if not eh_treino(l)]
+    reg = sorted((l for l in linhas if eh_treino(l)), key=lambda l: _data_de(re.match(r"^\s*[-*]\s*(\S+)", l).group(1), hoje) or hoje)
+    arq.write_text("\n".join(cab).rstrip("\n") + "\n\n" + "\n".join(reg) + "\n", encoding="utf-8")
+    quando = "hoje" if dia == hoje else ("ontem" if dia == hoje - timedelta(days=1) else f"{SEMANA[dia.weekday()]} {dia.strftime('%d/%m')}")
+    resposta = f"Registrado em Treinos.md ({quando}): {', '.join(nomes)}" + (" · " + "; ".join(_texto_exercicio(e) for e in exs) if exs else "") + "."
+    notas = []
+    for e in novos:
+        k = _sem_acento(e["nome"]).lower()
+        if e["carga"] is not None and k in anterior and anterior[k] != e["carga"]:
+            notas.append(f"{e['nome']}: {'subiu' if e['carga'] > anterior[k] else 'caiu'} de {_kg(anterior[k])} para {_kg(e['carga'])} kg")
+    if notas:
+        resposta += " Progressão: " + "; ".join(notas) + "."
+    return resposta
+
+
+def forca(registro: list[dict] | None = None, hoje: date | None = None) -> list[dict]:
+    """Progressão de carga por exercício, para as fichas "Força" do perfil:
+    [{nome, pontos:[[dd/mm, kg]], de, para, tendencia: sobe|cai|estavel|unico, frase}], o exercício mais recente primeiro."""
+    hoje = hoje or datetime.now(TZ).date()
+    por: dict = {}
+    for r in (treinos_registro() if registro is None else registro):
+        if r["data"] > hoje:
+            continue
+        for e in r["exercicios"]:
+            if e["carga"] is None:
+                continue
+            k = _sem_acento(e["nome"]).lower()
+            v = por.setdefault(k, {"nome": e["nome"], "dias": {}})
+            v["nome"] = e["nome"]
+            v["dias"][r["data"]] = max(v["dias"].get(r["data"], 0), e["carga"])   # mais de uma vez no dia: a maior carga
+    out = []
+    for v in por.values():
+        serie = sorted(v["dias"].items())
+        (d0, de), (d1, para) = serie[0], serie[-1]
+        dias, nome = (d1 - d0).days, v["nome"]
+        periodo = f"em {dias} dias" if dias < 7 else ("em 1 semana" if dias < 11 else f"em {round(dias / 7)} semanas")
+        if len(serie) < 2:
+            tend, frase = "unico", f"{nome}: {_kg(para)} kg no primeiro registro"
+        elif para > de:
+            tend, frase = "sobe", f"{nome} subiu de {_kg(de)} para {_kg(para)} kg {periodo}"
+        elif para < de:
+            tend, frase = "cai", f"{nome} caiu de {_kg(de)} para {_kg(para)} kg {periodo}"
+        else:
+            tend, frase = "estavel", f"{nome} se manteve em {_kg(para)} kg {periodo}"
+        out.append({"nome": nome, "pontos": [[d.strftime("%d/%m"), c] for d, c in serie], "de": de, "para": para,
+                    "ultimo": d1.strftime("%d/%m/%Y"), "ha": (hoje - d1).days, "tendencia": tend, "frase": frase})
+    out.sort(key=lambda x: x["ha"])
+    return out
 
 
 # ---------- Saúde (Saúde.md no cofre: medidas, exames e sono; quem escreve é a assistente) ----------
@@ -312,7 +539,7 @@ def marcar_no_mapa(lugar: str) -> str:
     return f"Marquei {lugar} no mapa da tela 3D (pin e câmera lá)."
 
 
-TOOLS = {"health_record": registrar_saude, "map_mark": marcar_no_mapa, "map_unmark": remover_marca}
+TOOLS = {"health_record": registrar_saude, "workout_log": registrar_treino, "map_mark": marcar_no_mapa, "map_unmark": remover_marca}
 SCHEMAS = [
     fn("health_record", "Anota um dado de saúde dele na nota Saúde.md do cofre (aparece no perfil da tela 3D). tipo:"
        " 'medida' (peso, altura, % de gordura: troca o valor atual), 'exame' (resultado de exame de sangue etc., um"
@@ -323,6 +550,14 @@ SCHEMAS = [
         "referencia": {"type": "string", "description": "Faixa de referência do laudo, se houver (ex.: 249–836)"},
         "data": {"type": "string", "description": "dd/mm/aaaa; vazio = hoje"},
     }, ["tipo", "nome", "valor"]),
+    fn("workout_log", "Registra um treino dele na nota Treinos.md do cofre (o avatar da tela 3D pinta cada músculo pela"
+       " recuperação: vermelho 0–2 dias, amarelo 3–4, verde 5+; e o perfil mostra a progressão de carga). Use quando ele"
+       " contar que treinou ou pedir para registrar o treino (ex.: 'registra treino de peito hoje, supino 4x10 com 70 kg';"
+       " 'treinei costas ontem'). Não use para o que está planejado na Rotina.md.", {
+        "grupos": {"type": "string", "description": "Grupos treinados, em texto: peito, costas, ombro, bíceps, tríceps, antebraço, abdômen, quadríceps, posterior de coxa, glúteo, panturrilha, lombar, trapézio (ex.: 'peito e tríceps')"},
+        "exercicios": {"type": "string", "description": "Exercícios separados por ';', cada um 'nome séries x repetições carga kg' (ex.: 'Supino reto 4x10 70 kg; Crucifixo 3x12 14 kg; Barra fixa 4x8'). Vazio se ele não disse."},
+        "data": {"type": "string", "description": "Quando treinou: vazio ou 'hoje', 'ontem', dia da semana ('segunda') ou dd/mm/aaaa"},
+    }, ["grupos"]),
     fn("map_mark", "Marca um lugar no mapa 3D da cidade na tela 3D: põe um pin, leva a câmera até lá e os prédios"
        " de verdade sobem. Use quando ele pedir para marcar, mostrar ou achar um lugar de São Paulo no mapa (ex.:"
        " 'marca a Avenida Paulista', 'mostra o Ibirapuera no mapa').", {
@@ -345,7 +580,7 @@ def _secao(texto: str, titulo: str) -> list[str]:
 
 def eu() -> dict:
     """Tudo sobre quem usa, para o painel da tela 3D (só leitura: quem muda é a assistente, conversando).
-    Rotina do dia, lembretes, treino, gastos do mês, metas, saúde e sono, projetos e o que ela observou dele."""
+    Rotina do dia, lembretes, treino (com recuperação e histórico), força (carga por exercício), gastos do mês, metas, saúde e sono, projetos e o que ela observou dele."""
     from . import assistente, memory, money, proactive, today, vault
     agora = datetime.now(TZ)
     try:
@@ -380,7 +615,7 @@ def eu() -> dict:
         "treino": treino(),
         "gastos": {"mes": mes, "total": round(sum(por_cat.values()), 2), "qtd": len(gastos),
                    "categorias": sorted(([c, round(v, 2)] for c, v in por_cat.items()), key=lambda x: -x[1])[:5]},
-        "metas": _secao(nota, "Metas"), "saude": saude_dados(),
+        "metas": _secao(nota, "Metas"), "saude": saude_dados(), "forca": forca(),
         "projetos": projetos, "observacoes": aprendido[-6:] + [r for r in recentes if r not in aprendido],
     }
 
@@ -1109,7 +1344,7 @@ def trajeto_padrao() -> tuple[str, str]:
 # ---------- Dica de cena ----------
 
 CENA_DA_FERRAMENTA = {"list_events": "agenda", "create_event": "agenda", "rsvp_event": "agenda", "my_day": "agenda",
-                      "traffic": "rota", "spotify_play": "musica", "spotify_queue": "musica", "media_control": "musica"}
+                      "traffic": "rota", "workout_log": "treino", "spotify_play": "musica", "spotify_queue": "musica", "media_control": "musica"}
 
 
 def dica(nome: str, args: dict) -> None:

@@ -269,6 +269,7 @@ function preencher(nome, d) {
     $('#tDia').textContent = (d.dia || '').toUpperCase();
     $('#tTexto').textContent = d.texto || 'Sem treino na Rotina.md';
     $('#tPassos').textContent = d.passos && d.passos.length ? d.passos.map((p) => p.nome.toLowerCase()).join(' · ') : d.texto ? 'grupo não reconhecido' : `escreva "- Treino: peito e tríceps" em ${d.dia} na Rotina.md`;
+    $('#tRecup').innerHTML = resumoRecuperacao(d.recuperacao);
   }
 }
 function desenharMini() {
@@ -405,6 +406,43 @@ function fichaBio(s) {
   $('#bioFichas').innerHTML = vals.map(([n, v]) => `<div class="ficha"><small>${n}</small><b${v ? '' : ' class="vazio"'}>${v ? esc(v) : '—'}</b></div>`).join('');
   $('#bio').hidden = false;
 }
+// ---------- Recuperação e força (Treinos.md, via workout_log) ----------
+const ESTADO_RECUP = (dias) => dias === undefined || dias === null || dias >= 5 ? 'pronto' : dias <= 2 ? 'machucado' : 'recuperando';
+const haDias = (d) => d === 0 ? 'hoje' : d === 1 ? 'ontem' : `há ${d} dias`;
+// "● peito hoje · ● costas ontem · ● ombro há 6 dias": uma bolinha com a cor da recuperação por grupo já treinado
+function resumoRecuperacao(rec) {
+  const itens = Object.entries(rec || {}).filter(([k]) => !k.startsWith('Ombro_') || k === 'Ombro_frontal')
+    .map(([k, d]) => [k === 'Ombro_frontal' ? 'ombro' : k.replace('_', ' ').toLowerCase(), d]).sort((a, b) => a[1] - b[1]).slice(0, 8);
+  return itens.map(([n, d]) => `<span class="recup ${ESTADO_RECUP(d)}"><i></i>${esc(n)} ${haDias(d)}</span>`).join(' · ');
+}
+// fichas "Força": uma por exercício com a última carga, a frase da tendência e um mini gráfico de linha (desenhado depois, no canvas)
+function forcaHtml(lista) {
+  if (!lista || !lista.length) return '';
+  const kg = (v) => String(v).replace('.', ',') + ' kg';
+  return `<div class="fichas">${lista.slice(0, 8).map((f, i) => `<div class="ficha forca ${esc(f.tendencia)}"><small>${esc(f.nome)}</small><strong>${kg(f.para)}${f.tendencia === 'sobe' ? ' ↑' : f.tendencia === 'cai' ? ' ↓' : ''}</strong>`
+    + `<canvas data-forca="${i}" width="220" height="44"></canvas><span class="vazio">${esc(f.frase)}</span></div>`).join('')}</div>`;
+}
+function desenharForca(lista) {
+  for (const c of document.querySelectorAll('#eu canvas[data-forca]')) {
+    const f = lista[+c.dataset.forca]; if (!f) continue;
+    const r = c.getBoundingClientRect(), dpr = devicePixelRatio || 1; c.width = Math.max(1, Math.round(r.width * dpr)); c.height = Math.round(44 * dpr);
+    const ctx = c.getContext('2d'); ctx.scale(dpr, dpr); const w = r.width, h = 44, pts = f.pontos, pad = 6;
+    const vs = pts.map((p) => p[1]), lo = Math.min(...vs), hi = Math.max(...vs), esc_ = hi - lo || 1;
+    const X = (i) => pts.length > 1 ? pad + i / (pts.length - 1) * (w - pad * 2) : w / 2, Y = (v) => h - pad - (v - lo) / esc_ * (h - pad * 2 - 8) - 4;
+    ctx.strokeStyle = 'rgba(255,154,46,.25)'; ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(pad, h - 1); ctx.lineTo(w - pad, h - 1); ctx.stroke();
+    if (pts.length > 1) { const gr = ctx.createLinearGradient(0, 0, 0, h); gr.addColorStop(0, 'rgba(255,122,18,.28)'); gr.addColorStop(1, 'rgba(255,122,18,0)');
+      ctx.beginPath(); ctx.moveTo(X(0), h - 1); pts.forEach((p, i) => ctx.lineTo(X(i), Y(p[1]))); ctx.lineTo(X(pts.length - 1), h - 1); ctx.closePath(); ctx.fillStyle = gr; ctx.fill();
+      ctx.strokeStyle = '#ff9a2e'; ctx.lineWidth = 1.6; ctx.lineJoin = 'round'; ctx.beginPath(); pts.forEach((p, i) => i ? ctx.lineTo(X(i), Y(p[1])) : ctx.moveTo(X(i), Y(p[1]))); ctx.stroke(); }
+    ctx.fillStyle = '#ff9a2e'; pts.forEach((p, i) => { ctx.beginPath(); ctx.arc(X(i), Y(p[1]), i === pts.length - 1 ? 3 : 2, 0, Math.PI * 2); ctx.fill(); });
+    ctx.fillStyle = '#8f96a3'; ctx.font = `500 8.5px ${getComputedStyle(document.documentElement).getPropertyValue('--mono')}`; ctx.textBaseline = 'alphabetic';
+    ctx.textAlign = 'left'; ctx.fillText(pts[0][0], pad, h - 3); if (pts.length > 1) { ctx.textAlign = 'right'; ctx.fillText(pts[pts.length - 1][0], w - pad, h - 3); }
+  }
+}
+function treinoHtml(t, peca) {
+  const hoje = t.texto ? `<div class="grande">${esc(t.texto)}</div>` : `<div class="vazio">sem treino hoje na Rotina.md (${peca})</div>`;
+  const rec = resumoRecuperacao(t.recuperacao), hist = (t.historico || []).map((h) => `<li><b>${esc(h.dia + ' ' + h.data)}</b><span>${esc(h.texto)}${h.exercicios.length ? ' — ' + esc(h.exercicios.join('; ')) : ''}</span></li>`);
+  return hoje + (rec ? `<div class="recups">${rec}</div>` : '') + (hist.length ? `<ul style="margin-top:8px">${hist.join('')}</ul>` : '');
+}
 function painelEu(d) {
   const lista = (itens, vazio) => itens && itens.length ? `<ul>${itens.join('')}</ul>` : `<div class="vazio">${vazio}</div>`;
   const li = (t, b = '') => `<li>${b ? `<b>${esc(b)}</b>` : ''}<span>${esc(t)}</span></li>`;
@@ -419,7 +457,8 @@ function painelEu(d) {
     bloco('Agenda', lista(agendaItens, 'nada marcado'), $('#aTitulo').textContent.replace('Agenda · ', '')),
     bloco('Rotina de hoje', lista(d.rotina.map((t) => li(t)), 'nada na Rotina.md para hoje'), d.dia),
     bloco('Lembretes', lista(d.lembretes.map((r) => li(r.texto, quando(r.quando))), 'nenhum lembrete')),
-    bloco('Treino', d.treino.texto ? `<div class="grande">${esc(d.treino.texto)}</div>` : `<div class="vazio">sem treino hoje na Rotina.md (${peca})</div>`, d.dia),
+    bloco('Treino', treinoHtml(d.treino, peca), d.dia),
+    bloco('Força', forcaHtml(d.forca) || `<div class="vazio">nenhuma carga registrada (conte o treino com os exercícios e ${peca.replace('peça para ', '')} anota)</div>`, d.forca && d.forca.length ? `${d.forca.length} exercícios` : '', true),
     bloco('Gastos do mês', g.qtd ? `<div class="grande">${reais(g.total)}</div>${lista(g.categorias.map(([c, v]) => li(reais(v), c)), '')}` : `<div class="vazio">nenhum gasto anotado em ${mes} (${peca})</div>`, g.qtd ? `${g.qtd} gastos` : mes),
     bloco('Metas', lista(d.metas.map((t) => li(t)), `nenhuma meta ainda (${peca} no Eu.md)`)),
     bloco('Saúde e sono', saudeHtml(d.saude, peca), '', true),
@@ -427,6 +466,7 @@ function painelEu(d) {
     bloco(`O que ${esc(d.assistente || 'ela')} sabe de você`, fichas([...d.quem, ...d.observacoes]) || '<div class="vazio">ainda nada</div>', '', true),
   ].join('');
   $('#eu').hidden = false;
+  desenharForca(d.forca || []);
   fichaBio(d.saude);
 }
 $('#euFechar').addEventListener('click', (e) => { e.stopPropagation(); mostrar('orbe'); });
@@ -436,7 +476,8 @@ const CATEGORIAS = [['para você', 'Para você'], ['', 'Principais'], ['tecnolog
 let grupoAberto = null;   // o grupo de filtros do mapa com o menu aberto
 function mostrarFiltros(nome, d, extra) {
   const nav = $('#filtros'); let html = '';
-  if (nome !== 'transito') grupoAberto = null;
+  const comGrupos = !!(atual && atual.grupos && atual.nome === nome);   // cenas com pílulas próprias (mapa, treino)
+  if (!comGrupos) grupoAberto = null;
   if (nome === 'noticias') {
     const tema = (extra && extra.tema) || '';
     html = CATEGORIAS.map(([t, r]) => `<button type="button" data-tema="${esc(t)}" class="${t === tema ? 'on' : ''}">${r}</button>`).join('');
@@ -446,7 +487,7 @@ function mostrarFiltros(nome, d, extra) {
     html = `<button type="button" data-cena="transito">‹ Mapa da cidade</button><button type="button" data-camada="apresentar">▶ Apresentar</button><span class="sep"></span>`
       + `<button type="button" data-rota="casa>trabalho" class="${o === 'casa' && de === 'trabalho' ? 'on' : ''}">Casa → trabalho</button>`
       + `<button type="button" data-rota="trabalho>casa" class="${o === 'trabalho' && de === 'casa' ? 'on' : ''}">Trabalho → casa</button>`;
-  } else if (nome === 'transito' && atual && atual.grupos) {
+  } else if (comGrupos) {
     // uma linha: pílulas simples ligam/desligam; as de grupo abrem um menu (a escolhida vira o rótulo da pílula)
     html = atual.grupos.map((gr) => {
       if (!gr.itens) return `<button type="button" data-camada="${gr.id}" class="${gr.on ? 'on' : ''}">${gr.rotulo}</button>`;
@@ -457,15 +498,16 @@ function mostrarFiltros(nome, d, extra) {
   }
   nav.innerHTML = html; nav.hidden = !html;
 }
-document.addEventListener('pointerdown', (e) => { if (grupoAberto && !e.target.closest('#filtros')) { grupoAberto = null; if (atual && !atual.out && atual.nome === 'transito') mostrarFiltros('transito'); } });   // clicar fora fecha o menu
+const refazerFiltros = () => { if (atual && !atual.out && atual.grupos) mostrarFiltros(atual.nome); };
+document.addEventListener('pointerdown', (e) => { if (grupoAberto && !e.target.closest('#filtros')) { grupoAberto = null; refazerFiltros(); } });   // clicar fora fecha o menu
 $('#filtros').addEventListener('click', (e) => {
   const b = e.target.closest('button'); if (!b) return; e.stopPropagation();
   if (b.dataset.tema !== undefined) mostrar('noticias', { tema: b.dataset.tema });
-  else if (b.dataset.abre) { grupoAberto = grupoAberto === b.dataset.abre ? null : b.dataset.abre; mostrarFiltros('transito'); }
+  else if (b.dataset.abre) { grupoAberto = grupoAberto === b.dataset.abre ? null : b.dataset.abre; refazerFiltros(); }
   else if (b.dataset.camada && b.dataset.camada.startsWith('r:')) { const [o, d] = b.dataset.camada.slice(2).split('>'); mostrar('rota', { origem: o, destino: d }); }
   else if (b.dataset.camada && atual && atual.camada) { atual.camada(b.dataset.camada);
     const gr = b.closest('.grupo'); if (gr && (atual.grupos || []).find((x) => x.id === gr.dataset.grupo && x.um)) grupoAberto = null;   // escolha única: o menu fecha
-    if (atual.nome === 'transito') mostrarFiltros('transito'); }
+    refazerFiltros(); }
   else if (b.dataset.rota) { const [o, d] = b.dataset.rota.split('>'); mostrar('rota', { origem: o, destino: d }); }
   else if (b.dataset.cena) mostrar(b.dataset.cena);
 });

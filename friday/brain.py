@@ -544,6 +544,10 @@ TOOL_GROUPS = {
     # saúde: ele conta peso, altura, exame, noite de sono (vai para o Saúde.md e para o perfil da tela 3D)
     "saude": (r"\bpes(o|ei)\b|\baltura\b|\bexame|\btestosterona|\bglicose|\bcolesterol|\bgordura\b|\bbioimped|\bdormi|\bsono\b|\bmassa muscular",
               ["health_record"]),
+    # treino: ele conta que treinou (grupo, exercícios, séries, cargas) -> Treinos.md, cores de recuperação do avatar e força no perfil
+    "treino": (r"\btrein|\bacademia|\bmalh|\bsupino|\bagach|\bremada|\bpuxada|\brosca|\bs[ée]ries?\b|\brepeti[cç]|\bcarga|"
+               r"\bquilos?\b|\bkg\b|\bpeito\b|\bcostas\b|\bb[ií]ceps|\btr[ií]ceps|\bperna|\bombro|\bgl[uú]teo|\bpanturrilha",
+               ["workout_log"]),
 }
 ALWAYS = ["remember", "search_memory"]
 
