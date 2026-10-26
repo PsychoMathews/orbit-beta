@@ -5,7 +5,7 @@
 import { THREE, P, TAU, ENERGY, ease, v3, holoUniforms, box } from '../holo.js';
 import * as dados from '../dados.js';
 
-const EXAG = 4;   // relevo: alturas do terreno exageradas (a cidade tem 48 km e o desnível é de ~900 m)
+const EXAG = 2.5;   // relevo: alturas do terreno exageradas (a cidade tem 48 km e o desnível é de ~900 m); mais que isso, os prédios parecem miniatura
 
 const FVERT = `attribute vec2 aN; attribute float aSide; uniform float uWidth; varying float vSide;
   void main() { vec3 p = position + vec3(aN.x, 0.0, aN.y) * aSide * uWidth; vSide = aSide; gl_Position = projectionMatrix * modelViewMatrix * vec4(p, 1.0); }`;
@@ -84,7 +84,7 @@ export async function criar(T) {
   const assentar = () => {   // sobe (ou desce) tudo que é plano até o terreno
     for (const gg of planos) { const p = gg.attributes.position.array, o = gg.userData.y0;
       for (let k = 0; k < p.length; k += 3) p[k + 1] = o[k + 1] + alturaEm(o[k], o[k + 2]); gg.attributes.position.needsUpdate = true; }
-    if (predios) predios.position.y = alturaEm(predios.userData.cx, predios.userData.cz);
+    if (predios && com3d) ligar3d();   // os prédios se refazem apoiados no terreno novo
     if (maquete) assentarMaquete();
     assentarMassa();
     top.visible = !comRelevo; if (terreno) terreno.visible = comRelevo;
@@ -101,11 +101,12 @@ export async function criar(T) {
     }
     assentar();
   }
+  const vista = () => P.vista || { x: P.alvo.x, z: P.alvo.z, d: P.cam.position.distanceTo(P.alvo) };   // o que está na tela (com zoom e arraste)
   async function ligar3d() {   // prédios em volta do ponto que está no centro da vista (dá zoom e arrasta com o botão direito antes)
     if (!com3d) { aviso3d = ''; regiao = null; if (predios) { g.remove(predios); predios.traverse((o) => { o.geometry && o.geometry.dispose(); }); predios = null; } return; }
     // a região que está na tela: o centro da vista e um raio do tamanho do que se vê (limitado: a cidade inteira pesaria)
-    const cam = P.cam, d = cam.position.distanceTo(P.alvo), raio = Math.round(Math.max(800, Math.min(4500, d * Math.tan(THREE.MathUtils.degToRad(cam.fov / 2)) * Math.max(1, cam.aspect))));
-    const cx = Math.round(P.alvo.x), cz = Math.round(P.alvo.z), meu = ++pedidoPredios;
+    const cam = P.cam, V = vista(), d = V.d, raio = Math.round(Math.max(800, Math.min(4500, d * Math.tan(THREE.MathUtils.degToRad(cam.fov / 2)) * Math.max(1, cam.aspect))));
+    const cx = Math.round(V.x), cz = Math.round(V.z), meu = ++pedidoPredios;
     regiao = { cx, cz, raio };
     aviso3d = 'subindo os prédios…';
     const r = await dados.obter('sexta/predios', { x: cx, z: cz, raio, ...(P.celular ? { leve: '1' } : {}) }).catch(() => null);
@@ -115,16 +116,16 @@ export async function criar(T) {
     aviso3d = r.mapa === 'baixando' ? 'parte da região ainda baixando…' : '';
     const pos = [], col = [], c0 = new THREE.Color(0x0b0a09), c1 = new THREE.Color(0x3a2a1c), cr = new THREE.Color(0x5a3a1e), topoL = [];
     for (const b of r.predios) {
-      const p = b.p, h = b.h || 9, m = p.length;
+      const p = b.p, h0 = alturaEm(p[0][0], p[0][1]), h = (b.h || 9) + h0, m = p.length;
       for (let i = 0; i < m; i++) { const [x0, z0] = p[i], [x1, z1] = p[(i + 1) % m];
-        pos.push(x0, 0, z0, x1, 0, z1, x1, h, z1, x0, 0, z0, x1, h, z1, x0, h, z0); for (const c of [c0, c0, c1, c0, c1, c1]) col.push(c.r, c.g, c.b); topoL.push(x0, h, z0, x1, h, z1); }
+        pos.push(x0, h0, z0, x1, h0, z1, x1, h, z1, x0, h0, z0, x1, h, z1, x0, h, z0); for (const c of [c0, c0, c1, c0, c1, c1]) col.push(c.r, c.g, c.b); topoL.push(x0, h, z0, x1, h, z1); }
       for (const t of THREE.ShapeUtils.triangulateShape(p.map(([x, z]) => new THREE.Vector2(x, z)), [])) for (const v of t) { pos.push(p[v][0], h, p[v][1]); col.push(cr.r, cr.g, cr.b); }
     }
     const gp = new THREE.BufferGeometry(); gp.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); gp.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
     const gt = new THREE.BufferGeometry(); gt.setAttribute('position', new THREE.Float32BufferAttribute(topoL, 3));
     predios = new THREE.Group(); predios.add(new THREE.Mesh(gp, new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, opacity: .95, side: THREE.DoubleSide })),
       new THREE.LineSegments(gt, new THREE.LineBasicMaterial({ color: ENERGY[3], transparent: true, opacity: .55, blending: THREE.AdditiveBlending, depthWrite: false })));
-    predios.userData = { cx, cz, t0: performance.now() / 1000 }; predios.scale.y = .02; g.add(predios); assentar();
+    predios.userData = { cx, cz, t0: performance.now() / 1000 }; g.add(predios);   // já vêm apoiados no terreno (sem assentar: ele remontaria os prédios)
   }
   // ---------- 3D por zona: a maquete das quadras (200 m, altura média dos prédios) ----------
   const NOMES_ZONA = { centro: 'Centro', norte: 'Norte', sul: 'Sul', leste: 'Leste', oeste: 'Oeste' };
@@ -173,6 +174,25 @@ export async function criar(T) {
   }
   function desligarMassa() { if (!massaMesh) return; g.remove(massaMesh); const i = mats.findIndex(([m]) => m === massaMesh.material); if (i >= 0) mats.splice(i, 1); massaMesh.geometry.dispose(); massaMesh.material.dispose(); massaMesh = null; }
   ligarMassa();
+  // destaque da zona: contorno dos distritos dela (Overture) em azul-gelo e um véu por dentro
+  let contornos = null, destaque = null;
+  async function destacarZona(n) {
+    if (destaque) { g.remove(destaque); destaque.traverse((o) => { o.geometry && o.geometry.dispose(); o.material && o.material.dispose(); }); destaque = null; }
+    if (!n) return;
+    contornos ||= await dados.obter('sexta/zonas').catch(() => null);
+    if (!contornos || !contornos[n] || zona !== n) return;
+    const L = [], tri = [];
+    for (const [, pts] of contornos[n]) {
+      for (let i = 0; i < pts.length; i++) { const a = pts[i], b = pts[(i + 1) % pts.length]; L.push(a[0], alturaEm(a[0], a[1]) + 30, a[1], b[0], alturaEm(b[0], b[1]) + 30, b[1]); }
+      for (const t of THREE.ShapeUtils.triangulateShape(pts.map(([x, z]) => new THREE.Vector2(x, z)), [])) for (const v of t) tri.push(pts[v][0], alturaEm(pts[v][0], pts[v][1]) + 20, pts[v][1]);
+    }
+    const gl = new THREE.BufferGeometry(); gl.setAttribute('position', new THREE.Float32BufferAttribute(L, 3));
+    const gf = new THREE.BufferGeometry(); gf.setAttribute('position', new THREE.Float32BufferAttribute(tri, 3));
+    destaque = new THREE.Group();
+    const borda = new THREE.LineSegments(gl, new THREE.LineBasicMaterial({ color: 0x7fd8ff, transparent: true, opacity: .95, blending: THREE.AdditiveBlending, depthTest: false, depthWrite: false }));
+    const veu = new THREE.Mesh(gf, new THREE.MeshBasicMaterial({ color: 0x3aa8ff, transparent: true, opacity: .13, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide }));
+    borda.renderOrder = 7; veu.renderOrder = 3; destaque.add(veu, borda); g.add(destaque);
+  }
   async function ligarZona(nome, voar = true) {
     zona = nome; avisoZona = `zona ${NOMES_ZONA[nome].toLowerCase()} · montando…`;
     const r = await dados.obter('sexta/zona', { nome, ...(P.celular ? { leve: '1' } : {}) }).catch(() => null);
@@ -191,7 +211,7 @@ export async function criar(T) {
   const aplicarModo = () => { gLent.visible = modo === 'completo' || modo === 'lentidao'; gPontos.visible = modo === 'completo' || modo === 'eventos'; };
   const cam = P.cam, look = v3(0, 0, 0), up = v3(0, 1, 0);
   let t0 = null;
-  const self = { g, U, city: true, finished: false, tag: `HOLO · <b>trânsito</b> · são paulo agora · TOMTOM`,
+  const self = { g, U, city: true, chao: alturaEm, finished: false, tag: `HOLO · <b>trânsito</b> · são paulo agora · TOMTOM`,
     get camadas() { return [['completo', 'Completo', modo === 'completo'], ['limpo', 'Limpo', modo === 'limpo'], ['lentidao', 'Só lentidão', modo === 'lentidao'],
       ['eventos', 'Interdições e eventos', modo === 'eventos'], ['|'], ['cidade3d', 'Cidade 3D', cidade3d], ['relevo', 'Relevo', comRelevo], ['|'],
       ...Object.entries(NOMES_ZONA).map(([k, n]) => ['z:' + k, n, zona === k])]; },
@@ -201,7 +221,9 @@ export async function criar(T) {
       else if (id === '3d') { com3d = !com3d; ligar3d(); }
       else if (id === 'relevo') { comRelevo = !comRelevo; if (comRelevo) ligarRelevo(); else assentar(); }
       else if (id === 'cidade3d') { cidade3d = !cidade3d; if (cidade3d) ligarMassa(); else { desligarMassa(); com3d = false; ligar3d(); } }
-      else if (id.startsWith('z:')) { const n = id.slice(2), [la, lo, larg] = ZONA_XY[n], [x, z] = xyDe(la, lo); zona = n; if (P.voar) P.voar(x, z, larg); }   // as zonas levam a câmera até lá
+      else if (id.startsWith('z:')) { const n = id.slice(2);
+        if (zona === n) { zona = null; destacarZona(null); return; }
+        const [la, lo, larg] = ZONA_XY[n], [x, z] = xyDe(la, lo); zona = n; if (P.voar) P.voar(x, z, larg); destacarZona(n); }   // as zonas levam a câmera até lá
       else if (id.startsWith('zona-atualizar:')) { if (zona === id.slice(15)) ligarZona(zona, false); }
       else if (id === '3d-atualizar') { if (com3d) ligar3d(); }
       else if (id === 'massa-atualizar') { if (cidade3d && !massaMesh) ligarMassa(); }
@@ -218,18 +240,18 @@ export async function criar(T) {
     const larg = Math.max(18, cam.position.distanceTo(look) * .0032);
     for (const m of fitas) { m.uniforms.uOpacity.value = vis * ease((tc - .8) / 1.2); m.uniforms.uWidth.value = larg; }
     PU.uOpacity.value = vis * ease((tc - 1.2) / 1.2); PU.uSize.value = P.celular ? 9 : 12;
-    if (predios) predios.scale.y = .02 + .98 * ease((t - predios.userData.t0) / 1.6);
+    if (predios) { const k = ease((t - predios.userData.t0) / 1.2); predios.children[0].material.opacity = .95 * k; predios.children[1].material.opacity = .55 * k; }
     if (maquete) maquete.scale.y = .02 + .98 * ease((t - maquete.userData.t0) / 1.8);
     if (cidade3d && t - revisao > 1.2) {   // de perto (vista com menos de ~3 km), os prédios de verdade; de longe, só a maquete
-      const perto = P.cam.position.distanceTo(P.alvo) < 3500;
+      const perto = vista().d < 3500;
       if (perto !== com3d) { com3d = perto; revisao = t; ligar3d(); }
     }
     furo.value.set(predios && com3d ? predios.userData.cx : 0, predios && com3d ? predios.userData.cz : 0, predios && com3d && regiao ? regiao.raio * .97 : -1);
     if (massaMesh) massaMesh.scale.y = .02 + .98 * ease((t - massaMesh.userData.t0) / 2);
     if (com3d && regiao && t - revisao > 1.2) {
       revisao = t;
-      const d = P.cam.position.distanceTo(P.alvo), r = Math.max(800, Math.min(4500, d * Math.tan(THREE.MathUtils.degToRad(P.cam.fov / 2)) * Math.max(1, P.cam.aspect)));
-      if (Math.hypot(P.alvo.x - regiao.cx, P.alvo.z - regiao.cz) > regiao.raio * .45 || Math.abs(r - regiao.raio) > regiao.raio * .5) ligar3d();
+      const V = vista(), d = V.d, r = Math.max(800, Math.min(4500, d * Math.tan(THREE.MathUtils.degToRad(P.cam.fov / 2)) * Math.max(1, P.cam.aspect)));
+      if (Math.hypot(V.x - regiao.cx, V.z - regiao.cz) > regiao.raio * .45 || Math.abs(r - regiao.raio) > regiao.raio * .5) ligar3d();
     }
     if (tc > 14) self.finished = true;
   }, labels: (h) => {

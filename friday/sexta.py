@@ -352,6 +352,38 @@ def massa_cidade(leve: bool = False) -> dict:
     return {"mapa": "pronto", "celula": mapa.CELULA, "quarteiroes": [q for q in m if q[3] > .2 and q[2] > 6] if leve else m}
 
 
+def zonas_contorno() -> dict:
+    """Contornos das zonas (centro, norte, sul, leste, oeste) feitos com as divisas dos distritos/bairros da Overture
+    (300 áreas): centro num raio de ~4 km da Sé, o resto pela direção em relação à Sé. {zona: [[nome, [[x, z]...]]]}"""
+    import json
+    from . import mapa
+    arq = mapa.BASE / "zonas_sp.json"
+    try:
+        return json.loads(arq.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        pass
+    import duckdb
+    la0, lo0, la1, lo1 = mapa.CIDADE
+    con = duckdb.connect()
+    con.execute("INSTALL spatial; LOAD spatial; INSTALL httpfs; LOAD httpfs; SET s3_region='us-west-2'; SET enable_progress_bar=false;")
+    linhas = con.execute(f"SELECT names.primary, ST_AsGeoJSON(geometry) FROM read_parquet('{mapa.REL}/theme=divisions/type=division_area/*', hive_partitioning=1) "
+                         f"WHERE subtype = 'macrohood' AND bbox.xmin > {lo0} AND bbox.xmax < {lo1} AND bbox.ymin > {la0} AND bbox.ymax < {la1}").fetchall()
+    kx, ky = 111320 * math.cos(math.radians(SE[0])), 110540
+    out: dict = {z: [] for z in ZONAS}
+    for nome, gj in linhas:
+        for anel in mapa._coords(gj):
+            pts = [[round((lo - SE[1]) * kx), round(-(la - SE[0]) * ky)] for lo, la in anel[::max(1, len(anel) // 120)]]
+            if len(pts) < 3:
+                continue
+            cx, cz = sum(p[0] for p in pts) / len(pts), sum(p[1] for p in pts) / len(pts)
+            ang = math.degrees(math.atan2(cx, -cz)) % 360   # 0 = norte, 90 = leste
+            z = "centro" if math.hypot(cx, cz) < 4200 else "norte" if ang >= 315 or ang < 45 else "leste" if ang < 135 else "sul" if ang < 225 else "oeste"
+            out[z].append([nome or "", pts])
+    mapa.BASE.mkdir(parents=True, exist_ok=True)
+    arq.write_text(json.dumps(out, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
+    return out
+
+
 def relevo(n: int = 96) -> dict:
     """Altura do terreno de SP numa grade n×n (metros), dos ladrilhos de elevação abertos da AWS (Terrarium, zoom 10),
     guardada em cache. Mesma área e coordenadas do mapa do trânsito."""
@@ -436,17 +468,29 @@ def noticias(tema: str = "") -> dict:
                       "imagem": (img + "&w=640&h=360&c=14") if img else ""})
         if len(itens) >= 8:
             break
+    def embutir(url):
+        b = httpx.get(url, headers={"User-Agent": "Mozilla/5.0"}, timeout=8, follow_redirects=True)
+        if b.status_code == 200 and b.headers.get("content-type", "").startswith("image/") and len(b.content) < 2_500_000:
+            return f"data:{b.headers['content-type'].split(';')[0]};base64,{base64.b64encode(b.content).decode()}"
+        return ""
     def baixar(item):
-        if not item["imagem"]:
-            return
         try:
-            b = httpx.get(item["imagem"], headers={"User-Agent": "Mozilla/5.0"}, timeout=10, follow_redirects=True)
-            if b.status_code == 200 and b.headers.get("content-type", "").startswith("image/"):
-                item["imagem"] = f"data:{b.headers['content-type'].split(';')[0]};base64,{base64.b64encode(b.content).decode()}"
+            item["imagem"] = embutir(item["imagem"]) if item["imagem"] else ""
+        except Exception:
+            item["imagem"] = ""
+        if item["imagem"]:
+            return
+        try:   # o Bing não mandou foto (ou ela falhou): a imagem de capa que o próprio site declara (og:image)
+            from . import web as W
+            if not W._public(item["link"]):
                 return
+            pg = httpx.get(item["link"], headers=W.UA, timeout=8, follow_redirects=True).text[:200_000]
+            m = (re.search(r"""<meta[^>]+property=["']og:image["'][^>]+content=["']([^"']+)""", pg, re.I)
+                 or re.search(r"""<meta[^>]+content=["']([^"']+)["'][^>]+property=["']og:image["']""", pg, re.I))
+            if m:
+                item["imagem"] = embutir(H.unescape(m.group(1)))
         except Exception:
             pass
-        item["imagem"] = ""
     with ThreadPoolExecutor(8) as ex:
         list(ex.map(baixar, itens))
     out = {"tema": tema.strip(), "itens": itens, "medido": datetime.now(TZ).strftime("%H:%M")}

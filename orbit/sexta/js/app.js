@@ -82,7 +82,8 @@ export async function mostrar(nome, extra = null) {
     const remonta = !!(extra && extra.refazer && atual && atual.nome === nome && !atual.out);
     Object.assign(h, { vis: remonta ? atual.vis : 0, reveal: remonta ? 1 : 0, out: false, nome, prev: atual, fim: 0 });
     if (remonta) { try { h.frame(performance.now() / 1000 - 30, 0, h); } catch {} if (h.U.uReveal) h.U.uReveal.value = 1; }
-    if (atual) atual.out = true;
+    if (remonta) { const velho = atual; h.prev = velho.prev; descartar(velho.g); atual = null; }
+    else if (atual) atual.out = true;
     P.scene.add(h.g); atual = h; if (!remonta) zerarGiro();
     $('#credito').textContent = h.credito || '';
     mostrarFiltros(nome, d, extra);
@@ -97,10 +98,12 @@ export async function mostrar(nome, extra = null) {
 }
 
 function desenharHolo(t, dt) {
+  // troca de cena em sequência: a que sai some primeiro (rápido) e só depois a nova se materializa, sem misturar
+  const esperando = !!(atual && !atual.out && atual.prev);
   for (let h = atual; h; h = h.prev) {
-    const alvo = h.out ? 0 : C.modo === 'word' ? (h.city ? .3 : .12) : 1;   // palavra no palco: o holograma recua
-    h.vis += (alvo - h.vis) * (h.out ? .08 : .05);
-    if (!h.out) h.reveal = Math.min(1, h.reveal + dt * (h.city ? .3 : .45));
+    const alvo = h.out || (esperando && h === atual) ? 0 : C.modo === 'word' ? (h.city ? .3 : .12) : 1;   // palavra no palco: o holograma recua
+    h.vis += (alvo - h.vis) * (h.out ? .16 : .05);
+    if (!h.out && !(esperando && h === atual)) h.reveal = Math.min(1, h.reveal + dt * (h.city ? .3 : .45));
     h.U.uOpacity.value = h.vis; if (h.out) h.U.uReveal.value = h.reveal * h.vis; h.U.uTime.value = t;
   }
   // as que já sumiram saem da cena e liberam a memória (geometria, materiais, texturas da capa e dos textos)
@@ -114,6 +117,13 @@ function desenharHolo(t, dt) {
   if (atual && !atual.out) $('#holoTag').innerHTML = atual.tag || '';
   $('#credito').style.opacity = atual && !atual.out ? .7 : 0;
   if (!atual) { P.renderer.clear(); return; }
+  if (esperando && atual.prev) {
+    const R = P.renderer, saindo = []; for (let h = atual.prev; h; h = h.prev) saindo.unshift(h);
+    R.autoClear = false; R.clear(); atual.g.visible = false;
+    for (const h of saindo) { for (const o of saindo) o.g.visible = o === h; R.clearDepth(); if (h.cam) R.render(P.scene, h.cam); }
+    for (const o of saindo) o.g.visible = true; atual.g.visible = true; R.autoClear = true;
+    $('#holoTag').style.opacity = 0; return;
+  }
   const cam = P.cam, longe = !!atual.city;   // cidade: metros, câmera a quilômetros; o resto: alguns metros
   if (cam.near !== (longe ? 1 : .01)) { cam.near = longe ? 1 : .01; cam.far = longe ? 2e6 : 400; cam.updateProjectionMatrix(); }
   try {
@@ -137,7 +147,7 @@ function desenharHolo(t, dt) {
 // ---------- Palco interativo (como no Blender) ----------
 // Arrastar gira em volta do que a cena está olhando; roda do mouse ou pinça dá zoom; dois cliques voltam ao normal.
 // A cena continua animando e enquadrando; o giro do usuário é somado por cima, depois de cada quadro dela.
-const giro = { yaw: 0, pitch: 0, zoom: 1, y: 0, p: 0, z: 1, px: 0, pz: 0, ax: 0, az: 0 }, toques = new Map();
+const giro = { yaw: 0, pitch: 0, zoom: 1, y: 0, p: 0, z: 1, px: 0, pz: 0, ax: 0, az: 0, ah: 0 }, toques = new Map();
 function zerarGiro() { giro.yaw = giro.pitch = 0; giro.zoom = 1; giro.px = giro.pz = 0; }
 const palco = $('#stage');
 palco.style.touchAction = 'none';
@@ -178,7 +188,7 @@ palco.addEventListener('wheel', (e) => {
   const r = palco.getBoundingClientRect(), ray = new THREE.Raycaster();
   ray.setFromCamera(new THREE.Vector2((e.clientX - r.left) / r.width * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1), P.cam);
   const chao = new THREE.Vector3();
-  if (!ray.ray.intersectPlane(new THREE.Plane(new THREE.Vector3(0, 1, 0), 0), chao)) return;
+  if (!ray.ray.intersectPlane(new THREE.Plane(new THREE.Vector3(0, 1, 0), -giro.ah), chao)) return;
   const k = 1 - giro.zoom / antes, alvo = P.alvo;   // P.alvo já inclui o deslocamento atual
   giro.px += (chao.x - alvo.x) * k; giro.pz += (chao.z - alvo.z) * k;
 }, { passive: false });
@@ -191,9 +201,14 @@ P.voar = (x, z, largura) => {
 function aplicarGiro() {
   giro.y += (giro.yaw - giro.y) * .2; giro.p += (giro.pitch - giro.p) * .2; giro.z += (giro.zoom - giro.z) * .2;
   giro.ax += (giro.px - giro.ax) * .2; giro.az += (giro.pz - giro.az) * .2;
-  if (Math.abs(giro.y) < 1e-4 && Math.abs(giro.p) < 1e-4 && Math.abs(giro.z - 1) < 1e-4 && Math.abs(giro.ax) < 1e-3 && Math.abs(giro.az) < 1e-3) return;
+  // mapa com relevo: o alvo acompanha a altura do chão (senão, de perto, a câmera entrava debaixo do terreno)
+  const chao = atual && !atual.out && atual.chao ? atual.chao(P.alvo.x + giro.ax, P.alvo.z + giro.az) : 0;
+  giro.ah += (chao - giro.ah) * .1;
+  // a vista de verdade (depois do zoom e do arraste), para a cena saber o que está na tela (o mapa sobe os prédios de perto)
+  P.vista = { x: P.alvo.x + giro.ax, z: P.alvo.z + giro.az, d: P.cam.position.distanceTo(P.alvo) * giro.z };
+  if (Math.abs(giro.ah) < 1e-3 && Math.abs(giro.y) < 1e-4 && Math.abs(giro.p) < 1e-4 && Math.abs(giro.z - 1) < 1e-4 && Math.abs(giro.ax) < 1e-3 && Math.abs(giro.az) < 1e-3) return;
   const cam = P.cam, alvo = P.alvo.clone(), off = cam.position.clone().sub(alvo), cima = new THREE.Vector3(0, 1, 0);
-  alvo.x += giro.ax; alvo.z += giro.az;
+  alvo.x += giro.ax; alvo.z += giro.az; alvo.y += giro.ah;
   // o "para cima" da câmera gira junto (com a vista de cima do mapa, o norte é o "para cima"; sem girar junto,
   // em certo ângulo ele se invertia e o mapa espelhava)
   const up = cam.up.clone();
