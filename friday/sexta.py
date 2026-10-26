@@ -1191,7 +1191,7 @@ def musica() -> dict:
 
 # ---------- Trajeto ----------
 
-_rotas: dict = {}  # (origem, destino) -> (quando, resposta)
+_rotas: dict = {}  # (origem, destino[, via]) -> (quando, [rotas montadas: principal e alternativas])
 _tabuleiros: dict = {}  # (origem, destino, leve) -> (quando, prédios/ruas/água/bairros)
 
 
@@ -1214,47 +1214,105 @@ def _ponto(lugar: str, perto: str = "") -> str:
     return f"{p['lat']},{p['lon']}"
 
 
-def rota(destino: str, origem: str, leve: bool = False) -> dict:
+def rota(destino: str, origem: str, leve: bool = False, via: str = "", alternativa: int = 0) -> dict:
     """Trajeto (ver _rota) com a maquete da cidade em volta, se já baixada; se falta, baixa em segundo plano e avisa a
-    tela (evento sexta, mapa=True) para ela pedir de novo."""
+    tela (evento sexta, mapa=True) para ela pedir de novo. via/alternativa: qual das rotas da TomTom (ver _rota)."""
     from . import mapa, orbit
-    out = _rota(destino, origem)
+    out = _rota(destino, origem, via, alternativa)
     if "erro" in out:
         return out
     ks, origem0 = out.pop("_ladrilhos"), out.pop("_origem")
     if out["tipo"] != "cidade":   # viagem longa: a mesa é o estado, sem prédios
         return out
     if not mapa.faltando(ks):   # o tabuleiro montado fica guardado 15 min (montar lê dezenas de MB do disco)
-        chave = (origem.strip().lower(), destino.strip().lower(), leve)
+        chave = (origem.strip().lower(), destino.strip().lower(), leve, out.get("alternativa", 0), out.get("via", ""))
         hit = _tabuleiros.get(chave)
         if not hit or time.time() - hit[0] > 900:
             hit = _tabuleiros[chave] = (time.time(), mapa.montar(ks, *origem0, out["rota"], out["mesa"], leve))
         return {**out, **hit[1], "mapa": "pronto"}
     if not mapa.disponivel():
         return {**out, "mapa": "indisponivel"}
-    mapa.baixar(ks, lambda: orbit.publish("sexta", cena="rota", mapa=True, destino=destino, origem=origem))   # se já está baixando, só segue
+    mapa.baixar(ks, lambda: orbit.publish("sexta", cena="rota", mapa=True, destino=destino, origem=origem, via=via, alternativa=alternativa))   # se já está baixando, só segue
     return {**out, "mapa": "baixando"}
 
 
-def _rota(destino: str, origem: str) -> dict:
+def _rota(destino: str, origem: str, via: str = "", alternativa: int = 0) -> dict:
     """Rota de carro com trânsito agora: {tipo, origem, destino, comprimento_m, min_agora, min_livre, atraso_min,
-    rota:[[x,z]...] em metros (origem em 0,0; z para o sul), indices, lentos:[{de, ate}], medido}."""
+    rota:[[x,z]...] em metros (origem em 0,0; z para o sul), indices, lentos:[{de, ate}], medido, nome (vias principais),
+    alternativas:[{i, nome, min_agora, km, atraso_min}], alternativa (índice da escolhida), via}.
+    A TomTom devolve até 3 rotas (a principal e alternativas, como o Waze). via: "Ayrton Senna" escolhe a alternativa
+    que passa por essa via; se nenhuma passa, a via vira ponto de passagem e a rota é calculada por ela."""
     if not config.TOMTOM_API_KEY:
         return {"erro": "falta a chave da TomTom (TOMTOM_API_KEY no .env)"}
+    via = (via or "").strip()
     chave = (origem.strip().lower(), destino.strip().lower())
     hit = _rotas.get(chave)
-    if hit and time.time() - hit[0] < 90:
-        return dict(hit[1])
-    try:
-        o = _ponto(origem)
-        r = httpx.get(f"https://api.tomtom.com/routing/1/calculateRoute/{o}:{_ponto(destino, o)}/json", timeout=20, params={
-            "key": config.TOMTOM_API_KEY, "traffic": "true", "travelMode": "car", "sectionType": "traffic",
-            "computeTravelTimeFor": "all", "language": "pt-BR"})
-        r.raise_for_status()
-        rt = r.json()["routes"][0]
-    except Exception as e:
-        log.warning("Trajeto da tela falhou: %s", e)
-        return {"erro": f"não consegui calcular a rota de {origem} até {destino}"}
+    if not (hit and time.time() - hit[0] < 90):
+        try:
+            o = _ponto(origem)
+            rotas = _rotas_tomtom(o, _ponto(destino, o))
+            hit = _rotas[chave] = (time.time(), [_montar_rota(rt, origem, destino) for rt in rotas])
+        except Exception as e:
+            log.warning("Trajeto da tela falhou: %s", e)
+            return {"erro": f"não consegui calcular a rota de {origem} até {destino}"}
+    rotas = hit[1]
+    escolhida, via_usada = None, ""
+    if via:
+        k = _sem_acento(via).lower()
+        escolhida = next((r for r in rotas if k in _sem_acento(" ".join(r["vias"])).lower()), None)
+        if escolhida is None:   # nenhuma alternativa passa por lá: a via vira ponto de passagem
+            chave_via = chave + (k,)
+            hv = _rotas.get(chave_via)
+            if not (hv and time.time() - hv[0] < 90):
+                try:
+                    o = _ponto(origem)
+                    pv = _ponto(via, o)
+                    hv = _rotas[chave_via] = (time.time(), [_montar_rota(rt, origem, destino) for rt in _rotas_tomtom(o, _ponto(destino, o), pv)])
+                except Exception as e:
+                    log.warning("Trajeto por %s falhou: %s", via, e)
+                    hv = None
+            if hv and hv[1]:
+                rotas, escolhida, via_usada = hv[1], hv[1][0], via
+        else:
+            via_usada = via
+    if escolhida is None:
+        escolhida = rotas[max(0, min(int(alternativa or 0), len(rotas) - 1))]
+    out = dict(escolhida)
+    out["alternativa"] = rotas.index(escolhida)
+    out["via"] = via_usada
+    out["alternativas"] = [{"i": i, "nome": r["nome"], "curto": r["curto"], "min_agora": r["min_agora"], "km": round(r["comprimento_m"] / 1000, 1),
+                            "atraso_min": r["atraso_min"]} for i, r in enumerate(rotas)]
+    return out
+
+
+def _rotas_tomtom(o: str, d: str, via: str = "") -> list:
+    """Rotas da TomTom (principal + até 2 alternativas) de o até d, passando por via se houver. Lança em erro."""
+    caminho = ":".join(x for x in (o, via, d) if x)
+    r = httpx.get(f"https://api.tomtom.com/routing/1/calculateRoute/{caminho}/json", timeout=25, params={
+        "key": config.TOMTOM_API_KEY, "traffic": "true", "travelMode": "car", "sectionType": "traffic",
+        "computeTravelTimeFor": "all", "language": "pt-BR", "maxAlternatives": 2, "instructionsType": "text"})
+    r.raise_for_status()
+    rotas = r.json()["routes"]
+    if not rotas:
+        raise ValueError("sem rota")
+    return rotas
+
+
+def _vias_da_rota(rt: dict) -> list[str]:
+    """As vias por onde a rota mais anda (pelas instruções da TomTom), da mais longa para a mais curta."""
+    ins = [i for i in (rt.get("guidance") or {}).get("instructions", []) if "routeOffsetInMeters" in i]
+    total = (rt.get("summary") or {}).get("lengthInMeters", 0)
+    metros: dict = {}
+    for k, i in enumerate(ins):
+        fim = ins[k + 1]["routeOffsetInMeters"] if k + 1 < len(ins) else total
+        nome = (i.get("street") or " ".join(i.get("roadNumbers") or []) or "").strip()
+        if nome:
+            metros[nome] = metros.get(nome, 0) + max(0, fim - i["routeOffsetInMeters"])
+    return [n for n, _ in sorted(metros.items(), key=lambda x: -x[1])]
+
+
+def _montar_rota(rt: dict, origem: str, destino: str) -> dict:
+    """Uma rota da TomTom no formato da tela (ver _rota)."""
     pts = [(p["latitude"], p["longitude"]) for leg in rt["legs"] for p in leg["points"]]
     lat0, lon0 = pts[0]
     kx, ky = 111320 * math.cos(math.radians(lat0)), 110540
@@ -1275,11 +1333,13 @@ def _rota(destino: str, origem: str) -> dict:
               if sec.get("sectionType") == "TRAFFIC" and sec.get("simpleCategory") in ("JAM", "ROAD_WORK", "ROAD_CLOSURE")
               or sec.get("sectionType") == "TRAFFIC" and (sec.get("delayInSeconds") or 0) > 60]
     nome = lambda x: "você" if re.match(r"\s*-?\d", x) else x   # GPS: na tela aparece "você", não as coordenadas
+    vias = _vias_da_rota(rt)
     out = {"tipo": "estado" if s["lengthInMeters"] > 150_000 else "cidade", "origem": nome(origem), "destino": destino,
            "comprimento_m": s["lengthInMeters"], "min_agora": round(s["travelTimeInSeconds"] / 60),
            "min_livre": round(s.get("noTrafficTravelTimeInSeconds", s["travelTimeInSeconds"]) / 60),
            "atraso_min": round(s.get("trafficDelayInSeconds", 0) / 60),
            "rota": [xy[i] for i in idx], "indices": idx, "lentos": lentos, "predios": [],
+           "vias": vias[:6], "nome": " e ".join(_via_curta(v) for v in vias[:2]) or "rota", "curto": _via_curta(vias[0]) if vias else "rota",
            "medido": datetime.now(TZ).strftime("%d/%m %H:%M")}
     # a mesa (quadrado em volta do trajeto, mínimo 2,4 km) e os ladrilhos do mapa que cobrem a faixa da rota
     xs, zs = [p[0] for p in out["rota"]], [p[1] for p in out["rota"]]
@@ -1289,8 +1349,14 @@ def _rota(destino: str, origem: str) -> dict:
     out["_origem"] = (lat0, lon0)
     out["_ladrilhos"] = mapa.ladrilhos([pts[i] for i in range(0, len(pts), max(1, len(pts) // 300))] + [pts[-1]])
     out["regioes"] = _regioes_da_rota(out["_ladrilhos"], lat0, lon0, xy, cum, total) if out["tipo"] == "cidade" else []
-    _rotas[chave] = (time.time(), out)
-    return dict(out)
+    return out
+
+
+def _via_curta(v: str) -> str:
+    """'Rodovia Ayrton Senna da Silva' -> 'Rod. Ayrton Senna'; 'Avenida Marginal Tietê Pista Central' -> 'Marginal Tietê'."""
+    v = re.sub(r"\s+Pista\s+(Central|Expressa|Local)$|\s+-\s+.*$|\s+da Silva$", "", v.strip(), flags=re.I)
+    v = re.sub(r"^(Avenida|Av\.?)\s+(Marginal)", r"\2", v, flags=re.I)
+    return re.sub(r"^(Avenida)\b\.?", "Av.", re.sub(r"^(Rodovia)\b\.?", "Rod.", v, flags=re.I), flags=re.I)
 
 
 _bairros_lad: dict = {}  # ladrilho -> bairros [nome, lon, lat, macro] (só a parte leve do arquivo)
@@ -1395,5 +1461,5 @@ def dica(nome: str, args: dict) -> None:
         orbit._agenda_cache.clear()  # a tela relê a agenda logo depois da resposta: sem esperar o cache de 2 min
     extra = {}
     if cena == "rota":
-        extra = {"destino": str(args.get("destination", "")), "origem": str(args.get("origin") or "casa")}
+        extra = {"destino": str(args.get("destination", "")), "origem": str(args.get("origin") or "casa"), "via": str(args.get("via") or "")}
     orbit.publish("sexta", cena=cena, **extra)

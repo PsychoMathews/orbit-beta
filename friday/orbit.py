@@ -440,11 +440,16 @@ async def sexta_musica(request: web.Request) -> web.Response:
 
 
 async def sexta_rota(request: web.Request) -> web.Response:
-    """Trajeto com trânsito para a tela 3D do Orbit. ?destino=&origem= (nomes salvos, endereço ou lat,lon)."""
+    """Trajeto com trânsito para a tela 3D do Orbit. ?destino=&origem= (nomes salvos, endereço ou lat,lon);
+    ?via=Ayrton Senna escolhe a rota por essa via; ?alternativa=1 a 2ª rota da TomTom."""
     from . import sexta
     o, d = sexta.trajeto_padrao()
     q = request.query
-    return _grande(await asyncio.to_thread(sexta.rota, q.get("destino") or d, q.get("origem") or o, q.get("leve") == "1"))
+    try:
+        alt = int(q.get("alternativa") or 0)
+    except ValueError:
+        alt = 0
+    return _grande(await asyncio.to_thread(sexta.rota, q.get("destino") or d, q.get("origem") or o, q.get("leve") == "1", q.get("via", ""), alt))
 
 
 async def agenda_done(request: web.Request) -> web.Response:

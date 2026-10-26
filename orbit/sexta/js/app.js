@@ -51,7 +51,7 @@ let atual = null, pedido = 0, cenaPedida = 'orbe', ultimaRota = {};
 async function dadosDa(nome, extra) {
   if (nome === 'agenda') { const r = await dados.obter('agenda'); if (r.connected === false) throw new Error('Google Agenda não conectada nas Configurações do Orbit'); return montarAgenda(r.events || []); }
   if (nome === 'musica') return dados.obter('sexta/musica');   // Spotify (capa grande) ou o player do Windows
-  if (nome === 'rota') { const q = {}; for (const k of ['destino', 'origem']) if (extra && extra[k]) q[k] = extra[k]; if (celular) q.leve = '1';
+  if (nome === 'rota') { const q = {}; for (const k of ['destino', 'origem', 'via', 'alternativa']) if (extra && extra[k]) q[k] = extra[k]; if (celular) q.leve = '1';
     ultimaRota = q; return dados.obter('sexta/rota', q); }
   if (nome === 'treino') return dados.obter('sexta/treino');
   if (nome === 'eu') return dados.obter('sexta/eu');
@@ -252,7 +252,7 @@ function preencher(nome, d) {
     $('#mNote').textContent = 'toca-discos: Mateusz Kołakowski (CC BY)';
   } else if (nome === 'rota') {
     const R = rotaCartao = d, km = (m) => (m / 1000).toFixed(m < 100000 ? 1 : 0).replace('.', ','), hm = (m) => m >= 60 ? `${Math.floor(m / 60)} h ${String(m % 60).padStart(2, '0')}` : `${m} min`;
-    $('#rTitle').textContent = `${R.origem || 'daqui'} → ${R.destino || 'casa'} · TomTom`; $('#rKm').textContent = km(R.comprimento_m) + ' KM';
+    $('#rTitle').textContent = `${R.origem || 'daqui'} → ${R.destino || 'casa'}${R.nome && R.nome !== 'rota' ? ' · pela ' + R.nome : ' · TomTom'}`; $('#rKm').textContent = km(R.comprimento_m) + ' KM';
     $('#rMin').textContent = hm(R.min_agora); $('#rSub').textContent = R.atraso_min > 1 ? `${R.atraso_min} min a mais pelo trânsito` : 'trânsito livre';
     $('#rDelay').textContent = '+' + R.atraso_min + ' min'; $('#rDelay').classList.toggle('hot', R.atraso_min > 1); $('#rFree').textContent = hm(R.min_livre);
     $('#rEta').textContent = new Date(Date.now() + R.min_agora * 60000).toTimeString().slice(0, 5);
@@ -384,7 +384,7 @@ function evento(ev) {
     dicaEm = Date.now();
     if (atual && !atual.out && atual.nome === 'transito' && atual.marcar) atual.marcar(ev.marca);
     else { marcaPendente = ev.marca; mostrar('transito'); } }
-  else if (ev.type === 'sexta' && CENAS[ev.cena]) { dicaEm = Date.now(); pip.pensar(ev.cena); mostrar(ev.cena, ev.cena === 'rota' && ev.destino ? { destino: ev.destino, origem: ev.origem || '' } : null); }
+  else if (ev.type === 'sexta' && CENAS[ev.cena]) { dicaEm = Date.now(); pip.pensar(ev.cena); mostrar(ev.cena, ev.cena === 'rota' && ev.destino ? { destino: ev.destino, origem: ev.origem || '', via: ev.via || '' } : null); }
   else if (ev.type === 'ponte') online(ev.ok ? true : false);
   else if (ev.type === 'confirm' && ev.id) {   // ação que pede o seu OK (apagar, limpar, desligar...): o mesmo botão da ilha
     const c = $('#confirmar'); c.dataset.id = ev.id; $('#confirmarTexto').textContent = ev.summary || 'Confirmar a ação?'; c.hidden = false; }
@@ -501,6 +501,9 @@ function mostrarFiltros(nome, d, extra) {
     html = `<button type="button" data-cena="transito">‹ Mapa da cidade</button><button type="button" data-camada="apresentar">▶ Apresentar</button><span class="sep"></span>`
       + `<button type="button" data-rota="casa>trabalho" class="${o === 'casa' && de === 'trabalho' ? 'on' : ''}">Casa → trabalho</button>`
       + `<button type="button" data-rota="trabalho>casa" class="${o === 'trabalho' && de === 'casa' ? 'on' : ''}">Trabalho → casa</button>`;
+    // as rotas que a TomTom devolveu (principal e alternativas, como no Waze): cada uma pelo nome das vias principais
+    const alts = (d && d.alternativas) || [];
+    if (alts.length > 1) html += '<span class="sep"></span>' + alts.map((a) => `<button type="button" data-alt="${a.i}" class="${a.i === d.alternativa ? 'on' : ''}" title="${esc(a.nome)} · ${String(a.km).replace('.', ',')} km">${esc(a.curto)} · ${a.min_agora} min</button>`).join('');
   } else if (comGrupos) {
     // uma linha: pílulas simples ligam/desligam; as de grupo abrem um menu (a escolhida vira o rótulo da pílula)
     html = atual.grupos.map((gr) => {
@@ -523,6 +526,7 @@ $('#filtros').addEventListener('click', (e) => {
     const gr = b.closest('.grupo'); if (gr && (atual.grupos || []).find((x) => x.id === gr.dataset.grupo && x.um)) grupoAberto = null;   // escolha única: o menu fecha
     refazerFiltros(); }
   else if (b.dataset.rota) { const [o, d] = b.dataset.rota.split('>'); mostrar('rota', { origem: o, destino: d }); }
+  else if (b.dataset.alt !== undefined) { const { via, ...q } = ultimaRota; mostrar('rota', { ...q, alternativa: b.dataset.alt }); }   // outra rota da TomTom (sem a via pedida antes)
   else if (b.dataset.cena) mostrar(b.dataset.cena);
 });
 

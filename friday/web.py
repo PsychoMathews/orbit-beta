@@ -128,19 +128,26 @@ def _geocode(place: str) -> str:
     return f"{pos['lat']},{pos['lon']}"
 
 
-def traffic(destination: str, origin: str = "casa") -> str:
+def traffic(destination: str, origin: str = "casa", via: str = "") -> str:
     """Tempo de carro agora, com o trânsito real, pela TomTom (grátis, sem cartão). O mesmo cálculo do trajeto da
     tela 3D (busca do destino com preferência pela região da origem: "Paulista" é a de São Paulo), com as regiões
-    pelo caminho e os trechos lentos; a tela abre o trajeto com a apresentação em voo."""
+    pelo caminho e os trechos lentos; a tela abre o trajeto com a apresentação em voo. A TomTom devolve também as
+    alternativas (como o Waze); via = "Ayrton Senna" escolhe a rota por essa via."""
     if not config.TOMTOM_API_KEY:
         return "Trânsito indisponível: falta a chave da TomTom. Use web_search se for importante."
     from . import sexta
-    r = sexta._rota(destination, origin)
+    r = sexta._rota(destination, origin, via)
     if "erro" in r:
         return f"Não consegui calcular a rota de {origin} até {destination}."
     km = str(round(r["comprimento_m"] / 1000, 1)).replace(".", ",")
-    texto = (f"De {origin} até {destination}: {r['min_agora']} min agora de carro (sem trânsito seriam {r['min_livre']} min;"
+    pela = f" pela {r['nome']}" if r.get("nome") and r["nome"] != "rota" else ""
+    texto = (f"De {origin} até {destination}{pela}: {r['min_agora']} min agora de carro (sem trânsito seriam {r['min_livre']} min;"
              f" atraso por trânsito {r['atraso_min']} min), {km} km.")
+    if via and not r.get("via"):
+        texto += f" Não achei uma rota por {via}; esta é a melhor."
+    outras = [a for a in r.get("alternativas", []) if a["i"] != r.get("alternativa")]
+    if outras:
+        texto += " Outras rotas: " + "; ".join(f"pela {a['nome']} {a['min_agora']} min ({str(a['km']).replace('.', ',')} km)" for a in outras) + "."
     regioes = [x[0] for x in r.get("regioes", [])]
     if regioes:
         texto += " Passa por " + (", ".join(regioes[:-1]) + " e " + regioes[-1] if len(regioes) > 1 else regioes[0]) + "."
@@ -171,7 +178,9 @@ SCHEMAS = [
     }),
     fn("traffic", "Tempo de carro agora com o trânsito real (se ele vai de transporte público, diga que é de carro"
        " e use os tempos reais da Rotina.md como referência). Aceita lugares salvos do usuário"
-       " (ex.: casa, trabalho) ou endereços.", {
+       " (ex.: casa, trabalho) ou endereços. Devolve também as rotas alternativas; se ele pedir por uma via"
+       " (\"pela Ayrton Senna\", \"pela Marginal\"), passe em via.", {
         "destination": {"type": "string"}, "origin": {"type": "string", "description": "Padrão: casa"},
+        "via": {"type": "string", "description": "Via ou lugar por onde ele quer passar (ex.: Ayrton Senna). Vazio = a melhor rota"},
     }, ["destination"]),
 ]
