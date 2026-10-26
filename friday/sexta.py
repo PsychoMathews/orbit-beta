@@ -139,7 +139,40 @@ def registrar_saude(tipo: str, nome: str, valor: str, unidade: str = "", referen
 
 # ---------- Lugares no mapa da cidade: você (celular), casa, trabalho e o que ela marcar ----------
 
-_marcas: list = []  # as últimas que ela marcou: {"nome", "x", "z", "quando"}
+_marcas: list = []  # as marcas dela no mapa: {"nome", "x", "z", "quando"}; ficam em memoria/marcas.json
+
+
+def _arq_marcas():
+    from .paths import MEMORIA
+    return MEMORIA / "marcas.json"
+
+
+def _ler_marcas() -> list:
+    if not _marcas:
+        try:
+            _marcas[:] = json.loads(_arq_marcas().read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            pass
+    return _marcas
+
+
+def _salvar_marcas() -> None:
+    try:
+        _arq_marcas().write_text(json.dumps(_marcas, ensure_ascii=False), encoding="utf-8")
+    except OSError:
+        log.warning("não consegui salvar as marcas do mapa")
+
+
+def remover_marca(nome: str) -> str:
+    """Tira uma marca do mapa e do histórico (pela pílula da tela ou pedindo a ela)."""
+    antes = len(_ler_marcas())
+    _marcas[:] = [m for m in _marcas if m["nome"].lower() != nome.strip().lower()]
+    if len(_marcas) == antes:
+        return f"Não tinha '{nome}' marcado no mapa."
+    _salvar_marcas()
+    from . import orbit
+    orbit.publish("sexta", cena="transito", marca_removida=nome.strip())
+    return f"Tirei {nome} do mapa."
 
 
 def _xy(la: float, lo: float) -> list:
@@ -163,7 +196,7 @@ def lugares() -> dict:
     if d:
         x, z = _xy(d["lat"], d["lon"])
         voce = {"x": x, "z": z, "quando": d.get("quando"), "precisao": d.get("precisao")}
-    return {"casa": _lugar_xy("casa"), "trabalho": _lugar_xy("trabalho"), "voce": voce, "marcas": _marcas}
+    return {"casa": _lugar_xy("casa"), "trabalho": _lugar_xy("trabalho"), "voce": voce, "marcas": _ler_marcas()}
 
 
 def marcar_no_mapa(lugar: str) -> str:
@@ -176,13 +209,14 @@ def marcar_no_mapa(lugar: str) -> str:
     if math.hypot(x, z) > 60000:
         return f"Achei '{lugar}', mas fica fora de São Paulo; o mapa 3D da tela é só da cidade."
     m = {"nome": lugar.strip(), "x": x, "z": z, "quando": time.time()}
-    _marcas[:] = [k for k in _marcas if k["nome"].lower() != m["nome"].lower()][-5:] + [m]
+    _marcas[:] = [k for k in _ler_marcas() if k["nome"].lower() != m["nome"].lower()][-11:] + [m]
+    _salvar_marcas()
     from . import orbit
     orbit.publish("sexta", cena="transito", marca=m)
     return f"Marquei {lugar} no mapa da tela 3D (pin e câmera lá)."
 
 
-TOOLS = {"health_record": registrar_saude, "map_mark": marcar_no_mapa}
+TOOLS = {"health_record": registrar_saude, "map_mark": marcar_no_mapa, "map_unmark": remover_marca}
 SCHEMAS = [
     fn("health_record", "Anota um dado de saúde dele na nota Saúde.md do cofre (aparece no perfil da tela 3D). tipo:"
        " 'medida' (peso, altura, % de gordura: troca o valor atual), 'exame' (resultado de exame de sangue etc., um"
@@ -198,6 +232,9 @@ SCHEMAS = [
        " 'marca a Avenida Paulista', 'mostra o Ibirapuera no mapa').", {
         "lugar": {"type": "string", "description": "Endereço ou nome do lugar (ex.: Avenida Paulista, Parque Ibirapuera, casa)"},
     }, ["lugar"]),
+    fn("map_unmark", "Tira do mapa 3D da cidade uma marca que ela fez antes (ex.: 'tira a Paulista do mapa').", {
+        "nome": {"type": "string", "description": "O nome do lugar como foi marcado"},
+    }, ["nome"]),
 ]
 
 

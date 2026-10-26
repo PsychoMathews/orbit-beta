@@ -51,7 +51,7 @@ function ponte(p, corpo) {
 }
 ipcMain.handle('sexta:get', (_e, p) => (typeof p === 'string' && p.startsWith('/orbit/') ? ponte(p) : { erroPonte: 'rota não permitida' }));
 // POST só para falar com ela e controlar a mídia (nada de ferramentas, arquivos ou configurações)
-ipcMain.handle('sexta:post', (_e, p, corpo) => (typeof p === 'string' && /^\/orbit\/(ask|trigger|confirm|sexta\/gosto|media\/[a-z_]+)$/.test(p) ? ponte(p, corpo || {}) : { erroPonte: 'rota não permitida' }));
+ipcMain.handle('sexta:post', (_e, p, corpo) => (typeof p === 'string' && /^\/orbit\/(ask|trigger|confirm|sexta\/gosto|sexta\/marcas|media\/[a-z_]+)$/.test(p) ? ponte(p, corpo || {}) : { erroPonte: 'rota não permitida' }));
 
 // O "hello" (estado e nome da assistente) chega logo ao conectar, às vezes antes de a página carregar: fica guardado
 // e vai de novo quando ela (re)carrega.

@@ -87,8 +87,99 @@ def trechos(text: str) -> list[tuple[str, str]]:
     return [(lg, s) for lg, s in out]
 
 
+# ---------- números por extenso ----------
+# O modelo lê dígitos errado ("182" saiu "mil oitocentos e dois"), então tudo vira palavra antes de ir para ele:
+# horas (7h30, 07:30), porcentagem, decimais com vírgula, milhares com ponto, ordinais curtos (1º) e inteiros.
+_UNI = ["zero", "um", "dois", "três", "quatro", "cinco", "seis", "sete", "oito", "nove", "dez", "onze", "doze", "treze",
+        "catorze", "quinze", "dezesseis", "dezessete", "dezoito", "dezenove"]
+_DEZ = ["", "", "vinte", "trinta", "quarenta", "cinquenta", "sessenta", "setenta", "oitenta", "noventa"]
+_CEN = ["", "cento", "duzentos", "trezentos", "quatrocentos", "quinhentos", "seiscentos", "setecentos", "oitocentos", "novecentos"]
+_ORD = ["", "primeiro", "segundo", "terceiro", "quarto", "quinto", "sexto", "sétimo", "oitavo", "nono", "décimo"]
+
+
+def _ate_999(n: int, fem: bool = False) -> str:
+    if n == 100:
+        return "cem"
+    c, r = divmod(n, 100)
+    partes = [_CEN[c]] if c else []
+    if r:
+        if r < 20:
+            u = _UNI[r]
+            if fem and r in (1, 2):
+                u = {1: "uma", 2: "duas"}[r]
+            partes.append(u)
+        else:
+            d, u = divmod(r, 10)
+            s = _DEZ[d]
+            if u:
+                s += " e " + ({1: "uma", 2: "duas"}[u] if fem and u in (1, 2) else _UNI[u])
+            partes.append(s)
+    return " e ".join(partes)
+
+
+def extenso(n: int, fem: bool = False) -> str:
+    """Inteiro por extenso em português (até os bilhões). fem: "duas horas", "uma hora"."""
+    if n < 0:
+        return "menos " + extenso(-n, fem)
+    if n == 0:
+        return "zero"
+    if n < 1000:
+        return _ate_999(n, fem)
+    grupos, partes = [(1_000_000_000, "bilhão", "bilhões"), (1_000_000, "milhão", "milhões"), (1000, "mil", "mil")], []
+    for base, um, varios in grupos:
+        q, n = divmod(n, base)
+        if q:
+            partes.append((q, base, "mil" if base == 1000 and q == 1 else f"{_ate_999(q)} mil" if base == 1000
+                           else f"{'um' if q == 1 else extenso(q)} {um if q == 1 else varios}"))
+    if n:
+        partes.append((n, 1, _ate_999(n, fem)))
+    # "e" só antes do último grupo, quando ele é "redondo" ou menor que cem: "mil e duzentos", "dois mil e vinte e
+    # seis", "dois milhões e quinhentos mil"; sem "e" em "mil oitocentos e dois"
+    q, base, ultimo = partes[-1]
+    redondo = q < 100 or q % 100 == 0
+    texto = " ".join(t for _, _, t in partes[:-1])
+    return (texto + (" e " if redondo else " ") + ultimo) if texto else ultimo
+
+
+def _hora(h: int, m: int) -> str:
+    s = extenso(h, fem=True) + (" hora" if h == 1 else " horas")
+    if m:
+        s += " e " + extenso(m, fem=False) + (" minuto" if m == 1 else "")
+    return s
+
+
+_FEM = r"horas?|vez(?:es)?|pessoas?|semanas?|p[áa]ginas?|vagas?|mensagens?|casas?|ruas?|avenidas?|reuni(?:ão|ões)|notas?|tarefas?|m[úu]sicas?|faixas?|not[íi]cias?|ocorr[êe]ncias?|obras?|vias?|unidades?|toneladas?|gramas?|calorias?|s[ée]ries?|lojas?|contas?|parcelas?|cotas?"
+
+
+def numeros_por_extenso(text: str) -> str:
+    """Troca os números do texto por palavras, na ordem que não deixa um padrão comer o outro."""
+    t = text
+    t = re.sub(r"\b(\d{1,2})[h:](\d{2})\b", lambda m: _hora(int(m[1]), int(m[2])), t)   # 7h30, 07:30
+    t = re.sub(r"\b(\d{1,2})h\b", lambda m: _hora(int(m[1]), 0), t)                       # 7h
+    t = re.sub(r"\b(\d{1,2})[ºª°]", lambda m: _ORD[int(m[1])] if 0 < int(m[1]) <= 10 else m[0], t)   # 1º
+    t = re.sub(r"R\$\s?(\d{1,3}(?:\.\d{3})+|\d+)(?:,(\d{2}))?", lambda m: _reais(m[1], m[2]), t)      # R$ 1.250,00
+    t = re.sub(r"\b(\d{1,3}(?:\.\d{3})+)\b", lambda m: extenso(int(m[1].replace(".", ""))), t)        # 1.802
+    t = re.sub(r"\b(\d+)[,.](\d+)\s?%", lambda m: f"{extenso(int(m[1]))} vírgula {' '.join(_UNI[int(c)] for c in m[2])} por cento", t)
+    t = re.sub(r"\b(\d+)\s?%", lambda m: f"{extenso(int(m[1]))} por cento", t)
+    t = re.sub(r"\b(\d+),(\d+)\b", lambda m: f"{extenso(int(m[1]))} vírgula {' '.join(_UNI[int(c)] for c in m[2])}", t)   # 1,5
+    t = re.sub(r"\b(\d+)\.(\d{1,2})\b", lambda m: f"{extenso(int(m[1]))} ponto {' '.join(_UNI[int(c)] for c in m[2])}", t)   # 1.5 (versão)
+    t = re.sub(r"\b(\d+)(\s+)(" + _FEM + r")\b", lambda m: extenso(int(m[1]), fem=True) + m[2] + m[3], t, flags=re.I)
+    t = re.sub(r"\b\d+\b", lambda m: extenso(int(m[0])), t)
+    return t
+
+
+def _reais(inteiro: str, cent: str | None) -> str:
+    n = int(inteiro.replace(".", ""))
+    s = extenso(n) + (" real" if n == 1 else " reais")
+    if cent and int(cent):
+        c = int(cent)
+        s += " e " + extenso(c) + (" centavo" if c == 1 else " centavos")
+    return s
+
+
 def preparar(text: str) -> str:
-    """Texto como a voz deve ler: aspas nos títulos em inglês e grafias de pronúncia."""
+    """Texto como a voz deve ler: números por extenso, aspas nos títulos em inglês e grafias de pronúncia."""
+    text = numeros_por_extenso(text)
     out = ""
     for lg, s in trechos(text):
         depois_de = re.search(r"\b(d[oae]s?|feat\.?|com)\s*$", out, re.I)

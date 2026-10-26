@@ -277,7 +277,7 @@ export async function criar(T) {
   const PIN = { voce: ['Você', '#4fd1ff'], casa: ['Casa', '#3ddc84'], trabalho: ['Trabalho', '#ffb24d'], marca: ['', '#ff5fa2'] };
   const gPins = new THREE.Group(); g.add(gPins);
   let lugares = null, pins = [], lugaresEm = 0, voarPara = null;
-  const mostrarPin = { voce: true, casa: true, trabalho: true, marcas: true };
+  const mostrarPin = { voce: true, casa: true, trabalho: true }, marcasOff = new Set();   // marcas desligadas (pela pílula)
   function fazerPins() {
     for (const p of pins) { gPins.remove(p.g); p.g.traverse((o) => { o.geometry && o.geometry.dispose(); o.material && o.material.dispose(); }); }
     pins = [];
@@ -285,7 +285,7 @@ export async function criar(T) {
     const lista = [];
     if (lugares.voce) lista.push(['voce', lugares.voce.x, lugares.voce.z, 'Você']);
     for (const k of ['casa', 'trabalho']) if (lugares[k]) lista.push([k, lugares[k][0], lugares[k][1], PIN[k][0]]);
-    for (const m of lugares.marcas || []) lista.push(['marca', m.x, m.z, m.nome]);
+    for (const m of lugares.marcas || []) lista.push(['marca', m.x, m.z, m.nome]);   // visibilidade de cada uma: marcasOff
     for (const [tipo, x, z, nome] of lista) {
       const cor = new THREE.Color(PIN[tipo][1]), mat = (op) => new THREE.MeshBasicMaterial({ color: cor, transparent: true, opacity: op, blending: THREE.AdditiveBlending, depthTest: false, depthWrite: false, side: THREE.DoubleSide });
       const pg = new THREE.Group();
@@ -303,7 +303,9 @@ export async function criar(T) {
     lugaresEm = performance.now();
     const r = await dados.obter('sexta/lugares').catch(() => null); if (!r) return;
     const antes = JSON.stringify([!!(lugares && lugares.voce), (lugares && lugares.marcas || []).length]);
-    lugares = { ...r, marcas: [...(r.marcas || []), ...((lugares && lugares.marcas) || []).filter((m) => !(r.marcas || []).some((k) => k.nome === m.nome))] };
+    // a lista do servidor manda; uma marca que acabou de chegar pelo evento (menos de 1 min) fica mesmo se a busca começou antes dela
+    const recentes = ((lugares && lugares.marcas) || []).filter((m) => Date.now() / 1000 - (m.quando || 0) < 60 && !(r.marcas || []).some((k) => k.nome === m.nome));
+    lugares = { ...r, marcas: [...(r.marcas || []), ...recentes] };
     fazerPins();
     if (antes !== JSON.stringify([!!lugares.voce, lugares.marcas.length])) document.dispatchEvent(new Event('sexta:filtros'));   // novas pílulas (Você, Marcas)
   }
@@ -316,7 +318,8 @@ export async function criar(T) {
     get grupos() {
       const V = [['completo', 'Completo'], ['limpo', 'Limpo'], ['lentidao', 'Só lentidão'], ['eventos', 'Interdições e eventos']];
       const L = [...(lugares && lugares.voce ? [['p:voce', 'Você', mostrarPin.voce]] : []), ...(lugares && lugares.casa ? [['p:casa', 'Casa', mostrarPin.casa]] : []),
-        ...(lugares && lugares.trabalho ? [['p:trabalho', 'Trabalho', mostrarPin.trabalho]] : []), ...(lugares && lugares.marcas && lugares.marcas.length ? [['p:marcas', 'Marcas', mostrarPin.marcas]] : [])];
+        ...(lugares && lugares.trabalho ? [['p:trabalho', 'Trabalho', mostrarPin.trabalho]] : []),
+        ...((lugares && lugares.marcas) || []).map((m) => ['m:' + m.nome, m.nome, !marcasOff.has(m.nome.toLowerCase()), 'x:' + m.nome])];   // 4º: o id de remover
       return [
         { id: 'vista', rotulo: 'Vista', um: true, itens: V.map(([k, n]) => [k, n, modo === k]) },
         { id: 'cidade3d', rotulo: 'Cidade 3D', on: cidade3d }, { id: 'relevo', rotulo: 'Relevo', on: comRelevo },
@@ -328,13 +331,19 @@ export async function criar(T) {
     marcar(m) {   // ela marcou um lugar: pin e câmera lá (de perto, os ladrilhos sobem os prédios)
       lugares ||= { marcas: [] };
       lugares.marcas = [...(lugares.marcas || []).filter((k) => k.nome.toLowerCase() !== m.nome.toLowerCase()), m];
-      mostrarPin.marcas = true; zona = null; destacarZona(null); fazerPins();
+      marcasOff.delete(m.nome.toLowerCase()); zona = null; destacarZona(null); fazerPins();
       voarPara = m;   // no próximo quadro (logo depois de criada, a câmera ainda é a da cena anterior)
       document.dispatchEvent(new Event('sexta:filtros'));
     },
     zonaAtual: () => zona,
     camada(id) {
       if (['completo', 'limpo', 'lentidao', 'eventos'].includes(id)) { modo = id; aplicarModo(); }
+      else if (id.startsWith('m:')) { const n = id.slice(2), k = n.toLowerCase();   // liga/desliga uma marca; ligar leva a câmera lá
+        if (marcasOff.has(k)) { marcasOff.delete(k); const p = pins.find((q) => q.tipo === 'marca' && q.nome === n); if (p && P.voar) P.voar(p.x, p.z, 2400); } else marcasOff.add(k); }
+      else if (id.startsWith('x:')) { const n = id.slice(2);   // remove: sai do mapa e do histórico (no servidor)
+        lugares.marcas = (lugares.marcas || []).filter((m) => m.nome !== n); marcasOff.delete(n.toLowerCase()); fazerPins();
+        dados.enviar('sexta/marcas', { remover: n }).catch(() => {}); }
+      else if (id === 'marca-removida') { lerLugares(); }
       else if (id.startsWith('p:')) { const k = id.slice(2); mostrarPin[k] = !mostrarPin[k];
         const p = pins.find((q) => (k === 'marcas' ? q.tipo === 'marca' : q.tipo === k)); if (mostrarPin[k] && p && P.voar) P.voar(p.x, p.z, 2400); }   // ligar leva a câmera até lá
       else if (id === 'relevo') { comRelevo = !comRelevo; if (comRelevo) ligarRelevo(); else assentar(); }
@@ -365,7 +374,7 @@ export async function criar(T) {
     if (voarPara && P.voar) { P.voar(voarPara.x, voarPara.z, 1600); voarPara = null; }
     if (performance.now() - lugaresEm > 60000) lerLugares();   // a posição do celular muda
     { const V = vista(), r = Math.max(14, V.d * .011);
-      for (const p of pins) { const on = mostrarPin[p.tipo === 'marca' ? 'marcas' : p.tipo]; p.g.visible = on; if (!on) continue;
+      for (const p of pins) { const on = p.tipo === 'marca' ? !marcasOff.has(p.nome.toLowerCase()) : mostrarPin[p.tipo]; p.g.visible = on; if (!on) continue;
         const f = ((t + p.g.userData.fase) % 1.8) / 1.8;
         p.feixe.scale.set(r * .08, r * 7, r * .08); p.anel.scale.setScalar(r); p.miolo.scale.setScalar(r); p.onda.scale.setScalar(r * (1 + f * 2.2));
         for (const o of [p.feixe, p.anel, p.miolo]) o.material.opacity = o.material.userData.op * vis;

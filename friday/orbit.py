@@ -360,6 +360,13 @@ async def sexta_materia(request: web.Request) -> web.Response:
     return web.json_response(await asyncio.to_thread(sexta.materia, request.query.get("url", "")))
 
 
+async def sexta_marcas(request: web.Request) -> web.Response:
+    """Pílula da tela: {"remover": nome} tira a marca do mapa e do histórico."""
+    from . import sexta
+    b = await request.json()
+    return web.json_response({"ok": True, "texto": await asyncio.to_thread(sexta.remover_marca, str(b.get("remover", "")))})
+
+
 async def sexta_lugares(request: web.Request) -> web.Response:
     """Casa, trabalho, onde ele está e as marcas dela, em metros da Sé, para os pins do mapa da cidade."""
     from . import sexta
@@ -859,6 +866,7 @@ async def start(send_to_telegram=None) -> None:
     app.router.add_get("/orbit/sexta/transito", sexta_transito)
     app.router.add_get("/orbit/sexta/materia", sexta_materia)
     app.router.add_get("/orbit/sexta/lugares", sexta_lugares)
+    app.router.add_post("/orbit/sexta/marcas", sexta_marcas)
     app.router.add_get("/orbit/sexta/ladrilho", sexta_ladrilho)
     app.router.add_get("/orbit/sexta/relevo", sexta_relevo)
     app.router.add_get("/orbit/sexta/zona", sexta_zona)

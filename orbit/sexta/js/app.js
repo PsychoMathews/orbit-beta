@@ -363,6 +363,7 @@ function evento(ev) {
     if (ev.zona && atual && atual.camada && atual.zonaAtual && atual.zonaAtual() === ev.zona) atual.camada('zona-atualizar:' + ev.zona);
     if (ev.predios && atual && atual.camada) atual.camada('3d-atualizar');
     if (ev.massa && atual && atual.camada) atual.camada('massa-atualizar'); }
+  else if (ev.type === 'sexta' && ev.marca_removida) { if (atual && !atual.out && atual.nome === 'transito' && atual.camada) { atual.camada('marca-removida'); mostrarFiltros('transito'); } }
   else if (ev.type === 'sexta' && ev.marca) {   // "marca a Avenida Paulista": pin no mapa da cidade e a câmera vai até lá
     dicaEm = Date.now();
     if (atual && !atual.out && atual.nome === 'transito' && atual.marcar) atual.marcar(ev.marca);
@@ -450,7 +451,7 @@ function mostrarFiltros(nome, d, extra) {
       if (!gr.itens) return `<button type="button" data-camada="${gr.id}" class="${gr.on ? 'on' : ''}">${gr.rotulo}</button>`;
       const ligados = gr.itens.filter(([, , on]) => on), rot = gr.um && ligados.length ? ligados[0][1] : gr.rotulo + (ligados.length ? ` · ${ligados.length}` : '');
       return `<span class="grupo${grupoAberto === gr.id ? ' aberto' : ''}" data-grupo="${gr.id}"><button type="button" class="${ligados.length ? 'on' : ''}" data-abre="${gr.id}">${esc(rot)} <i>▾</i></button>`
-        + `<span class="menu">${gr.itens.map(([id, r, on]) => `<button type="button" data-camada="${id}" class="${on ? 'on' : ''}">${esc(r)}</button>`).join('')}</span></span>`;
+        + `<span class="menu">${gr.itens.map(([id, r, on, rem]) => `<span class="item"><button type="button" data-camada="${esc(id)}" class="${on ? 'on' : ''}">${esc(r)}</button>${rem ? `<button type="button" data-camada="${esc(rem)}" class="tirar" title="Tirar do mapa e do histórico">×</button>` : ''}</span>`).join('')}</span></span>`;
     }).join('');
   }
   nav.innerHTML = html; nav.hidden = !html;
