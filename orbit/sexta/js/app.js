@@ -20,7 +20,11 @@ const CENAS = {
   cerebro: () => import('./cenas/cerebro.js'), rosto: () => import('./cenas/rosto.js'), eu: () => import('./cenas/eu.js'),
   noticias: () => import('./cenas/noticias.js'), transito: () => import('./cenas/transito.js'),
 };
-const VOLTA_AO_ORBE = 60;   // segundos com a cena terminada e parada até ela recolher e o orbe voltar
+const VOLTA_AO_ORBE = 180;   // segundos sem você mexer na tela (e com a cena já terminada) até ela recolher e o orbe voltar
+let mexeuEm = performance.now() / 1000;   // última interação: arrastar, zoom, clique, rolar, tecla
+for (const ev of ['pointerdown', 'wheel', 'keydown', 'touchstart']) addEventListener(ev, () => { mexeuEm = performance.now() / 1000; }, { capture: true, passive: true });
+addEventListener('pointermove', (e) => { if (e.buttons) mexeuEm = performance.now() / 1000; }, { capture: true, passive: true });
+addEventListener('scroll', () => { mexeuEm = performance.now() / 1000; }, { capture: true, passive: true });
 let nomeAssistente = 'ORBIT', alvoEnergia = .7;   // o nome vem do bot (assistente.json), no "hello"
 
 // ---------- Palco ----------
@@ -100,7 +104,7 @@ function desenharHolo(t, dt) {
   while (atual && atual.out && atual.vis < .02) { const velho = atual; atual = velho.prev; descartar(velho.g); }
   if (atual && !atual.out) {
     if (atual.finished && !atual.fim) atual.fim = t;
-    if (atual.fim && t - atual.fim > VOLTA_AO_ORBE && !(atual.aberto && atual.aberto()) && $('#eu').hidden) mostrar('orbe');
+    if (atual.fim && t - Math.max(atual.fim, mexeuEm) > VOLTA_AO_ORBE && !(atual.aberto && atual.aberto()) && $('#eu').hidden) mostrar('orbe');
   }
   $('#holoTag').style.opacity = atual && !atual.out ? .9 : 0;
   if (atual && !atual.out) $('#holoTag').innerHTML = atual.tag || '';
