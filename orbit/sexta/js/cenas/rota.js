@@ -84,9 +84,17 @@ export async function criar(R) {
   const you = ring(0xffffff), dest = ring(0xffb24d); you.position.copy(pts[0]).setY(3); dest.position.copy(pts.at(-1)).setY(3);
   const look = v3(0, 0, 0), up = v3(0, 1, 0);
   const corners = [v3(mx0, 0, mz0), v3(mx1, 0, mz0), v3(mx0, 0, mz1), v3(mx1, 0, mz1), v3(mx0, -H, mz1), v3(mx1, -H, mz1)];
-  let t0 = null, dist = side * 1.6, phase = 'perto';
-  const cam = P.cam, destino = (R.destino || 'casa');
+  let t0 = null, dist = side * 1.6, phase = 'perto', vooEm = null, sVoo = 0;
+  const cam = P.cam, destino = (R.destino || 'casa'), origemNome = (R.origem && R.origem !== 'você') ? R.origem : '';
+  // apresentação em voo: a câmera percorre a rota baixinho, da origem ao destino; duração pelo comprimento
+  const D = Math.max(10, Math.min(26, Lt / 700)), regioes = R.regioes || [], lentos = (R.lentos || []).filter((l) => l.s0 !== undefined);
+  const pAt = (s) => { const d = Math.max(0, Math.min(1, s)) * Lt; let i = 1; while (i < cum.length - 1 && cum[i] < d) i++;
+    const a = pts[i - 1], b = pts[i], k = (cum[i] - cum[i - 1]) > 0 ? (d - cum[i - 1]) / (cum[i] - cum[i - 1]) : 0; return a.clone().lerp(b, Math.max(0, Math.min(1, k))); };
+  const vooCam = v3(0, 0, 0), vooLook = v3(0, 0, 0);
+  const regiaoEm = (s) => { let r = null; for (const q of regioes) if (q[3] <= s + .02) r = q; return r; };
+  const lentoEm = (s) => lentos.find((l) => s >= l.s0 && s <= l.s1) || null;
   const self = { g, U, city: true, finished: false, rota: R, miniPos: -1,
+    camada(id) { if (id === 'apresentar') { vooEm = performance.now() / 1000 + .3; self.finished = false; } },
     tag: `HOLO · <b>trajeto</b> · ${(R.origem || 'daqui').toLowerCase()} → ${destino.toLowerCase()} · TOMTOM`, frame: (t, dt, h) => {
     if (t0 === null) t0 = t; const tc = t - t0, vis = h.vis, o = pts[0];
     const fovK = 2 * Math.tan(THREE.MathUtils.degToRad(cam.fov / 2)), hA = longa ? 1400 : 520, hB = side / fovK / Math.min(1, cam.aspect) * 1.05;
@@ -98,8 +106,23 @@ export async function criar(R) {
       cam.position.copy(mqAt(dist)); cam.up.set(0, 1, 0); cam.lookAt(tgt); cam.updateMatrixWorld();
       let m = 0; for (const c of corners) { const q = c.clone().project(cam); m = Math.max(m, Math.abs(q.x), Math.abs(q.y)); } dist *= m / .97; }
     cam.position.lerpVectors(v3(cTop.x, hTop, cTop.z), mqAt(dist), tilt); look.lerpVectors(cTop, tgt, tilt);
-    up.set(0, 0, -1).lerp(v3(0, 1, 0), ease(tilt * 1.5)).normalize(); cam.up.copy(up); cam.lookAt(look);
+    up.set(0, 0, -1).lerp(v3(0, 1, 0), ease(tilt * 1.5)).normalize();
     phase = tilt > .05 ? 'mesa' : rise > .05 ? 'sobe' : 'perto';
+    // o voo: começa quando a mesa já apareceu (ou quando a pílula "Apresentar" pede), entra e sai em suave
+    if (vooEm === null) vooEm = t0 + 9;
+    const w = ease((t - vooEm) / 1.5) * (1 - ease((t - (vooEm + D)) / 2));
+    if (w > 0) {
+      sVoo = Math.max(0, Math.min(1, (t - vooEm) / D));
+      const p = pAt(sVoo), adiante = pAt(sVoo + .03), dir = adiante.clone().sub(p); dir.y = 0; if (dir.lengthSq() < 1) dir.set(0, 0, -1); dir.normalize();
+      const alt = longa ? 2600 : Math.max(240, side * .05);
+      const alvoCam = p.clone().addScaledVector(dir, -alt * 1.3).setY(alt), alvoLook = pAt(sVoo + .05).setY(0);
+      if (w < .02 || vooCam.lengthSq() === 0) { vooCam.copy(alvoCam); vooLook.copy(alvoLook); }
+      vooCam.lerp(alvoCam, .08); vooLook.lerp(alvoLook, .1);   // suaviza as curvas
+      cam.position.lerp(vooCam, w); look.lerp(vooLook, w); up.lerp(v3(0, 1, 0), w).normalize();
+      RU.uPos.value = sVoo; self.miniPos = sVoo;
+    } else RU.uPos.value = 1;
+    phase = w > .5 ? 'voo' : phase;
+    cam.up.copy(up); cam.lookAt(look);
     const camD = cam.position.distanceTo(look);
     for (const [m, op] of mats) m.opacity = vis * op;
     bld.scale.y = .02 + .98 * ease(tc / 1.4) * (1 + (longa ? 0 : 1.2) * tilt);
@@ -107,8 +130,8 @@ export async function criar(R) {
     RU.uOpacity.value = vis; RU.uWidth.value = Math.max(3, camD * .0055);
     const ms = Math.max(18, camD * .011), pul = 1 + .3 * Math.sin(t * 4);
     you.scale.set(ms * pul, ms * 1.5, ms * pul); dest.scale.set(ms * pul, ms * 2.5, ms * pul); you.lm.opacity = vis; dest.lm.opacity = vis * ease(RU.uDraw.value * 1.3 - .3);
-    self.miniPos = RU.uDraw.value;
-    if (tc > 15) self.finished = true;
+    if (!(w > 0)) self.miniPos = RU.uDraw.value;
+    if (tc > 15 && t > vooEm + D + 3) self.finished = true;
   }, labels: (h) => {
     const c2 = P.fx, S = P.S, a = h.vis, mono = getComputedStyle(document.documentElement).getPropertyValue('--mono'), used = [];
     const pr = (x, z) => { const v = v3(x, 0, z).project(cam); return v.z < 1 && Math.abs(v.x) < 1 && Math.abs(v.y) < 1 ? [S.x + (v.x + 1) / 2 * S.w, S.y + (1 - v.y) / 2 * S.h] : null; };
@@ -116,16 +139,28 @@ export async function criar(R) {
     const tag = (q, txt, color, size, bold, dot = true) => { if (!q || !free(q)) return false; used.push(q); c2.font = `${bold ? 700 : 500} ${size}px ${mono}`; c2.fillStyle = color;
       if (dot) c2.fillRect(q[0] - 1.5, q[1] - 1.5, 3, 3); c2.fillText(txt, q[0] + 8, q[1]); return true; };
     c2.save(); c2.textBaseline = 'middle'; c2.globalAlpha = a;
-    tag(pr(pts[0].x, pts[0].z), 'VOCÊ ESTÁ AQUI', '#ffffff', 11, true);
+    tag(pr(pts[0].x, pts[0].z), origemNome ? origemNome.toUpperCase() : 'VOCÊ ESTÁ AQUI', '#ffffff', 11, true);
     if (RU.uDraw.value > .97) tag(pr(pts.at(-1).x, pts.at(-1).z), destino.toUpperCase(), '#ffc27a', 11, true);
     if (phase === 'mesa') { let k = 0; c2.globalAlpha = a * .6;
       const lista = longa ? (R.cidades || []).map(([nm, x, z]) => [nm, x, z, 1]) : [...(R.bairros || [])].sort((u, w) => w[3] - u[3]);
       const ends = [pts[0], pts.at(-1)];
       for (const [nm, x, z] of lista) { if (k >= (longa ? 6 : 4) || x < mx0 || x > mx1 || z < mz0 || z > mz1 || ends.some((e) => Math.hypot(e.x - x, e.z - z) < side * .12)) continue; if (tag(pr(x, z), nm.toUpperCase(), '#c9ced8', 9, false)) k++; }
       if (longa && R.estados) { c2.globalAlpha = a * .35; for (const e of R.estados) if (e.c[0] > mx0 && e.c[0] < mx1 && e.c[1] > mz0 && e.c[1] < mz1) tag(pr(e.c[0], e.c[1]), e.uf, '#e6ebf2', 20, true, false); } }
-    c2.globalAlpha = a * .85; c2.font = `500 10px ${mono}`; c2.fillStyle = '#c9ced8';
     const km = (m) => (m / 1000).toFixed(m < 100000 ? 1 : 0).replace('.', ','), dur = (m) => m >= 60 ? `${Math.floor(m / 60)} H ${String(m % 60).padStart(2, '0')}` : `${m} MIN`;
-    c2.fillText(phase === 'perto' ? 'VOCÊ ESTÁ AQUI' : `TRAJETO ATÉ ${destino.toUpperCase()} · ${km(Lt)} KM · ${dur(R.min_agora)}`, S.x + 12, S.y + S.h - 14);
+    if (phase === 'voo') {   // apresentação: a região onde a câmera está, o quanto já andou e a lentidão do trecho
+      const rg = regiaoEm(sVoo), lt = lentoEm(sVoo), p = pAt(sVoo), q = pr(p.x, p.z);
+      if (rg) { const qr = pr(rg[1], rg[2]); if (qr) { c2.globalAlpha = a * .9; c2.font = `700 14px ${mono}`; c2.fillStyle = '#ffffff'; c2.fillText(rg[0].toUpperCase(), qr[0] + 10, qr[1]); } }
+      if (q && lt) { c2.globalAlpha = a; c2.font = `700 11px ${mono}`; c2.fillStyle = '#ff3b1f'; c2.fillText(`LENTIDÃO · +${lt.atraso_min} MIN · ${String(lt.km).replace('.', ',')} KM`, q[0] + 12, q[1] - 16); }
+      c2.globalAlpha = a * .9; c2.font = `500 10px ${mono}`; c2.fillStyle = '#c9ced8';
+      const partes = [rg ? `PASSANDO POR ${rg[0].toUpperCase()}` : `A CAMINHO DE ${destino.toUpperCase()}`, `${km(sVoo * Lt)} DE ${km(Lt)} KM`, `${dur(R.min_agora)} NO TOTAL`];
+      if (R.atraso_min > 0) partes.push(`+${R.atraso_min} MIN DE TRÂNSITO`);
+      c2.fillText(partes.join(' · '), S.x + 12, S.y + S.h - 14);
+    } else {
+      c2.globalAlpha = a * .85; c2.font = `500 10px ${mono}`; c2.fillStyle = '#c9ced8';
+      const res = [`TRAJETO ${origemNome ? 'DE ' + origemNome.toUpperCase() + ' ' : ''}ATÉ ${destino.toUpperCase()}`, `${km(Lt)} KM`, dur(R.min_agora)];
+      if (R.atraso_min > 0) res.push(`+${R.atraso_min} MIN DE TRÂNSITO`); if (lentos.length) res.push(`${lentos.length} TRECHO${lentos.length > 1 ? 'S' : ''} LENTO${lentos.length > 1 ? 'S' : ''}`);
+      c2.fillText(phase === 'perto' ? (origemNome ? origemNome.toUpperCase() : 'VOCÊ ESTÁ AQUI') : res.join(' · '), S.x + 12, S.y + S.h - 14);
+    }
     c2.restore();
   } };
   return self;

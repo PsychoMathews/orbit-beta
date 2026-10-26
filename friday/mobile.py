@@ -1120,6 +1120,8 @@ async def start() -> None:
     r.add_get("/api/sexta/transito", orbit.sexta_transito)
     r.add_get("/api/sexta/materia", orbit.sexta_materia)
     r.add_get("/api/sexta/lugares", orbit.sexta_lugares)
+    r.add_get("/api/sexta/vias", orbit.sexta_vias)
+    r.add_get("/api/sexta/via", orbit.sexta_via)
     r.add_post("/api/sexta/marcas", orbit.sexta_marcas)
     r.add_get("/api/sexta/ladrilho", orbit.sexta_ladrilho)
     r.add_get("/api/sexta/relevo", orbit.sexta_relevo)

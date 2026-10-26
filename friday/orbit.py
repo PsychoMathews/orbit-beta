@@ -367,6 +367,18 @@ async def sexta_marcas(request: web.Request) -> web.Response:
     return web.json_response({"ok": True, "texto": await asyncio.to_thread(sexta.remover_marca, str(b.get("remover", "")))})
 
 
+async def sexta_vias(request: web.Request) -> web.Response:
+    """Menu "Vias" do mapa: as avenidas e rodovias principais que existem na base (ou pede o download)."""
+    from . import sexta
+    return web.json_response(await asyncio.to_thread(sexta.vias_principais))
+
+
+async def sexta_via(request: web.Request) -> web.Response:
+    """Traços de uma via principal (?nome=), em metros da Sé."""
+    from . import sexta
+    return _grande(await asyncio.to_thread(sexta.via, request.query.get("nome", "")))
+
+
 async def sexta_lugares(request: web.Request) -> web.Response:
     """Casa, trabalho, onde ele está e as marcas dela, em metros da Sé, para os pins do mapa da cidade."""
     from . import sexta
@@ -866,6 +878,8 @@ async def start(send_to_telegram=None) -> None:
     app.router.add_get("/orbit/sexta/transito", sexta_transito)
     app.router.add_get("/orbit/sexta/materia", sexta_materia)
     app.router.add_get("/orbit/sexta/lugares", sexta_lugares)
+    app.router.add_get("/orbit/sexta/vias", sexta_vias)
+    app.router.add_get("/orbit/sexta/via", sexta_via)
     app.router.add_post("/orbit/sexta/marcas", sexta_marcas)
     app.router.add_get("/orbit/sexta/ladrilho", sexta_ladrilho)
     app.router.add_get("/orbit/sexta/relevo", sexta_relevo)

@@ -137,6 +137,102 @@ def registrar_saude(tipo: str, nome: str, valor: str, unidade: str = "", referen
     return f"Anotado em Saúde.md: {nome} {v} ({dia})."
 
 
+# ---------- Vias principais (menu "Vias" do mapa) ----------
+# Nome para mostrar -> pedaços do nome na Overture (as marginais têm nome oficial por trecho)
+VIAS_PRINCIPAIS = [
+    ("Avenida Paulista", ["avenida paulista"]),
+    ("Marginal Tietê", ["marginal tiete", "presidente castelo branco", "embaixador macedo soares", "otaviano alves de lima", "morvan dias de figueiredo", "simao faiguenboim", "condessa elisabeth de robiano"]),
+    ("Marginal Pinheiros", ["marginal pinheiros", "nacoes unidas", "magalhaes de castro"]),
+    ("Rodovia Ayrton Senna", ["ayrton senna"]),
+    ("Avenida 23 de Maio", ["23 de maio", "vinte e tres de maio"]),
+    ("Radial Leste", ["radial leste", "alcantara machado"]),
+    ("Avenida Faria Lima", ["faria lima"]),
+    ("Avenida Rebouças", ["reboucas"]),
+    ("Avenida da Consolação", ["avenida da consolacao", "rua da consolacao"]),
+    ("Avenida dos Bandeirantes", ["avenida dos bandeirantes"]),
+    ("Avenida Washington Luís", ["washington luis"]),
+    ("Avenida Santo Amaro", ["avenida santo amaro"]),
+    ("Avenida Francisco Morato", ["francisco morato"]),
+    ("Avenida Nove de Julho", ["nove de julho", "9 de julho"]),
+    ("Avenida Brigadeiro Luís Antônio", ["brigadeiro luis antonio"]),
+    ("Avenida Ibirapuera", ["avenida ibirapuera"]),
+    ("Avenida Sumaré", ["avenida sumare"]),
+    ("Avenida Cruzeiro do Sul", ["cruzeiro do sul"]),
+    ("Avenida Tiradentes", ["avenida tiradentes"]),
+    ("Avenida do Estado", ["avenida do estado"]),
+    ("Avenida Aricanduva", ["aricanduva"]),
+    ("Avenida Jacu-Pêssego", ["jacu-pessego", "jacu pessego"]),
+    ("Avenida Salim Farah Maluf", ["salim farah maluf"]),
+    ("Avenida Interlagos", ["avenida interlagos"]),
+    ("Avenida Juscelino Kubitschek", ["juscelino kubitschek"]),
+    ("Avenida Berrini", ["berrini"]),
+    ("Avenida Morumbi", ["avenida morumbi"]),
+    ("Avenida Angélica", ["avenida angelica"]),
+    ("Avenida Rubem Berta", ["rubem berta"]),
+    ("Avenida Inajar de Souza", ["inajar de souza"]),
+    ("Avenida Sapopemba", ["sapopemba"]),
+    ("Rodovia Anhanguera", ["anhanguera"]),
+    ("Rodovia dos Bandeirantes", ["rodovia dos bandeirantes"]),
+    ("Rodovia Castelo Branco", ["rodovia castelo branco", "castello branco"]),
+    ("Rodovia Presidente Dutra", ["presidente dutra"]),
+    ("Rodovia dos Imigrantes", ["imigrantes"]),
+    ("Rodovia Anchieta", ["anchieta"]),
+    ("Rodovia Raposo Tavares", ["raposo tavares"]),
+    ("Rodovia Régis Bittencourt", ["regis bittencourt"]),
+    ("Rodovia Fernão Dias", ["fernao dias"]),
+]
+_vias_xy: dict = {}
+
+
+def _sem_acento(s: str) -> str:
+    import unicodedata
+    return "".join(c for c in unicodedata.normalize("NFD", s.lower()) if unicodedata.category(c) != "Mn")
+
+
+def _via_tracos(nome: str) -> list:
+    """Traços (metros da Sé) de uma via principal: todos os segmentos da Overture cujo nome bate com os pedaços."""
+    from . import mapa
+    if nome in _vias_xy:
+        return _vias_xy[nome]
+    base = mapa.vias() or {}
+    pedacos = next((p for n, p in VIAS_PRINCIPAIS if n == nome), [_sem_acento(nome)])
+    tracos = []
+    for nm, segs in base.items():
+        k = _sem_acento(nm)
+        if any(p in k for p in pedacos):
+            for nivel, linha in segs:
+                tracos.append([nivel, [_xy(la, lo) for lo, la in linha]])
+    _vias_xy[nome] = tracos
+    return tracos
+
+
+def vias_principais() -> dict:
+    """Lista para o menu "Vias": nome, km e centro de cada via principal que existe na base; se a base ainda não
+    foi baixada, pede o download em segundo plano e avisa a tela quando chegar."""
+    from . import mapa, orbit
+    if mapa.vias() is None:
+        mapa.baixar_vias(lambda: orbit.publish("sexta", cena="transito", mapa=True, vias=True))
+        return {"mapa": "baixando" if mapa.disponivel() else "indisponivel", "vias": []}
+    out = []
+    for nome, _ in VIAS_PRINCIPAIS:
+        tr = _via_tracos(nome)
+        if not tr:
+            continue
+        pts = [p for _, l in tr for p in l]
+        km = sum(math.hypot(l[i][0] - l[i - 1][0], l[i][1] - l[i - 1][1]) for _, l in tr for i in range(1, len(l))) / 1000
+        if km < 1:   # só um toco dentro da cidade (a Anhanguera começa quase na divisa)
+            continue
+        xs, zs = [p[0] for p in pts], [p[1] for p in pts]
+        out.append({"nome": nome, "km": round(km, 1), "caixa": [min(xs), min(zs), max(xs), max(zs)]})
+    return {"mapa": "pronto", "vias": out}
+
+
+def via(nome: str) -> dict:
+    """Os traços de uma via principal (metros da Sé), para acender no mapa."""
+    tr = _via_tracos(nome)
+    return {"nome": nome, "tracos": tr} if tr else {"erro": "via desconhecida"}
+
+
 # ---------- Lugares no mapa da cidade: você (celular), casa, trabalho e o que ela marcar ----------
 
 _marcas: list = []  # as marcas dela no mapa: {"nome", "x", "z", "quando"}; ficam em memoria/marcas.json
@@ -894,7 +990,15 @@ def _rota(destino: str, origem: str) -> dict:
     passo = max(1, len(xy) // 400)
     idx = sorted(set(range(0, len(xy), passo)) | {len(xy) - 1})
     s = rt["summary"]
-    lentos = [{"de": sec["startPointIndex"], "ate": sec["endPointIndex"]} for sec in rt.get("sections", [])
+    # posição ao longo da rota (0..1) de cada ponto: os trechos lentos e as regiões se localizam por ela
+    cum = [0.0]
+    for i in range(1, len(xy)):
+        cum.append(cum[-1] + math.hypot(xy[i][0] - xy[i - 1][0], xy[i][1] - xy[i - 1][1]))
+    total = cum[-1] or 1.0
+    lentos = [{"de": sec["startPointIndex"], "ate": sec["endPointIndex"], "s0": round(cum[sec["startPointIndex"]] / total, 4),
+               "s1": round(cum[min(sec["endPointIndex"], len(cum) - 1)] / total, 4), "atraso_min": round((sec.get("delayInSeconds") or 0) / 60),
+               "km": round((cum[min(sec["endPointIndex"], len(cum) - 1)] - cum[sec["startPointIndex"]]) / 1000, 1)}
+              for sec in rt.get("sections", [])
               if sec.get("sectionType") == "TRAFFIC" and sec.get("simpleCategory") in ("JAM", "ROAD_WORK", "ROAD_CLOSURE")
               or sec.get("sectionType") == "TRAFFIC" and (sec.get("delayInSeconds") or 0) > 60]
     nome = lambda x: "você" if re.match(r"\s*-?\d", x) else x   # GPS: na tela aparece "você", não as coordenadas
@@ -911,8 +1015,47 @@ def _rota(destino: str, origem: str) -> dict:
     from . import mapa
     out["_origem"] = (lat0, lon0)
     out["_ladrilhos"] = mapa.ladrilhos([pts[i] for i in range(0, len(pts), max(1, len(pts) // 300))] + [pts[-1]])
+    out["regioes"] = _regioes_da_rota(out["_ladrilhos"], lat0, lon0, xy, cum, total) if out["tipo"] == "cidade" else []
     _rotas[chave] = (time.time(), out)
     return dict(out)
+
+
+_bairros_lad: dict = {}  # ladrilho -> bairros [nome, lon, lat, macro] (só a parte leve do arquivo)
+
+
+def _regioes_da_rota(ks: list, lat0: float, lon0: float, xy: list, cum: list, total: float) -> list:
+    """Regiões por onde a rota passa, na ordem: [nome, x, z, s] (s = posição 0..1 ao longo do caminho).
+    Primeiro os distritos (macrohood da Overture, a 1,5 km do caminho); se forem poucos, completa com bairros
+    (a 500 m), pulando os loteamentos em caixa alta com número. Só dos ladrilhos já baixados."""
+    from . import mapa
+    kx, ky = 111320 * math.cos(math.radians(lat0)), 110540
+    amostra = list(range(0, len(xy), max(1, len(xy) // 300)))
+    cand = {}
+    for k in ks:
+        if k not in _bairros_lad:
+            try:
+                _bairros_lad[k] = json.loads(mapa._arq(k).read_text(encoding="utf-8")).get("bairros", [])
+            except (OSError, ValueError):
+                continue
+        for nm, lo, la, macro in _bairros_lad[k]:
+            if not macro and (nm.isupper() or re.search(r"\d|loteamento|conj\.?|conjunto|gleba|chác|sítio", nm, re.I)):
+                continue
+            x, z = (lo - lon0) * kx, -(la - lat0) * ky
+            i = min(amostra, key=lambda j: abs(xy[j][0] - x) + abs(xy[j][1] - z))
+            d = math.hypot(xy[i][0] - x, xy[i][1] - z)
+            if d < (1500 if macro else 500):
+                chave = nm.strip().lower()
+                if chave not in cand or cand[chave][4] > d:
+                    cand[chave] = [nm.strip().title() if nm.isupper() else nm.strip(), round(x), round(z), round(cum[i] / total, 3), d, macro]
+    distritos = sorted((c for c in cand.values() if c[5]), key=lambda c: c[3])
+    bairros = sorted((c for c in cand.values() if not c[5]), key=lambda c: c[3])
+    out = distritos if len(distritos) >= 3 else sorted(distritos + bairros, key=lambda c: c[3])
+    # dois seguidos muito perto um do outro (s quase igual) viram um só
+    limpo = []
+    for c in out:
+        if not limpo or c[3] - limpo[-1][3] > .03:
+            limpo.append(c[:4])
+    return limpo[:10]
 
 
 # ---------- Onde ele está (localização do celular) ----------

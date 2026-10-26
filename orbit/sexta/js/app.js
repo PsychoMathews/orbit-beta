@@ -362,7 +362,8 @@ function evento(ev) {
     if (cenaPedida === 'transito' && ev.cena === 'transito' && !ev.zona && !ev.predios) mostrar('transito', { refazer: true });
     if (ev.zona && atual && atual.camada && atual.zonaAtual && atual.zonaAtual() === ev.zona) atual.camada('zona-atualizar:' + ev.zona);
     if (ev.predios && atual && atual.camada) atual.camada('3d-atualizar');
-    if (ev.massa && atual && atual.camada) atual.camada('massa-atualizar'); }
+    if (ev.massa && atual && atual.camada) atual.camada('massa-atualizar');
+    if (ev.vias && atual && atual.camada) atual.camada('vias-atualizar'); }
   else if (ev.type === 'sexta' && ev.marca_removida) { if (atual && !atual.out && atual.nome === 'transito' && atual.camada) { atual.camada('marca-removida'); mostrarFiltros('transito'); } }
   else if (ev.type === 'sexta' && ev.marca) {   // "marca a Avenida Paulista": pin no mapa da cidade e a câmera vai até lá
     dicaEm = Date.now();
@@ -378,7 +379,7 @@ dados.ouvir(evento);
 // ---------- Painel "sobre mim" (só leitura: quem muda os dados é ela, conversando) ----------
 const MESES = ['janeiro', 'fevereiro', 'março', 'abril', 'maio', 'junho', 'julho', 'agosto', 'setembro', 'outubro', 'novembro', 'dezembro'];
 const reais = (v) => 'R$ ' + v.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-// "Nome: Matheus" vira uma ficha com rótulo e valor; frase solta vira uma ficha de texto (ocupa duas colunas)
+// "Nome: Fulano" vira uma ficha com rótulo e valor; frase solta vira uma ficha de texto (ocupa duas colunas)
 function fichas(itens) {
   return itens.length ? `<div class="fichas">${itens.map((t) => { const m = t.match(/^([^:]{2,22}):\s*(.+)$/);
     return m ? `<div class="ficha"><small>${esc(m[1])}</small>${esc(m[2])}</div>` : `<div class="ficha texto">${esc(t)}</div>`; }).join('')}</div>` : '';
@@ -442,7 +443,7 @@ function mostrarFiltros(nome, d, extra) {
     if (tema && !CATEGORIAS.some(([t]) => t === tema)) html = `<button type="button" class="on" data-tema="${esc(tema)}">${esc(tema)}</button>` + html;
   } else if (nome === 'rota') {   // no trajeto, as pílulas continuam: voltar ao mapa da cidade ou trocar o sentido
     const o = ((extra && extra.origem) || '').toLowerCase(), de = ((extra && extra.destino) || '').toLowerCase();
-    html = `<button type="button" data-cena="transito">‹ Mapa da cidade</button><span class="sep"></span>`
+    html = `<button type="button" data-cena="transito">‹ Mapa da cidade</button><button type="button" data-camada="apresentar">▶ Apresentar</button><span class="sep"></span>`
       + `<button type="button" data-rota="casa>trabalho" class="${o === 'casa' && de === 'trabalho' ? 'on' : ''}">Casa → trabalho</button>`
       + `<button type="button" data-rota="trabalho>casa" class="${o === 'trabalho' && de === 'casa' ? 'on' : ''}">Trabalho → casa</button>`;
   } else if (nome === 'transito' && atual && atual.grupos) {
@@ -464,7 +465,7 @@ $('#filtros').addEventListener('click', (e) => {
   else if (b.dataset.camada && b.dataset.camada.startsWith('r:')) { const [o, d] = b.dataset.camada.slice(2).split('>'); mostrar('rota', { origem: o, destino: d }); }
   else if (b.dataset.camada && atual && atual.camada) { atual.camada(b.dataset.camada);
     const gr = b.closest('.grupo'); if (gr && (atual.grupos || []).find((x) => x.id === gr.dataset.grupo && x.um)) grupoAberto = null;   // escolha única: o menu fecha
-    mostrarFiltros('transito'); }
+    if (atual.nome === 'transito') mostrarFiltros('transito'); }
   else if (b.dataset.rota) { const [o, d] = b.dataset.rota.split('>'); mostrar('rota', { origem: o, destino: d }); }
   else if (b.dataset.cena) mostrar(b.dataset.cena);
 });

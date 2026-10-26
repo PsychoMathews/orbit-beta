@@ -129,23 +129,29 @@ def _geocode(place: str) -> str:
 
 
 def traffic(destination: str, origin: str = "casa") -> str:
-    """Tempo de carro agora, com o trânsito real, pela TomTom (grátis, sem cartão)."""
+    """Tempo de carro agora, com o trânsito real, pela TomTom (grátis, sem cartão). O mesmo cálculo do trajeto da
+    tela 3D (busca do destino com preferência pela região da origem: "Paulista" é a de São Paulo), com as regiões
+    pelo caminho e os trechos lentos; a tela abre o trajeto com a apresentação em voo."""
     if not config.TOMTOM_API_KEY:
         return "Trânsito indisponível: falta a chave da TomTom. Use web_search se for importante."
-    try:
-        route = f"{_geocode(_place(origin))}:{_geocode(_place(destination))}"
-        r = httpx.get(f"https://api.tomtom.com/routing/1/calculateRoute/{route}/json", timeout=15, params={
-            "key": config.TOMTOM_API_KEY, "traffic": "true", "travelMode": "car",
-            "computeTravelTimeFor": "all", "language": "pt-BR"})
-        summary = r.json()["routes"][0]["summary"]
-    except Exception as e:
-        logging.getLogger("friday.web").warning("Trânsito falhou: %s", e)
+    from . import sexta
+    r = sexta._rota(destination, origin)
+    if "erro" in r:
         return f"Não consegui calcular a rota de {origin} até {destination}."
-    now = round(summary["travelTimeInSeconds"] / 60)
-    free = round(summary.get("noTrafficTravelTimeInSeconds", summary["travelTimeInSeconds"]) / 60)
-    delay = round(summary.get("trafficDelayInSeconds", 0) / 60)
-    return (f"De {origin} até {destination}: {now} min agora de carro (sem trânsito seriam {free} min;"
-            f" atraso por trânsito {delay} min), {summary['lengthInMeters'] / 1000:.0f} km.")
+    km = str(round(r["comprimento_m"] / 1000, 1)).replace(".", ",")
+    texto = (f"De {origin} até {destination}: {r['min_agora']} min agora de carro (sem trânsito seriam {r['min_livre']} min;"
+             f" atraso por trânsito {r['atraso_min']} min), {km} km.")
+    regioes = [x[0] for x in r.get("regioes", [])]
+    if regioes:
+        texto += " Passa por " + (", ".join(regioes[:-1]) + " e " + regioes[-1] if len(regioes) > 1 else regioes[0]) + "."
+    lentos = [l for l in r.get("lentos", []) if l.get("atraso_min")]
+    if lentos:
+        pior = max(lentos, key=lambda l: l["atraso_min"])
+        texto += (f" Lentidão em {len(lentos)} trecho{'s' if len(lentos) > 1 else ''}; o pior custa {pior['atraso_min']} min"
+                  f" ({str(pior['km']).replace('.', ',')} km parados).")
+    else:
+        texto += " Sem lentidão no caminho agora."
+    return texto + " A tela 3D mostra o trajeto com a apresentação em voo."
 
 
 TOOLS = {"web_search": web_search, "read_page": read_page, "weather": weather, "currency": currency, "traffic": traffic}

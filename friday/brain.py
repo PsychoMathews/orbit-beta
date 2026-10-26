@@ -538,6 +538,12 @@ TOOL_GROUPS = {
                 ["cleanup_scan", "cleanup_run", "alerts_set", "autoclean_set"]),
     "resolve": (r"davinci|resolve|render|projeto|backup",
                 ["resolve_status", "resolve_start_render", "create_project_folders", "backup_folder"]),
+    # tela 3D: marcar e tirar lugares do mapa da cidade ("marca a Paulista", "tira o pin", "mostra no mapa")
+    "mapa": (r"\bmapa\b|\bmarca(r|dor)?\b|\bpins?\b|\btela 3d\b|\bholograma|\bdesmarca|\btira .* do mapa",
+             ["map_mark", "map_unmark", "traffic"]),
+    # saúde: ele conta peso, altura, exame, noite de sono (vai para o Saúde.md e para o perfil da tela 3D)
+    "saude": (r"\bpes(o|ei)\b|\baltura\b|\bexame|\btestosterona|\bglicose|\bcolesterol|\bgordura\b|\bbioimped|\bdormi|\bsono\b|\bmassa muscular",
+              ["health_record"]),
 }
 ALWAYS = ["remember", "search_memory"]
 

@@ -23,7 +23,7 @@ def _unit(m: re.Match) -> str:
     return f"{number} {UNITS[unit]}"
 
 
-# Russo em cirílico (as palavras que a Sexta-feira solta): vira a pronúncia escrita em português, senão a voz
+# Russo em cirílico (as palavras que a assistente solta): vira a pronúncia escrita em português, senão a voz
 # pula ou soletra. As conhecidas têm a pronúncia certa; o resto passa letra a letra.
 RUSSO = {
     "боже мой": "bôje moí", "привет": "priviêt", "хорошо": "rrarashô", "плохо": "plôrra", "молодец": "moladietsi",

@@ -274,7 +274,7 @@ export async function criar(T) {
     assentarMaquete(); maquete.userData.t0 = performance.now() / 1000; maquete.scale.y = .02; maquete.renderOrder = 2; g.add(maquete);
   }
   // ---------- Pins: você (celular), casa, trabalho e o que ela marcar ----------
-  const PIN = { voce: ['Você', '#4fd1ff'], casa: ['Casa', '#3ddc84'], trabalho: ['Trabalho', '#ffb24d'], marca: ['', '#ff5fa2'] };
+  const PIN = { voce: ['Você', '#4fd1ff'], casa: ['Casa', '#3ddc84'], trabalho: ['Trabalho', '#ffb24d'], marca: ['', '#ff5fa2'], via: ['', '#7fd8ff'] };
   const gPins = new THREE.Group(); g.add(gPins);
   let lugares = null, pins = [], lugaresEm = 0, voarPara = null;
   const mostrarPin = { voce: true, casa: true, trabalho: true }, marcasOff = new Set();   // marcas desligadas (pela pílula)
@@ -286,7 +286,12 @@ export async function criar(T) {
     if (lugares.voce) lista.push(['voce', lugares.voce.x, lugares.voce.z, 'Você']);
     for (const k of ['casa', 'trabalho']) if (lugares[k]) lista.push([k, lugares[k][0], lugares[k][1], PIN[k][0]]);
     for (const m of lugares.marcas || []) lista.push(['marca', m.x, m.z, m.nome]);   // visibilidade de cada uma: marcasOff
-    for (const [tipo, x, z, nome] of lista) {
+    for (const [tipo, x, z, nome] of lista) novoPin(tipo, x, z, nome);
+    if (viaAtiva && viaAtiva.pin) novoPin('via', viaAtiva.pin[0], viaAtiva.pin[1], viaAtiva.nome);
+    assentarPins();
+  }
+  function novoPin(tipo, x, z, nome) {
+    {
       const cor = new THREE.Color(PIN[tipo][1]), mat = (op) => new THREE.MeshBasicMaterial({ color: cor, transparent: true, opacity: op, blending: THREE.AdditiveBlending, depthTest: false, depthWrite: false, side: THREE.DoubleSide });
       const pg = new THREE.Group();
       const feixe = new THREE.Mesh(new THREE.CylinderGeometry(.5, .5, 1, 8, 1, true).translate(0, .5, 0), mat(.8));
@@ -296,7 +301,6 @@ export async function criar(T) {
       for (const o of [feixe, anel, onda, miolo]) { o.renderOrder = 9; o.material.userData.op = o.material.opacity; pg.add(o); }
       pg.userData = { tipo, x, z, nome, fase: Math.random() * 3 }; gPins.add(pg); pins.push({ g: pg, tipo, x, z, nome, feixe, anel, onda, miolo });
     }
-    assentarPins();
   }
   const assentarPins = () => { for (const p of pins) p.g.position.set(p.x, alturaEm(p.x, p.z), p.z); };
   async function lerLugares() {
@@ -310,6 +314,34 @@ export async function criar(T) {
     if (antes !== JSON.stringify([!!lugares.voce, lugares.marcas.length])) document.dispatchEvent(new Event('sexta:filtros'));   // novas pílulas (Você, Marcas)
   }
   lerLugares();
+  // ---------- Vias principais: menu com as avenidas e rodovias grandes; a escolhida acende inteira ----------
+  let vias = null, avisoVias = '', viaAtiva = null, viaLinhas = null;
+  async function lerVias() {
+    const r = await dados.obter('sexta/vias').catch(() => null); if (!r) return;
+    vias = r.vias || []; avisoVias = r.mapa === 'baixando' ? 'baixando os nomes das vias (uma vez só, alguns minutos)…' : '';
+    document.dispatchEvent(new Event('sexta:filtros'));
+  }
+  lerVias();
+  function apagarVia() {
+    if (viaLinhas) { g.remove(viaLinhas); viaLinhas.geometry.dispose(); viaLinhas.material.dispose(); viaLinhas = null; }
+    viaAtiva = null; fazerPins();
+  }
+  async function acenderVia(nome) {
+    apagarVia(); viaAtiva = { nome };
+    const r = await dados.obter('sexta/via', { nome }).catch(() => null);
+    if (!r || !r.tracos || !viaAtiva || viaAtiva.nome !== nome) return;
+    const L = []; let maior = null, maiorL = 0;
+    for (const [, l] of r.tracos) { let c = 0;
+      for (let i = 1; i < l.length; i++) { const [ax, az] = l[i - 1], [bx, bz] = l[i]; c += Math.hypot(bx - ax, bz - az); L.push(ax, alturaEm(ax, az) + 6, az, bx, alturaEm(bx, bz) + 6, bz); }
+      if (c > maiorL) { maiorL = c; maior = l; } }
+    const gl = new THREE.BufferGeometry(); gl.setAttribute('position', new THREE.Float32BufferAttribute(L, 3));
+    viaLinhas = new THREE.LineSegments(gl, new THREE.LineBasicMaterial({ color: 0x7fd8ff, transparent: true, opacity: .95, blending: THREE.AdditiveBlending, depthTest: false, depthWrite: false }));
+    viaLinhas.renderOrder = 8; g.add(viaLinhas);
+    const meio = maior ? maior[Math.floor(maior.length / 2)] : null;
+    viaAtiva.pin = meio; fazerPins();
+    const v = (vias || []).find((x) => x.nome === nome);
+    if (v && P.voar) P.voar((v.caixa[0] + v.caixa[2]) / 2, (v.caixa[1] + v.caixa[3]) / 2, Math.max(2500, Math.max(v.caixa[2] - v.caixa[0], v.caixa[3] - v.caixa[1]) * 1.15));
+  }
   const aplicarModo = () => { gLent.visible = modo === 'completo' || modo === 'lentidao'; gPontos.visible = modo === 'completo' || modo === 'eventos'; };
   const cam = P.cam, look = v3(0, 0, 0), up = v3(0, 1, 0);
   let t0 = null;
@@ -325,6 +357,7 @@ export async function criar(T) {
         { id: 'cidade3d', rotulo: 'Cidade 3D', on: cidade3d }, { id: 'relevo', rotulo: 'Relevo', on: comRelevo },
         { id: 'zonas', rotulo: 'Zonas', um: true, itens: Object.entries(NOMES_ZONA).map(([k, n]) => ['z:' + k, n, zona === k]) },
         ...(L.length ? [{ id: 'lugares', rotulo: 'Lugares', itens: L }] : []),
+        ...(vias && vias.length ? [{ id: 'vias', rotulo: 'Vias', um: true, itens: vias.map((v) => ['v:' + v.nome, `${v.nome} · ${String(v.km).replace('.', ',')} km`, !!(viaAtiva && viaAtiva.nome === v.nome)]) }] : []),
         { id: 'trajeto', rotulo: 'Trajeto', itens: [['r:casa>trabalho', 'Casa → trabalho', false], ['r:trabalho>casa', 'Trabalho → casa', false]] },
       ];
     },
@@ -338,6 +371,8 @@ export async function criar(T) {
     zonaAtual: () => zona,
     camada(id) {
       if (['completo', 'limpo', 'lentidao', 'eventos'].includes(id)) { modo = id; aplicarModo(); }
+      else if (id.startsWith('v:')) { const n = id.slice(2); if (viaAtiva && viaAtiva.nome === n) apagarVia(); else acenderVia(n); }
+      else if (id === 'vias-atualizar') { lerVias(); }
       else if (id.startsWith('m:')) { const n = id.slice(2), k = n.toLowerCase();   // liga/desliga uma marca; ligar leva a câmera lá
         if (marcasOff.has(k)) { marcasOff.delete(k); const p = pins.find((q) => q.tipo === 'marca' && q.nome === n); if (p && P.voar) P.voar(p.x, p.z, 2400); } else marcasOff.add(k); }
       else if (id.startsWith('x:')) { const n = id.slice(2);   // remove: sai do mapa e do histórico (no servidor)
@@ -374,7 +409,7 @@ export async function criar(T) {
     if (voarPara && P.voar) { P.voar(voarPara.x, voarPara.z, 1600); voarPara = null; }
     if (performance.now() - lugaresEm > 60000) lerLugares();   // a posição do celular muda
     { const V = vista(), r = Math.max(14, V.d * .011);
-      for (const p of pins) { const on = p.tipo === 'marca' ? !marcasOff.has(p.nome.toLowerCase()) : mostrarPin[p.tipo]; p.g.visible = on; if (!on) continue;
+      for (const p of pins) { const on = p.tipo === 'via' ? true : p.tipo === 'marca' ? !marcasOff.has(p.nome.toLowerCase()) : mostrarPin[p.tipo]; p.g.visible = on; if (!on) continue;
         const f = ((t + p.g.userData.fase) % 1.8) / 1.8;
         p.feixe.scale.set(r * .08, r * 7, r * .08); p.anel.scale.setScalar(r); p.miolo.scale.setScalar(r); p.onda.scale.setScalar(r * (1 + f * 2.2));
         for (const o of [p.feixe, p.anel, p.miolo]) o.material.opacity = o.material.userData.op * vis;
@@ -405,7 +440,7 @@ export async function criar(T) {
       c2.fillStyle = PIN[p.tipo][1]; c2.fillRect(q[0] - w / 2 - 7, q[1] - 22, 2, 18); c2.fillText(txt, q[0] - w / 2, q[1] - 13); }
     c2.globalAlpha = h.vis * .85; c2.font = `500 10px ${mono}`; c2.fillStyle = '#c9ced8';
     const r = T.resumo || {}, partes = ['lentidão', 'via interditada', 'acidente', 'obras', 'alagamento'].filter((k) => r[k]).map((k) => `${r[k]} ${k.toUpperCase()}`);
-    c2.fillText(`SÃO PAULO · ${partes.join(' · ') || 'SEM OCORRÊNCIAS'} · ${T.medido}${T.mapa === 'baixando' ? ' · BAIXANDO O MAPA DA CIDADE…' : ''}${aviso3d ? ' · ' + aviso3d.toUpperCase() : ''}${avisoZona ? ' · ' + avisoZona.toUpperCase() : ''}${avisoMassa ? ' · ' + avisoMassa.toUpperCase() : ''}`, S.x + 12, S.y + S.h - 14);
+    c2.fillText(`SÃO PAULO · ${partes.join(' · ') || 'SEM OCORRÊNCIAS'} · ${T.medido}${T.mapa === 'baixando' ? ' · BAIXANDO O MAPA DA CIDADE…' : ''}${aviso3d ? ' · ' + aviso3d.toUpperCase() : ''}${avisoZona ? ' · ' + avisoZona.toUpperCase() : ''}${avisoMassa ? ' · ' + avisoMassa.toUpperCase() : ''}${avisoVias ? ' · ' + avisoVias.toUpperCase() : ''}`, S.x + 12, S.y + S.h - 14);
     c2.restore();
   } };
   return self;

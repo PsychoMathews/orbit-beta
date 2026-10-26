@@ -272,6 +272,54 @@ def baixar_massa(pronto=None) -> bool:
     return True
 
 
+# ---------- vias principais com nome (menu "Vias" do mapa da cidade) ----------
+
+def _arq_vias():
+    return BASE / "vias_sp.json"
+
+
+def vias() -> dict | None:
+    """{nome: [[nivel, [[lon, lat], ...]], ...]} das vias grandes da cidade (motorway, trunk, primary) com nome."""
+    try:
+        return json.loads(_arq_vias().read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+
+
+_vias_baixando = threading.Event()
+
+
+def baixar_vias(pronto=None) -> bool:
+    """Uma consulta à Overture (alguns minutos) com os nomes das vias principais de SP; grava vias_sp.json."""
+    if vias() is not None or _vias_baixando.is_set() or not disponivel():
+        return False
+    _vias_baixando.set()
+    def trabalho():
+        try:
+            import duckdb
+            t = time.time()
+            la0, lo0, la1, lo1 = CIDADE
+            con = duckdb.connect()
+            con.execute("INSTALL spatial; LOAD spatial; INSTALL httpfs; LOAD httpfs; SET s3_region='us-west-2'; SET enable_progress_bar=false;")
+            caixa = f"bbox.xmin > {lo0} AND bbox.xmax < {lo1} AND bbox.ymin > {la0} AND bbox.ymax < {la1}"
+            por_nome: dict = {}
+            for nm, cls, gj in con.execute(f"SELECT names.primary, class, ST_AsGeoJSON(geometry) FROM read_parquet('{REL}/theme=transportation/type=segment/*', hive_partitioning=1)"
+                                           f" WHERE subtype = 'road' AND class IN ('motorway', 'trunk', 'primary') AND names.primary IS NOT NULL AND {caixa}").fetchall():
+                for linha in _coords(gj):
+                    por_nome.setdefault(nm, []).append([NIVEL.get(cls, 1), [[round(lo, 5), round(la, 5)] for lo, la in linha]])
+            BASE.mkdir(parents=True, exist_ok=True)
+            _arq_vias().write_text(json.dumps(por_nome, separators=(",", ":"), ensure_ascii=False), encoding="utf-8")
+            log.info("Mapa: vias com nome baixadas em %.0f s (%d nomes)", time.time() - t, len(por_nome))
+            if pronto:
+                pronto()
+        except Exception:
+            log.exception("Mapa: download das vias falhou")
+        finally:
+            _vias_baixando.clear()
+    threading.Thread(target=trabalho, daemon=True, name="mapa-vias").start()
+    return True
+
+
 def montar(ks: list, lat0: float, lon0: float, rota_xy: list, mesa: list, leve: bool = False) -> dict:
     """Junta os ladrilhos já baixados no formato do tabuleiro (metros locais, origem em lat0/lon0, z para o sul):
     prédios mais perto da rota primeiro (até um limite), ruas (as pequenas só perto da rota), água e bairros."""
