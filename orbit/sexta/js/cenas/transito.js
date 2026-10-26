@@ -36,7 +36,7 @@ export async function criar(T) {
     const s = new THREE.LineSegments(gg, lineMat(color, op)); s.position.y = y; grupo.add(s); };
   // tabuleiro escuro, borda acesa e grade leve
   const top = new THREE.Mesh(new THREE.PlaneGeometry(side, side).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0x06070b, transparent: true, opacity: 0, depthWrite: false }));
-  top.position.set(cx, -5, cz); g.add(top); mats.push([top.material, .94]);
+  top.position.set(cx, -5, cz); top.renderOrder = -10; g.add(top); mats.push([top.material, .94]);   // sempre antes das luzes (inclinado, ele cobria as linhas)
   const E = []; box(E, mx0, -H, mz0, mx1, 0, mz1);
   { const gg = new THREE.BufferGeometry(); gg.setAttribute('position', new THREE.Float32BufferAttribute(E, 3)); g.add(new THREE.LineSegments(gg, lineMat(ENERGY[1], .9))); }
   const GR = []; for (let i = 1; i < 16; i++) { const x = mx0 + side * i / 16, z = mz0 + side * i / 16; GR.push([[x, mz0], [x, mz1]], [[mx0, z], [mx1, z]]); }
@@ -72,7 +72,7 @@ export async function criar(T) {
   for (const gg of planos) gg.userData.y0 = Float32Array.from(gg.attributes.position.array);
 
   // ---------- Camadas: completo / limpo / só lentidão / interdições e eventos; prédios 3D e relevo ----------
-  let zona = null, maquete = null, avisoZona = '';
+  let zona = null, maquete = null, avisoZona = '', cidade3d = true, massaMesh = null, avisoMassa = '';
   let modo = 'completo', com3d = false, comRelevo = false, rel = null, terreno = null, predios = null, aviso3d = '', regiao = null, pedidoPredios = 0, revisao = 0;
   const alturaEm = (x, z) => {   // altura do terreno (já exagerada) num ponto, por interpolação na grade
     if (!rel || !comRelevo) return 0;
@@ -86,6 +86,7 @@ export async function criar(T) {
       for (let k = 0; k < p.length; k += 3) p[k + 1] = o[k + 1] + alturaEm(o[k], o[k + 2]); gg.attributes.position.needsUpdate = true; }
     if (predios) predios.position.y = alturaEm(predios.userData.cx, predios.userData.cz);
     if (maquete) assentarMaquete();
+    assentarMassa();
     top.visible = !comRelevo; if (terreno) terreno.visible = comRelevo;
   };
   async function ligarRelevo() {
@@ -96,7 +97,7 @@ export async function criar(T) {
       gg.computeVertexNormals();
       const fundo = new THREE.Mesh(gg, new THREE.MeshBasicMaterial({ color: 0x0a0806, transparent: true, opacity: 0, depthWrite: false, side: THREE.DoubleSide })); mats.push([fundo.material, .9]);
       const grade = new THREE.LineSegments(new THREE.WireframeGeometry(gg), lineMat(ENERGY[2], .1));
-      terreno = new THREE.Group(); terreno.add(fundo, grade); terreno.renderOrder = -1; g.add(terreno);
+      fundo.renderOrder = -9; terreno = new THREE.Group(); terreno.add(fundo, grade); g.add(terreno);
     }
     assentar();
   }
@@ -134,6 +135,41 @@ export async function criar(T) {
       m.compose(p.set(x, alturaEm(x, z), z), q, s.set(lado, Math.max(3, h) * 2, lado)); maquete.setMatrixAt(i, m); });   // altura ×2 para ler na escala da zona
     maquete.instanceMatrix.needsUpdate = true;
   }
+  // ---------- Cidade 3D: de longe, os quarteirões da cidade inteira; de perto, os prédios de verdade da área na tela ----------
+  const ZONA_XY = { centro: [-23.55, -46.64, 9000], norte: [-23.457, -46.66, 22000], sul: [-23.685, -46.70, 23000], leste: [-23.555, -46.485, 25000], oeste: [-23.58, -46.75, 15000] };
+  const xyDe = (la, lo) => [(lo + 46.6333) * 111320 * Math.cos(-23.5505 * Math.PI / 180), -(la + 23.5505) * 110540];
+  const furo = { value: new THREE.Vector3(0, 0, -1) };   // (x, z, raio): onde os prédios de verdade estão, a maquete se abre
+  async function ligarMassa() {
+    if (massaMesh || !cidade3d) return;
+    const r = await dados.obter('sexta/massa', P.celular ? { leve: '1' } : {}).catch(() => null);
+    if (!r || !cidade3d || massaMesh) return;
+    if (r.mapa !== 'pronto') { avisoMassa = r.mapa === 'baixando' ? 'montando a cidade em 3D (uma vez só, alguns minutos)…' : ''; if (r.mapa === 'baixando') setTimeout(ligarMassa, 60000); return; }
+    avisoMassa = '';
+    const q = r.quarteiroes, C = r.celula || 100;
+    // caixa com cor por vértice: topo laranja aceso, laterais escurecendo para baixo
+    const caixa = new THREE.BoxGeometry(1, 1, 1).translate(0, .5, 0), pos = caixa.attributes.position, cor = [];
+    for (let i = 0; i < pos.count; i++) { const y = pos.getY(i), topo = caixa.attributes.normal.getY(i) > .5;
+      const c = topo ? [1, .62, .26] : [.12 + .3 * y, .07 + .17 * y, .04 + .06 * y]; cor.push(...c); }
+    caixa.setAttribute('color', new THREE.Float32BufferAttribute(cor, 3));
+    const m = new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, opacity: 0 });
+    m.onBeforeCompile = (sh) => {   // abre um buraco onde os prédios de verdade estão (de perto)
+      sh.uniforms.uFuro = furo;
+      sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vMundo;').replace('#include <project_vertex>', '#include <project_vertex>\nvMundo = (modelMatrix * instanceMatrix * vec4(transformed, 1.0)).xyz;');
+      sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vMundo; uniform vec3 uFuro;').replace('void main() {', 'void main() { if (uFuro.z > 0.0 && distance(vMundo.xz, uFuro.xy) < uFuro.z) discard;');
+    };
+    massaMesh = new THREE.InstancedMesh(caixa, m, q.length);
+    const M = new THREE.Matrix4(), Q = new THREE.Quaternion(), S = new THREE.Vector3(), Pp = new THREE.Vector3();
+    q.forEach(([x, z, h, cob], i) => { const lado = C * Math.sqrt(Math.max(.12, cob)) * .9; M.compose(Pp.set(x, alturaEm(x, z), z), Q, S.set(lado, Math.max(3, h) * 1.3, lado)); massaMesh.setMatrixAt(i, M); });
+    massaMesh.userData = { q, C, t0: performance.now() / 1000 }; massaMesh.renderOrder = 1; massaMesh.frustumCulled = false; g.add(massaMesh); mats.push([m, .95]);
+  }
+  function assentarMassa() {
+    if (!massaMesh) return;
+    const { q, C } = massaMesh.userData, M = new THREE.Matrix4(), Q = new THREE.Quaternion(), S = new THREE.Vector3(), Pp = new THREE.Vector3();
+    q.forEach(([x, z, h, cob], i) => { const lado = C * Math.sqrt(Math.max(.12, cob)) * .9; M.compose(Pp.set(x, alturaEm(x, z), z), Q, S.set(lado, Math.max(3, h) * 1.3, lado)); massaMesh.setMatrixAt(i, M); });
+    massaMesh.instanceMatrix.needsUpdate = true;
+  }
+  function desligarMassa() { if (!massaMesh) return; g.remove(massaMesh); const i = mats.findIndex(([m]) => m === massaMesh.material); if (i >= 0) mats.splice(i, 1); massaMesh.geometry.dispose(); massaMesh.material.dispose(); massaMesh = null; }
+  ligarMassa();
   async function ligarZona(nome, voar = true) {
     zona = nome; avisoZona = `zona ${NOMES_ZONA[nome].toLowerCase()} · montando…`;
     const r = await dados.obter('sexta/zona', { nome, ...(P.celular ? { leve: '1' } : {}) }).catch(() => null);
@@ -154,16 +190,18 @@ export async function criar(T) {
   let t0 = null;
   const self = { g, U, city: true, finished: false, tag: `HOLO · <b>trânsito</b> · são paulo agora · TOMTOM`,
     get camadas() { return [['completo', 'Completo', modo === 'completo'], ['limpo', 'Limpo', modo === 'limpo'], ['lentidao', 'Só lentidão', modo === 'lentidao'],
-      ['eventos', 'Interdições e eventos', modo === 'eventos'], ['|'], ['3d', 'Prédios 3D (de perto)', com3d], ['relevo', 'Relevo', comRelevo], ['|'],
+      ['eventos', 'Interdições e eventos', modo === 'eventos'], ['|'], ['cidade3d', 'Cidade 3D', cidade3d], ['relevo', 'Relevo', comRelevo], ['|'],
       ...Object.entries(NOMES_ZONA).map(([k, n]) => ['z:' + k, n, zona === k])]; },
     zonaAtual: () => zona,
     camada(id) {
       if (['completo', 'limpo', 'lentidao', 'eventos'].includes(id)) { modo = id; aplicarModo(); }
       else if (id === '3d') { com3d = !com3d; ligar3d(); }
       else if (id === 'relevo') { comRelevo = !comRelevo; if (comRelevo) ligarRelevo(); else assentar(); }
-      else if (id.startsWith('z:')) { const n = id.slice(2); if (zona === n) { zona = null; avisoZona = ''; if (maquete) { g.remove(maquete); maquete.geometry.dispose(); maquete.material.dispose(); maquete = null; } } else ligarZona(n); }
+      else if (id === 'cidade3d') { cidade3d = !cidade3d; if (cidade3d) ligarMassa(); else { desligarMassa(); com3d = false; ligar3d(); } }
+      else if (id.startsWith('z:')) { const n = id.slice(2), [la, lo, larg] = ZONA_XY[n], [x, z] = xyDe(la, lo); zona = n; if (P.voar) P.voar(x, z, larg); }   // as zonas levam a câmera até lá
       else if (id.startsWith('zona-atualizar:')) { if (zona === id.slice(15)) ligarZona(zona, false); }
       else if (id === '3d-atualizar') { if (com3d) ligar3d(); }
+      else if (id === 'massa-atualizar') { if (cidade3d && !massaMesh) ligarMassa(); }
     },
     frame: (t, dt, h) => {
     if (t0 === null) t0 = t; const tc = t - t0, vis = h.vis;
@@ -179,6 +217,12 @@ export async function criar(T) {
     PU.uOpacity.value = vis * ease((tc - 1.2) / 1.2); PU.uSize.value = P.celular ? 9 : 12;
     if (predios) predios.scale.y = .02 + .98 * ease((t - predios.userData.t0) / 1.6);
     if (maquete) maquete.scale.y = .02 + .98 * ease((t - maquete.userData.t0) / 1.8);
+    if (cidade3d && t - revisao > 1.2) {   // de perto (vista com menos de ~3 km), os prédios de verdade; de longe, só a maquete
+      const perto = P.cam.position.distanceTo(P.alvo) < 3500;
+      if (perto !== com3d) { com3d = perto; revisao = t; ligar3d(); }
+    }
+    furo.value.set(predios && com3d ? predios.userData.cx : 0, predios && com3d ? predios.userData.cz : 0, predios && com3d && regiao ? regiao.raio * .97 : -1);
+    if (massaMesh) massaMesh.scale.y = .02 + .98 * ease((t - massaMesh.userData.t0) / 2);
     if (com3d && regiao && t - revisao > 1.2) {
       revisao = t;
       const d = P.cam.position.distanceTo(P.alvo), r = Math.max(800, Math.min(4500, d * Math.tan(THREE.MathUtils.degToRad(P.cam.fov / 2)) * Math.max(1, P.cam.aspect)));
@@ -200,7 +244,7 @@ export async function criar(T) {
     }
     c2.globalAlpha = h.vis * .85; c2.font = `500 10px ${mono}`; c2.fillStyle = '#c9ced8';
     const r = T.resumo || {}, partes = ['lentidão', 'via interditada', 'acidente', 'obras', 'alagamento'].filter((k) => r[k]).map((k) => `${r[k]} ${k.toUpperCase()}`);
-    c2.fillText(`SÃO PAULO · ${partes.join(' · ') || 'SEM OCORRÊNCIAS'} · ${T.medido}${T.mapa === 'baixando' ? ' · BAIXANDO O MAPA DA CIDADE…' : ''}${aviso3d ? ' · ' + aviso3d.toUpperCase() : ''}${avisoZona ? ' · ' + avisoZona.toUpperCase() : ''}`, S.x + 12, S.y + S.h - 14);
+    c2.fillText(`SÃO PAULO · ${partes.join(' · ') || 'SEM OCORRÊNCIAS'} · ${T.medido}${T.mapa === 'baixando' ? ' · BAIXANDO O MAPA DA CIDADE…' : ''}${aviso3d ? ' · ' + aviso3d.toUpperCase() : ''}${avisoZona ? ' · ' + avisoZona.toUpperCase() : ''}${avisoMassa ? ' · ' + avisoMassa.toUpperCase() : ''}`, S.x + 12, S.y + S.h - 14);
     c2.restore();
   } };
   return self;

@@ -359,6 +359,12 @@ async def sexta_zona(request: web.Request) -> web.Response:
     return _grande(await asyncio.to_thread(sexta.zona, request.query.get("nome", "centro"), request.query.get("leve") == "1"))
 
 
+async def sexta_massa(request: web.Request) -> web.Response:
+    """Maquete da cidade inteira (quarteirões com altura média) para o 3D do mapa."""
+    from . import sexta
+    return _grande(await asyncio.to_thread(sexta.massa_cidade, request.query.get("leve") == "1"))
+
+
 async def sexta_relevo(request: web.Request) -> web.Response:
     """Grade de altura do terreno de SP (filtro de relevo do mapa)."""
     from . import sexta
@@ -821,6 +827,7 @@ async def start(send_to_telegram=None) -> None:
     app.router.add_get("/orbit/sexta/predios", sexta_predios)
     app.router.add_get("/orbit/sexta/relevo", sexta_relevo)
     app.router.add_get("/orbit/sexta/zona", sexta_zona)
+    app.router.add_get("/orbit/sexta/massa", sexta_massa)
     app.router.add_get("/orbit/reminders", reminders)
     app.router.add_get("/orbit/resolve", resolve_info)
     app.router.add_get("/orbit/timers", timers_get)

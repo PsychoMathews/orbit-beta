@@ -201,6 +201,77 @@ def baixar_cidade(pronto=None) -> bool:
     return True
 
 
+# ---------- Maquete da cidade inteira (quarteirões de 100 m com a altura média), para o 3D de longe ----------
+
+CELULA = 100
+_massa_baixando = threading.Event()
+
+
+def _arq_massa() -> Path:
+    return BASE / "cidade_massa.json"
+
+
+def massa() -> list | None:
+    """[[x, z, altura média, ocupação 0..1, maior altura], ...] em metros a partir da Sé, ou None se ainda não existe."""
+    try:
+        return json.loads(_arq_massa().read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+
+
+def calcular_massa(caixa_lalo: tuple = CIDADE) -> list:
+    """Uma consulta à Overture que já soma os prédios por quarteirão (área construída e altura ponderada): traz
+    poucos dados mesmo para a cidade inteira (não baixa a forma de cada prédio)."""
+    import duckdb
+    la0, lo0, la1, lo1 = caixa_lalo
+    sla, slo = -23.5505, -46.6333
+    kx, ky = 111320 * math.cos(math.radians(sla)), 110540
+    con = duckdb.connect()
+    con.execute("INSTALL spatial; LOAD spatial; INSTALL httpfs; LOAD httpfs; SET s3_region='us-west-2'; SET enable_progress_bar=false;")
+    q = f"""
+      WITH b AS (
+        SELECT ((bbox.xmin + bbox.xmax) / 2 - ({slo})) * {kx} AS x, -((bbox.ymin + bbox.ymax) / 2 - ({sla})) * {ky} AS z,
+               ST_Area(geometry) * {kx} * {ky} AS area, COALESCE(height, num_floors * 3.1, 7) AS h
+        FROM read_parquet('{REL}/theme=buildings/type=building/*', hive_partitioning=1)
+        WHERE bbox.xmin > {lo0} AND bbox.xmax < {lo1} AND bbox.ymin > {la0} AND bbox.ymax < {la1})
+      SELECT CAST(floor(x / {CELULA}) AS INT) i, CAST(floor(z / {CELULA}) AS INT) j, sum(area), sum(area * h), max(h)
+      FROM b GROUP BY i, j HAVING sum(area) > 150"""
+    out = []
+    for i, j, area, ah, hmax in con.execute(q).fetchall():
+        out.append([i * CELULA + CELULA // 2, j * CELULA + CELULA // 2, round(ah / area, 1), round(min(1.0, area / CELULA ** 2), 2), round(hmax)])
+    return out
+
+
+def massa_em_andamento() -> bool:
+    """Alguém (este processo ou outro, como um download avulso) está montando a maquete agora?"""
+    trava = BASE / "cidade_massa.baixando"
+    return _massa_baixando.is_set() or (trava.exists() and time.time() - trava.stat().st_mtime < 2 * 3600)
+
+
+def baixar_massa(pronto=None) -> bool:
+    if massa() is not None or massa_em_andamento() or not disponivel():
+        return False
+    _massa_baixando.set()
+    BASE.mkdir(parents=True, exist_ok=True)
+    (BASE / "cidade_massa.baixando").write_text("", encoding="utf-8")   # trava entre processos
+    def trabalho():
+        try:
+            t = time.time()
+            m = calcular_massa()
+            BASE.mkdir(parents=True, exist_ok=True)
+            _arq_massa().write_text(json.dumps(m, separators=(",", ":")), encoding="utf-8")
+            log.info("Mapa: maquete da cidade em %.0f s (%d quarteirões)", time.time() - t, len(m))
+        except Exception:
+            log.exception("Mapa: maquete da cidade falhou")
+        finally:
+            _massa_baixando.clear()
+            (BASE / "cidade_massa.baixando").unlink(missing_ok=True)
+        if pronto:
+            pronto()
+    threading.Thread(target=trabalho, daemon=True, name="mapa-massa").start()
+    return True
+
+
 def montar(ks: list, lat0: float, lon0: float, rota_xy: list, mesa: list, leve: bool = False) -> dict:
     """Junta os ladrilhos já baixados no formato do tabuleiro (metros locais, origem em lat0/lon0, z para o sul):
     prédios mais perto da rota primeiro (até um limite), ruas (as pequenas só perto da rota), água e bairros."""

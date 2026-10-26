@@ -341,6 +341,17 @@ def zona(nome: str, leve: bool = False) -> dict:
             "mapa": "baixando" if falta and mapa.disponivel() else "pronto" if not falta else "indisponivel"}
 
 
+def massa_cidade(leve: bool = False) -> dict:
+    """Maquete da cidade inteira (quarteirões de 100 m com a altura média), para o 3D de longe do mapa do trânsito.
+    Se ainda não existe, começa a montar em segundo plano (uma vez; dezenas de minutos) e avisa a tela."""
+    from . import mapa, orbit
+    m = mapa.massa()
+    if m is None:
+        ok = mapa.baixar_massa(lambda: orbit.publish("sexta", cena="transito", mapa=True, massa=True))
+        return {"mapa": "baixando" if ok or mapa.massa_em_andamento() else "indisponivel", "quarteiroes": []}
+    return {"mapa": "pronto", "celula": mapa.CELULA, "quarteiroes": [q for q in m if q[3] > .2 and q[2] > 6] if leve else m}
+
+
 def relevo(n: int = 96) -> dict:
     """Altura do terreno de SP numa grade n×n (metros), dos ladrilhos de elevação abertos da AWS (Terrarium, zoom 10),
     guardada em cache. Mesma área e coordenadas do mapa do trânsito."""

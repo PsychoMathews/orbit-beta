@@ -155,7 +155,7 @@ palco.addEventListener('pointermove', (e) => {
   else if (toques.size === 2) { const [a, b] = [...toques.values()], antes = Math.hypot(a.x - b.x, a.y - b.y);
     t.x = e.clientX; t.y = e.clientY; const [c, d] = [...toques.values()]; giro.zoom *= antes / Math.max(1, Math.hypot(c.x - d.x, c.y - d.y)); }
   t.x = e.clientX; t.y = e.clientY;
-  giro.pitch = Math.max(-1.2, Math.min(1.2, giro.pitch)); giro.zoom = Math.max(.3, Math.min(3, giro.zoom));
+  giro.pitch = Math.max(-1.2, Math.min(1.2, giro.pitch)); giro.zoom = Math.max(atual && atual.city ? .002 : .3, Math.min(3, giro.zoom));   // no mapa, o zoom pode ser bem fechado (antes este limite desfazia o zoom ao arrastar)
 });
 const soltarToque = (e) => { toques.delete(e.pointerId); if (!toques.size) palco.style.cursor = ''; };
 palco.addEventListener('pointerdown', (e) => { palco.clique = doPainel(e) ? null : { x: e.clientX, y: e.clientY }; });
@@ -342,7 +342,8 @@ function evento(ev) {
     if (cenaPedida === 'rota' && ev.cena === 'rota') mostrar('rota', { ...ultimaRota, refazer: true });
     if (cenaPedida === 'transito' && ev.cena === 'transito' && !ev.zona && !ev.predios) mostrar('transito', { refazer: true });
     if (ev.zona && atual && atual.camada && atual.zonaAtual && atual.zonaAtual() === ev.zona) atual.camada('zona-atualizar:' + ev.zona);
-    if (ev.predios && atual && atual.camada) atual.camada('3d-atualizar'); }
+    if (ev.predios && atual && atual.camada) atual.camada('3d-atualizar');
+    if (ev.massa && atual && atual.camada) atual.camada('massa-atualizar'); }
   else if (ev.type === 'sexta' && CENAS[ev.cena]) { dicaEm = Date.now(); pip.pensar(ev.cena); mostrar(ev.cena, ev.cena === 'rota' && ev.destino ? { destino: ev.destino, origem: ev.origem || '' } : null); }
   else if (ev.type === 'ponte') online(ev.ok ? true : false);
   else if (ev.type === 'confirm' && ev.id) {   // ação que pede o seu OK (apagar, limpar, desligar...): o mesmo botão da ilha
@@ -595,4 +596,4 @@ if (tem3d) { preCarregar(); pip.iniciar().then(() => pip.medir()).catch((e) => c
 requestAnimationFrame(quadro);
 const inicial = (location.hash.match(/cena=(\w+)/) || [])[1];
 if (inicial) mostrar(inicial); else if (dados.modo === 'demo') mostrar('agenda');
-window.sexta = { mostrar, evento, THREE, P, ultimos, get atual() { return atual; }, abrirLeitor };   // depuração (DevTools)
+window.sexta = { mostrar, evento, THREE, P, ultimos, get atual() { return atual; }, abrirLeitor, giro };   // depuração (DevTools)
