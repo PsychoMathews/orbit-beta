@@ -33,7 +33,7 @@ function desenharCard(n, img) {
     g.save(); g.beginPath(); g.roundRect(20, 20, iw, ih, 14); g.clip(); g.drawImage(img, (img.width - sw) / 2, (img.height - sh) / 2, sw, sh, 20, 20, iw, ih); g.restore(); }
   else { g.fillStyle = 'rgba(255,122,18,0.18)'; g.beginPath(); g.roundRect(20, 20, iw, ih, 14); g.fill(); }
   const x = 20 + iw + 28, larg = W - x - 26, f = FONTE();
-  g.fillStyle = '#ffb24d'; g.font = `600 22px ${f}`; g.fillText(`${(n.fonte || '').toUpperCase()}${n.quando ? '  ·  ' + n.quando : ''}`.slice(0, 48), x, 52);
+  g.fillStyle = '#ffb24d'; g.font = `600 22px ${f}`; g.fillText((n.porque ? `★ ${n.porque.toUpperCase()}  ·  ` : '') + `${(n.fonte || '').toUpperCase()}${n.quando ? '  ·  ' + n.quando : ''}`.slice(0, n.porque ? 70 : 48), x, 52);   // "Para você": o motivo vem na frente
   g.fillStyle = '#ffffff'; g.font = `700 34px ${f}`;
   const tl = linhas(g, n.titulo || '', larg, 3); tl.forEach((l, i) => g.fillText(l, x, 100 + i * 40));
   g.fillStyle = '#e6e8ec'; g.font = `400 23px ${f}`;   // a matéria em regular, quase branca
@@ -96,6 +96,7 @@ export async function criar(N) {
 
 // Do que ele falou para o tema da busca: "notícias de tecnologia e IA" -> "tecnologia e IA"; "principais de hoje" -> "".
 export function temaDaFala(texto) {
+  if (/\b(pra|para) mim\b|\bmeus? interesses?\b|\bpersonalizad|\bminhas not[ií]cias/i.test(texto)) return 'para você';
   const m = texto.match(/not[ií]cias?\s+(?:sobre|de|do|da|dos|das|em)\s+(.+)/i);
   if (!m) return '';
   const t = m[1].replace(/[?.!]+$/, '').replace(/\b(hoje|do dia|de hoje|agora|por favor)\b/gi, '').trim();

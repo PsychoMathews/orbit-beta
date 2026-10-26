@@ -23,8 +23,11 @@
       <div class="grade" id="euGrade"></div>
     </section>
     <nav id="filtros" hidden aria-label="Filtros da cena"></nav>
+    <div id="mercado" hidden aria-label="Mercado"></div>
     <section id="leitor" hidden aria-label="Leitura da notícia">
-      <header><button type="button" id="leitorVoltar" aria-label="Voltar para as notícias">‹ Notícias</button><a id="leitorSite" target="_blank" rel="noopener">Abrir no site ↗</a></header>
+      <header><button type="button" id="leitorVoltar" aria-label="Voltar para as notícias">‹ Notícias</button>
+        <span class="gosto"><button type="button" data-gostou="1" title="Relevante: ela mostra mais disso">👍 Relevante</button><button type="button" data-gostou="0" title="Não relevante: ela mostra menos disso">👎</button></span>
+        <a id="leitorSite" target="_blank" rel="noopener">Abrir no site ↗</a></header>
       <div id="leitorCorpo"></div>
     </section>
     <section id="bio" hidden aria-label="Bioimpedância"><h3>Composição corporal<i id="bioData"></i></h3><div class="fichas" id="bioFichas"></div></section>

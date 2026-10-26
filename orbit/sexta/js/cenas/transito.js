@@ -158,6 +158,9 @@ export async function criar(T) {
       sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vMundo; uniform vec3 uFuro;').replace('void main() {', 'void main() { if (uFuro.z > 0.0 && distance(vMundo.xz, uFuro.xy) < uFuro.z) discard;');
     };
     massaMesh = new THREE.InstancedMesh(caixa, m, q.length);
+    // brilho pela altura: casas baixas quase apagadas, prédios altos acesos (senão vira um tapete laranja uniforme)
+    const ci = new THREE.Color();
+    q.forEach(([, , h], i) => { const f = Math.min(1, Math.max(0, (h - 5) / 45)); ci.setScalar(.16 + .84 * Math.pow(f, .8)); massaMesh.setColorAt(i, ci); });
     const M = new THREE.Matrix4(), Q = new THREE.Quaternion(), S = new THREE.Vector3(), Pp = new THREE.Vector3();
     q.forEach(([x, z, h, cob], i) => { const lado = C * Math.sqrt(Math.max(.12, cob)) * .9; M.compose(Pp.set(x, alturaEm(x, z), z), Q, S.set(lado, Math.max(3, h) * 1.3, lado)); massaMesh.setMatrixAt(i, M); });
     massaMesh.userData = { q, C, t0: performance.now() / 1000 }; massaMesh.renderOrder = 1; massaMesh.frustumCulled = false; g.add(massaMesh); mats.push([m, .95]);

@@ -63,6 +63,15 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: var(--bg); c
 #filtros .sep { width: 1px; background: var(--line); margin: 2px 4px; }
 .esqueleto { height: 13px; border-radius: 4px; margin: 0 0 10px; background: linear-gradient(90deg, rgba(255,255,255,.05), rgba(255,154,46,.16), rgba(255,255,255,.05)); background-size: 200% 100%; animation: brilho 1.2s linear infinite; }
 @keyframes brilho { to { background-position: -200% 0; } }
+/* faixa de mercado (notícias): Bitcoin, dólar, euro, Ibovespa */
+#mercado { position: absolute; left: 12px; bottom: 30px; z-index: 4; display: flex; gap: 6px; flex-wrap: wrap; pointer-events: none; }
+#mercado[hidden] { display: none; }
+#mercado span { font: 600 11px var(--mono); letter-spacing: .5px; padding: 6px 10px; border-radius: 6px; background: rgba(10,11,16,.7); box-shadow: inset 0 0 0 1px var(--line); backdrop-filter: blur(8px); }
+#mercado b { color: var(--fg); font-weight: 600; } #mercado i { font-style: normal; margin-left: 6px; } #mercado .sobe { color: #3ddc84; } #mercado .desce { color: var(--jam); }
+#leitor .gosto { display: flex; gap: 6px; margin-left: auto; }
+#leitor .gosto button { border: 0; border-radius: 999px; padding: 6px 10px; font: 600 11px var(--ui); cursor: pointer; color: var(--fg); background: rgba(255,255,255,.08); }
+#leitor .gosto button.on { background: var(--energy); color: #000; }
+#leitor .gosto + #leitorSite { margin-left: 0; }
 /* Leitor de notícia: à direita do palco (o card escolhido fica grande à esquerda); no celular, por cima de tudo */
 #leitor { position: absolute; right: 0; top: 0; bottom: 0; width: 100%; z-index: 4; overflow: auto; padding: 14px 18px 18px; border-radius: 6px;
   background: linear-gradient(180deg, rgba(10,11,16,.94), rgba(10,11,16,.88)); backdrop-filter: blur(18px); -webkit-backdrop-filter: blur(18px);

@@ -65,7 +65,7 @@ export async function mostrar(nome, extra = null) {
   cenaPedida = nome;
   document.querySelectorAll('#dock button').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.cena === nome)));
   if (nome !== 'eu') { $('#eu').hidden = true; $('#bio').hidden = true; }
-  $('#leitor').hidden = true;   // as pílulas de filtro ficam enquanto a cena nova carrega (trocam quando ela entra)   // o painel fecha quando ela (ou você) troca de assunto
+  $('#leitor').hidden = true; if (nome !== 'noticias') $('#mercado').hidden = true;   // as pílulas de filtro ficam enquanto a cena nova carrega (trocam quando ela entra)   // o painel fecha quando ela (ou você) troca de assunto
   if (nome === 'orbe' || !CENAS[nome]) { if (atual) atual.out = true; acender(null); $('#filtros').hidden = true; return; }
   const meu = ++pedido;
   $('#holoTag').innerHTML = `HOLO · <b>${nome}</b> · carregando…`; $('#holoTag').style.opacity = .9;
@@ -86,7 +86,7 @@ export async function mostrar(nome, extra = null) {
     P.scene.add(h.g); atual = h; if (!remonta) zerarGiro();
     $('#credito').textContent = h.credito || '';
     mostrarFiltros(nome, d, extra);
-    if (nome === 'noticias') preBuscar(d);
+    if (nome === 'noticias') { preBuscar(d); faixaMercado(); } else $('#mercado').hidden = true;
   } catch (e) {
     if (meu !== pedido) return;
     console.error('cena', nome, e);
@@ -407,7 +407,7 @@ function painelEu(d) {
 $('#euFechar').addEventListener('click', (e) => { e.stopPropagation(); mostrar('orbe'); });
 
 // ---------- Filtros da cena (chips no topo do palco) ----------
-const CATEGORIAS = [['', 'Principais'], ['tecnologia inteligência artificial', 'Tecnologia e IA'], ['política Brasil', 'Política'], ['economia', 'Economia'], ['entretenimento', 'Entretenimento']];
+const CATEGORIAS = [['para você', 'Para você'], ['', 'Principais'], ['tecnologia inteligência artificial', 'Tecnologia e IA'], ['política Brasil', 'Política'], ['economia', 'Economia'], ['entretenimento', 'Entretenimento']];
 function mostrarFiltros(nome, d, extra) {
   const nav = $('#filtros'); let html = '';
   if (nome === 'noticias') {
@@ -438,8 +438,10 @@ let leitura = 0;
 const materias = new Map();   // link -> Promise da matéria (buscadas em segundo plano assim que os cards aparecem)
 const buscarMateria = (link) => { if (!materias.has(link)) materias.set(link, dados.obter('sexta/materia', { url: link }).catch(() => ({}))); return materias.get(link); };
 function preBuscar(d) { (d.itens || []).slice(0, 6).forEach((n, i) => setTimeout(() => buscarMateria(n.link), 400 + i * 350)); }
+let lendo = null;
 async function abrirLeitor(n) {
-  const meu = ++leitura, corpo = $('#leitorCorpo');
+  const meu = ++leitura, corpo = $('#leitorCorpo'); lendo = n;
+  document.querySelectorAll('#leitor .gosto button').forEach((b) => b.classList.remove('on'));
   $('#leitorSite').href = n.link; $('#leitor').hidden = false;
   const topo = `${n.imagem ? `<img src="${n.imagem}" alt="">` : ''}<small>${esc(n.fonte)}${n.quando ? ' · ' + esc(n.quando) : ''}</small><h2>${esc(n.titulo)}</h2>`;
   corpo.innerHTML = topo + `<p>${esc(n.resumo)}</p>` + '<div class="esqueleto"></div>'.repeat(3) + '<div class="esqueleto" style="width:70%"></div>';
@@ -454,6 +456,20 @@ async function abrirLeitor(n) {
 }
 function fecharLeitor() { leitura++; $('#leitor').hidden = true; if (atual && atual.voltar) atual.voltar(); }
 $('#leitorVoltar').addEventListener('click', (e) => { e.stopPropagation(); fecharLeitor(); });
+// 👍/👎: ela ajusta o peso do tema e da fonte (o "Para você" aprende), e a notícia não volta
+document.querySelector('#leitor .gosto').addEventListener('click', async (e) => {
+  const b = e.target.closest('button[data-gostou]'); if (!b || !lendo) return; e.stopPropagation();
+  document.querySelectorAll('#leitor .gosto button').forEach((x) => x.classList.toggle('on', x === b));
+  const gostou = b.dataset.gostou === '1';
+  await dados.enviar('sexta/gosto', { link: lendo.link, tema: lendo.tema || '', fonte: lendo.fonte || '', gostou }).catch(() => {});
+  legenda(gostou ? `Anotado: vou trazer mais de "${lendo.tema || lendo.fonte}".` : `Anotado: vou trazer menos disso.`);
+});
+async function faixaMercado() {
+  const m = await dados.obter('sexta/mercado').catch(() => null); if (!m || !m.itens || cenaPedida !== 'noticias') return;
+  const fmt = (x) => x.moeda + (x.moeda ? ' ' : '') + x.valor.toLocaleString('pt-BR', { maximumFractionDigits: x.valor > 1000 ? 0 : 2 });
+  $('#mercado').innerHTML = m.itens.map((x) => `<span><b>${esc(x.nome)}</b> ${fmt(x)}<i class="${x.var >= 0 ? 'sobe' : 'desce'}">${x.var >= 0 ? '▲' : '▼'} ${Math.abs(x.var).toFixed(1).replace('.', ',')}%</i></span>`).join('');
+  $('#mercado').hidden = !m.itens.length;
+}
 
 // ---------- Player (como o do Orbit) ----------
 const MARCA = [[/spotify/i, '#1ed760'], [/youtube|chrome|edge|opera|firefox|brave/i, '#ff3040'], [/vlc/i, '#ff8800']];

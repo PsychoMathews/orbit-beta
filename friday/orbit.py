@@ -322,9 +322,23 @@ async def sexta_eu(request: web.Request) -> web.Response:
 
 
 async def sexta_noticias(request: web.Request) -> web.Response:
-    """Manchetes para a tela 3D (?tema=; sem tema, as principais do dia), com as imagens embutidas."""
+    """Manchetes para a tela 3D (?tema=; sem tema, as principais do dia; "para você": pelo perfil e pelo 👍/👎)."""
     from . import sexta
-    return web.json_response(await asyncio.to_thread(sexta.noticias, request.query.get("tema", "")))
+    tema = request.query.get("tema", "")
+    return _grande(await asyncio.to_thread(sexta.para_voce if tema == "para você" else sexta.noticias, *([] if tema == "para você" else [tema])))
+
+
+async def sexta_gosto(request: web.Request) -> web.Response:
+    """👍/👎 numa notícia (ajusta os pesos do "Para você")."""
+    from . import sexta
+    b = await request.json()
+    return web.json_response(await asyncio.to_thread(sexta.gosto, str(b.get("link", "")), str(b.get("tema", "")), str(b.get("fonte", "")), bool(b.get("gostou"))))
+
+
+async def sexta_mercado(request: web.Request) -> web.Response:
+    """Bitcoin, dólar, euro e Ibovespa para a faixa de mercado das notícias."""
+    from . import sexta
+    return web.json_response(await asyncio.to_thread(sexta.mercado))
 
 
 def _grande(dados) -> web.Response:
@@ -822,6 +836,8 @@ async def start(send_to_telegram=None) -> None:
     app.router.add_get("/orbit/sexta/musica", sexta_musica)
     app.router.add_get("/orbit/sexta/eu", sexta_eu)
     app.router.add_get("/orbit/sexta/noticias", sexta_noticias)
+    app.router.add_post("/orbit/sexta/gosto", sexta_gosto)
+    app.router.add_get("/orbit/sexta/mercado", sexta_mercado)
     app.router.add_get("/orbit/sexta/transito", sexta_transito)
     app.router.add_get("/orbit/sexta/materia", sexta_materia)
     app.router.add_get("/orbit/sexta/predios", sexta_predios)

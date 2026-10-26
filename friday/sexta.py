@@ -454,6 +454,125 @@ def noticias(tema: str = "") -> dict:
     return out
 
 
+# ---------- Notícias "Para você" (perfil + 👍/👎) e mercado ----------
+
+def _arq_gosto():
+    from .paths import MEMORIA
+    return MEMORIA / "noticias_gosto.json"
+
+
+def _gosto() -> dict:
+    import json
+    try:
+        return json.loads(_arq_gosto().read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {"temas": {}, "fontes": {}, "vistas": {}}
+
+
+def interesses() -> list[tuple[str, str, float]]:
+    """(tema da busca, por quê, peso). Vem do perfil: a seção "## Interesses" do Eu.md (ele ou a assistente
+    escrevem, ex.: "- Viagem ao Japão em 2027"), os projetos do cofre e alguns temas fixos; o peso muda com o 👍/👎."""
+    from . import vault
+    g = _gosto()["temas"]
+    try:
+        nota = vault.EU.read_text(encoding="utf-8")
+    except OSError:
+        nota = ""
+    lista = [(t, "seu interesse", 1.3) for t in _secao(nota, "Interesses")]
+    # projetos: só os que dizem o que buscar (linha "Notícias: ..." na nota); o nome do projeto sozinho engana
+    # ("Orbit" trazia satélite; "Mudança e estúdio", eleição)
+    for f in sorted((vault.VAULT / "Projetos").glob("*.md")):
+        m = re.search(r"^\s*[-*]?\s*not[ií]cias\s*:\s*(.+)$", f.read_text(encoding="utf-8", errors="ignore"), re.I | re.M)
+        if m:
+            lista += [(t.strip(), f"seu projeto {f.stem}", 1.1) for t in m.group(1).split(";") if t.strip()]
+        elif re.search(r"gta\s*6", f.stem, re.I):
+            lista.append(("GTA 6", f"seu projeto {f.stem}", 1.1))
+    lista += [("inteligência artificial", "IA, que você usa no trabalho", 1.0), ("ferramentas de edição de vídeo e automação de cortes", "edição de vídeo", .9),
+              ("yt-dlp YouTube downloader", "ferramentas dos cortes", .7), ("Bitcoin", "mercado", .7), ("Ibovespa bolsa", "mercado", .6),
+              ("tecnologia", "tecnologia", .6), ("política Brasil", "política (baixa prioridade)", .3)]
+    vistos, out = set(), []
+    for tema, pq, peso in lista:
+        if tema.lower() in vistos:
+            continue
+        vistos.add(tema.lower())
+        out.append((tema, pq, max(.05, min(3.0, peso + g.get(tema.lower(), 0)))))
+    return sorted(out, key=lambda x: -x[2])
+
+
+def para_voce() -> dict:
+    """As notícias que combinam com ele: busca os temas de maior peso, junta, tira repetidas e ordena por peso do
+    tema, fonte que ele curte e novidade. Cada item traz o motivo ("por que você vê isto")."""
+    from concurrent.futures import ThreadPoolExecutor
+    from email.utils import parsedate_to_datetime  # noqa: F401 (as datas já vêm prontas de noticias())
+    g = _gosto()
+    temas = interesses()[:7]
+    with ThreadPoolExecutor(4) as ex:
+        res = list(ex.map(lambda t: noticias(t[0]), temas))
+    itens, vistos = [], set()
+    agora = datetime.now(TZ)
+    PARADAS = {"para", "como", "sobre", "brasil", "ferramentas", "edição", "vídeo", "video"}
+    for (tema, pq, peso), r in zip(temas, res):
+        palavras = [w for w in re.findall(r"\w+", tema.lower()) if len(w) >= 4 and w not in PARADAS] or [tema.lower()]
+        for i, n in enumerate(r.get("itens", [])[:5]):
+            chave = re.sub(r"\W+", "", n["titulo"].lower())[:60]
+            texto = (n["titulo"] + " " + n["resumo"]).lower()
+            if chave in vistos or n["link"] in g.get("vistas", {}):
+                continue
+            if not any(w in texto for w in palavras) or re.search(r"[Ѐ-ӿ぀-ヿ一-鿿]", n["titulo"]):
+                continue   # a busca do Bing é solta: só fica o que cita o tema (e em alfabeto latino)
+            vistos.add(chave)
+            try:
+                idade = (agora - datetime.strptime(n["quando"] + f"/{agora.year}", "%d/%m %H:%M/%Y").replace(tzinfo=TZ)).total_seconds() / 3600
+            except ValueError:
+                idade = 48
+            nota = peso * (1.2 - i * .15) + g["fontes"].get(n["fonte"].lower(), 0) - min(1.0, max(0, idade) / 72)
+            itens.append({**n, "tema": tema, "porque": pq, "nota": round(nota, 2)})
+    itens.sort(key=lambda n: -n["nota"])
+    return {"tema": "para você", "itens": itens[:8], "medido": agora.strftime("%H:%M"), "interesses": [t for t, _, _ in temas]}
+
+
+def gosto(link: str, tema: str, fonte: str, gostou: bool) -> dict:
+    """👍/👎 numa notícia: sobe ou desce o peso do tema e da fonte (o "algoritmo" dela), e a notícia não volta."""
+    import json
+    g = _gosto()
+    d = .25 if gostou else -.3
+    if tema:
+        g["temas"][tema.lower()] = round(max(-1.5, min(1.5, g["temas"].get(tema.lower(), 0) + d)), 2)
+    if fonte:
+        g["fontes"][fonte.lower()] = round(max(-1, min(1, g["fontes"].get(fonte.lower(), 0) + d / 2)), 2)
+    g.setdefault("vistas", {})[link] = 1 if gostou else -1
+    if len(g["vistas"]) > 500:
+        g["vistas"] = dict(list(g["vistas"].items())[-400:])
+    _arq_gosto().write_text(json.dumps(g, ensure_ascii=False), encoding="utf-8")
+    return {"ok": True, "peso_tema": g["temas"].get(tema.lower(), 0)}
+
+
+_mercado: dict = {}
+
+
+def mercado() -> dict:
+    """Bitcoin, dólar e euro (AwesomeAPI) e Ibovespa (Yahoo Finance), com a variação do dia. Guarda 5 min."""
+    if _mercado.get("x") and time.time() - _mercado["x"][0] < 300:
+        return _mercado["x"][1]
+    out = []
+    try:
+        d = httpx.get("https://economia.awesomeapi.com.br/json/last/BTC-BRL,USD-BRL,EUR-BRL", timeout=10).json()
+        for k, nome in (("BTCBRL", "Bitcoin"), ("USDBRL", "Dólar"), ("EURBRL", "Euro")):
+            if k in d:
+                out.append({"nome": nome, "valor": float(d[k]["bid"]), "var": float(d[k]["pctChange"]), "moeda": "R$"})
+    except Exception:
+        log.debug("Cotações indisponíveis", exc_info=True)
+    try:
+        m = httpx.get("https://query1.finance.yahoo.com/v8/finance/chart/%5EBVSP", params={"range": "1d", "interval": "1d"},
+                      headers={"User-Agent": "Mozilla/5.0"}, timeout=10).json()["chart"]["result"][0]["meta"]
+        out.append({"nome": "Ibovespa", "valor": m["regularMarketPrice"], "var": (m["regularMarketPrice"] / m["chartPreviousClose"] - 1) * 100, "moeda": ""})
+    except Exception:
+        log.debug("Ibovespa indisponível", exc_info=True)
+    res = {"itens": out, "medido": datetime.now(TZ).strftime("%H:%M")}
+    _mercado["x"] = (time.time(), res)
+    return res
+
+
 _materias: dict = {}  # link -> (quando, matéria)
 
 
