@@ -166,7 +166,9 @@ palco.addEventListener('pointerup', soltarToque); palco.addEventListener('pointe
 palco.addEventListener('wheel', (e) => {
   if (doPainel(e)) return; e.preventDefault();
   const antes = giro.zoom, mapa = atual && !atual.out && atual.city;
-  giro.zoom = Math.max(mapa ? .04 : .3, Math.min(3, giro.zoom * Math.exp(e.deltaY * .0012)));
+  // no mapa dá para chegar a ~150 m do chão (prédio por prédio no caminho), seja qual for o tamanho do tabuleiro
+  const base = mapa ? P.cam.position.distanceTo(P.alvo) / Math.max(.001, giro.z) : 1;
+  giro.zoom = Math.max(mapa ? Math.max(.002, 150 / base) : .3, Math.min(3, giro.zoom * Math.exp(e.deltaY * .0012)));
   if (!mapa) return;
   // no mapa, o zoom vai para onde o mouse aponta: o ponto do chão sob o cursor fica parado e o resto se aproxima dele
   const r = palco.getBoundingClientRect(), ray = new THREE.Raycaster();
@@ -183,11 +185,14 @@ function aplicarGiro() {
   if (Math.abs(giro.y) < 1e-4 && Math.abs(giro.p) < 1e-4 && Math.abs(giro.z - 1) < 1e-4 && Math.abs(giro.ax) < 1e-3 && Math.abs(giro.az) < 1e-3) return;
   const cam = P.cam, alvo = P.alvo.clone(), off = cam.position.clone().sub(alvo), cima = new THREE.Vector3(0, 1, 0);
   alvo.x += giro.ax; alvo.z += giro.az;
-  off.applyAxisAngle(cima, giro.y);
+  // o "para cima" da câmera gira junto (com a vista de cima do mapa, o norte é o "para cima"; sem girar junto,
+  // em certo ângulo ele se invertia e o mapa espelhava)
+  const up = cam.up.clone();
+  off.applyAxisAngle(cima, giro.y); up.applyAxisAngle(cima, giro.y);
   const lado = off.clone().cross(cima); const elev = Math.asin(Math.max(-1, Math.min(1, off.y / off.length())));
   const p = Math.max(-1.45 - elev, Math.min(1.45 - elev, giro.p));   // não passa do topo nem de baixo
-  if (lado.lengthSq() > 1e-9) off.applyAxisAngle(lado.normalize(), -p);
-  cam.position.copy(alvo).addScaledVector(off, giro.z); cam.lookAt(alvo);
+  if (lado.lengthSq() > 1e-9) { lado.normalize(); off.applyAxisAngle(lado, -p); up.applyAxisAngle(lado, -p); }
+  cam.position.copy(alvo).addScaledVector(off, giro.z); cam.up.copy(up.normalize()); cam.lookAt(alvo);
 }
 
 // ---------- Cartões (dados também sem 3D) ----------
