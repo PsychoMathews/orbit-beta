@@ -61,8 +61,8 @@ export async function mostrar(nome, extra = null) {
   cenaPedida = nome;
   document.querySelectorAll('#dock button').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.cena === nome)));
   if (nome !== 'eu') { $('#eu').hidden = true; $('#bio').hidden = true; }
-  $('#leitor').hidden = true; $('#filtros').hidden = true;   // o painel fecha quando ela (ou você) troca de assunto
-  if (nome === 'orbe' || !CENAS[nome]) { if (atual) atual.out = true; acender(null); return; }
+  $('#leitor').hidden = true;   // as pílulas de filtro ficam enquanto a cena nova carrega (trocam quando ela entra)   // o painel fecha quando ela (ou você) troca de assunto
+  if (nome === 'orbe' || !CENAS[nome]) { if (atual) atual.out = true; acender(null); $('#filtros').hidden = true; return; }
   const meu = ++pedido;
   $('#holoTag').innerHTML = `HOLO · <b>${nome}</b> · carregando…`; $('#holoTag').style.opacity = .9;
   try {
@@ -159,7 +159,19 @@ palco.addEventListener('pointerup', (e) => {   // clique sem arrastar: a cena po
   else if (typeof link === 'string' && /^https?:\/\//.test(link)) window.open(link, '_blank', 'noopener');
 });
 palco.addEventListener('pointerup', soltarToque); palco.addEventListener('pointercancel', soltarToque);
-palco.addEventListener('wheel', (e) => { if (doPainel(e)) return; e.preventDefault(); giro.zoom = Math.max(.3, Math.min(3, giro.zoom * Math.exp(e.deltaY * .0012))); }, { passive: false });
+palco.addEventListener('wheel', (e) => {
+  if (doPainel(e)) return; e.preventDefault();
+  const antes = giro.zoom, mapa = atual && !atual.out && atual.city;
+  giro.zoom = Math.max(mapa ? .04 : .3, Math.min(3, giro.zoom * Math.exp(e.deltaY * .0012)));
+  if (!mapa) return;
+  // no mapa, o zoom vai para onde o mouse aponta: o ponto do chão sob o cursor fica parado e o resto se aproxima dele
+  const r = palco.getBoundingClientRect(), ray = new THREE.Raycaster();
+  ray.setFromCamera(new THREE.Vector2((e.clientX - r.left) / r.width * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1), P.cam);
+  const chao = new THREE.Vector3();
+  if (!ray.ray.intersectPlane(new THREE.Plane(new THREE.Vector3(0, 1, 0), 0), chao)) return;
+  const k = 1 - giro.zoom / antes, alvo = P.alvo;   // P.alvo já inclui o deslocamento atual
+  giro.px += (chao.x - alvo.x) * k; giro.pz += (chao.z - alvo.z) * k;
+}, { passive: false });
 palco.addEventListener('dblclick', (e) => { if (!doPainel(e)) zerarGiro(); });
 function aplicarGiro() {
   giro.y += (giro.yaw - giro.y) * .2; giro.p += (giro.pitch - giro.p) * .2; giro.z += (giro.zoom - giro.z) * .2;
@@ -381,6 +393,11 @@ function mostrarFiltros(nome, d, extra) {
     const tema = (extra && extra.tema) || '';
     html = CATEGORIAS.map(([t, r]) => `<button type="button" data-tema="${esc(t)}" class="${t === tema ? 'on' : ''}">${r}</button>`).join('');
     if (tema && !CATEGORIAS.some(([t]) => t === tema)) html = `<button type="button" class="on" data-tema="${esc(tema)}">${esc(tema)}</button>` + html;
+  } else if (nome === 'rota') {   // no trajeto, as pílulas continuam: voltar ao mapa da cidade ou trocar o sentido
+    const o = ((extra && extra.origem) || '').toLowerCase(), de = ((extra && extra.destino) || '').toLowerCase();
+    html = `<button type="button" data-cena="transito">‹ Mapa da cidade</button><span class="sep"></span>`
+      + `<button type="button" data-rota="casa>trabalho" class="${o === 'casa' && de === 'trabalho' ? 'on' : ''}">Casa → trabalho</button>`
+      + `<button type="button" data-rota="trabalho>casa" class="${o === 'trabalho' && de === 'casa' ? 'on' : ''}">Trabalho → casa</button>`;
   } else if (nome === 'transito' && atual && atual.camadas) {
     html = atual.camadas.map(([id, r, on]) => id === '|' ? '<span class="sep"></span>' : `<button type="button" data-camada="${id}" class="${on ? 'on' : ''}">${r}</button>`).join('')
       + '<span class="sep"></span><button type="button" data-rota="casa>trabalho">Casa → trabalho</button><button type="button" data-rota="trabalho>casa">Trabalho → casa</button>';
@@ -392,6 +409,7 @@ $('#filtros').addEventListener('click', (e) => {
   if (b.dataset.tema !== undefined) mostrar('noticias', { tema: b.dataset.tema });
   else if (b.dataset.camada && atual && atual.camada) { atual.camada(b.dataset.camada); mostrarFiltros('transito'); }
   else if (b.dataset.rota) { const [o, d] = b.dataset.rota.split('>'); mostrar('rota', { origem: o, destino: d }); }
+  else if (b.dataset.cena) mostrar(b.dataset.cena);
 });
 
 // ---------- Leitor de notícia (lê dentro do app; "Abrir no site" leva ao original) ----------

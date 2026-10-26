@@ -207,6 +207,27 @@ TIPOS = {1: "acidente", 2: "neblina", 3: "perigo", 4: "chuva", 5: "gelo", 6: "le
          9: "obras", 10: "vento", 11: "alagamento", 14: "veículo quebrado"}
 
 
+_bases: dict = {}  # leve -> vias/água/bairros já em metros (converter 45 mil vias a cada pedido levava segundos)
+
+
+def _base_cidade(leve: bool) -> dict | None:
+    from . import mapa
+    if leve in _bases:
+        return _bases[leve]
+    base = mapa.cidade()
+    if not base:
+        return None
+    lat0, lon0 = SE
+    kx, ky = 111320 * math.cos(math.radians(lat0)), 110540
+    xy = lambda lo, la: [round((lo - lon0) * kx), round(-(la - lat0) * ky)]
+    def enxugar(l, n):   # vias pequenas com menos pontos (na escala da cidade não se vê a diferença)
+        return l if n >= 3 or len(l) <= 3 else l[:-1:2] + [l[-1]]
+    _bases[leve] = {"vias": [[n, [xy(lo, la) for lo, la in enxugar(l, n)]] for n, l in base["vias"] if not leve or n >= 2],
+                    "agua": [[xy(lo, la) for lo, la in l] for l in base["agua"]],
+                    "bairros": [[nm, *xy(lo, la)] for nm, lo, la in base["bairros"]]}
+    return _bases[leve]
+
+
 def transito(leve: bool = False) -> dict:
     """Mapa do trânsito de SP agora: ocorrências da TomTom (lentidão, acidentes, interdições, obras, alagamentos) por
     cima das vias principais da cidade (Overture, baixadas uma vez). Metros locais com a Praça da Sé em 0,0."""
@@ -236,13 +257,11 @@ def transito(leve: bool = False) -> dict:
                             "km": round((p.get("length") or 0) / 1000, 1), "descricao": "; ".join(e["description"] for e in p.get("events") or []),
                             "linha": [xy(lo, la) for lo, la in linha]})
     ocorrencias.sort(key=lambda o: (-o["atraso_min"], -o["gravidade"]))
-    base = mapa.cidade()
+    base = _base_cidade(leve)
     out = {"medido": hit[2], "ocorrencias": ocorrencias[:150 if leve else 400],
            "resumo": {t: sum(1 for o in ocorrencias if o["tipo"] == t) for t in {o["tipo"] for o in ocorrencias}}}
     if base:
-        out["vias"] = [[n, [xy(lo, la) for lo, la in l]] for n, l in base["vias"] if not leve or n >= 2]
-        out["agua"] = [[xy(lo, la) for lo, la in l] for l in base["agua"]]
-        out["bairros"] = [[nm, *xy(lo, la)] for nm, lo, la in base["bairros"]]
+        out.update(base)
         out["mapa"] = "pronto"
     else:
         out["mapa"] = "baixando" if mapa.baixar_cidade(lambda: orbit.publish("sexta", cena="transito", mapa=True)) or mapa.disponivel() else "indisponivel"
@@ -258,6 +277,7 @@ def _de_metros(x: float, z: float) -> tuple[float, float]:
 
 
 def predios_regiao(x: float, z: float, raio: float = 1500, leve: bool = False) -> dict:
+    raio = max(600, min(4500, raio))
     """Prédios em volta de um ponto do mapa da cidade (metros a partir da Sé), para o filtro 3D do trânsito.
     Usa os ladrilhos do cache; os que faltam são baixados em segundo plano (e a tela é avisada)."""
     from . import mapa, orbit
@@ -272,7 +292,9 @@ def predios_regiao(x: float, z: float, raio: float = 1500, leve: bool = False) -
             return {"mapa": "baixando", "predios": []}
     feitos = [k for k in ks if k not in falta]
     m = mapa.montar(feitos, *SE, [[round(x), round(z)]], [x - raio, z - raio, x + raio, z + raio], leve)
-    return {"mapa": "baixando" if falta else "pronto", "predios": m["predios"], "centro": [round(x), round(z)], "raio": raio}
+    # em círculo (o quadrado da busca virava um "bloquinho"); os mais perto do centro primeiro, até o limite
+    dentro = [b for b in m["predios"] if math.hypot(b["p"][0][0] - x, b["p"][0][1] - z) <= raio]
+    return {"mapa": "baixando" if falta else "pronto", "predios": dentro, "centro": [round(x), round(z)], "raio": raio}
 
 
 def relevo(n: int = 96) -> dict:

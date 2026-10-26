@@ -327,10 +327,17 @@ async def sexta_noticias(request: web.Request) -> web.Response:
     return web.json_response(await asyncio.to_thread(sexta.noticias, request.query.get("tema", "")))
 
 
+def _grande(dados) -> web.Response:
+    """Resposta JSON grande (mapas): comprimida quando quem pede aceita (navegador, celular)."""
+    r = web.json_response(dados)
+    r.enable_compression()
+    return r
+
+
 async def sexta_transito(request: web.Request) -> web.Response:
     """Mapa do trânsito da cidade para a tela 3D: ocorrências da TomTom sobre as vias principais de SP."""
     from . import sexta
-    return web.json_response(await asyncio.to_thread(sexta.transito, request.query.get("leve") == "1"))
+    return _grande(await asyncio.to_thread(sexta.transito, request.query.get("leve") == "1"))
 
 
 async def sexta_materia(request: web.Request) -> web.Response:
@@ -343,7 +350,7 @@ async def sexta_predios(request: web.Request) -> web.Response:
     """Prédios em volta de um ponto do mapa da cidade (?x=&z= em metros da Sé), para o filtro 3D."""
     from . import sexta
     q = request.query
-    return web.json_response(await asyncio.to_thread(sexta.predios_regiao, float(q.get("x", 0)), float(q.get("z", 0)), 1500, q.get("leve") == "1"))
+    return _grande(await asyncio.to_thread(sexta.predios_regiao, float(q.get("x", 0)), float(q.get("z", 0)), float(q.get("raio", 1500)), q.get("leve") == "1"))
 
 
 async def sexta_relevo(request: web.Request) -> web.Response:
@@ -369,7 +376,7 @@ async def sexta_rota(request: web.Request) -> web.Response:
     from . import sexta
     o, d = sexta.trajeto_padrao()
     q = request.query
-    return web.json_response(await asyncio.to_thread(sexta.rota, q.get("destino") or d, q.get("origem") or o, q.get("leve") == "1"))
+    return _grande(await asyncio.to_thread(sexta.rota, q.get("destino") or d, q.get("origem") or o, q.get("leve") == "1"))
 
 
 async def agenda_done(request: web.Request) -> web.Response:

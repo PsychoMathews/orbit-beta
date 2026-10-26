@@ -72,7 +72,7 @@ export async function criar(T) {
   for (const gg of planos) gg.userData.y0 = Float32Array.from(gg.attributes.position.array);
 
   // ---------- Camadas: completo / limpo / só lentidão / interdições e eventos; prédios 3D e relevo ----------
-  let modo = 'completo', com3d = false, comRelevo = false, rel = null, terreno = null, predios = null, aviso3d = '';
+  let modo = 'completo', com3d = false, comRelevo = false, rel = null, terreno = null, predios = null, aviso3d = '', regiao = null, pedidoPredios = 0, revisao = 0;
   const alturaEm = (x, z) => {   // altura do terreno (já exagerada) num ponto, por interpolação na grade
     if (!rel || !comRelevo) return 0;
     const n = rel.n, fx = (x - rel.x0) / (rel.x1 - rel.x0) * (n - 1), fz = (z - rel.z0) / (rel.z1 - rel.z0) * (n - 1);
@@ -99,12 +99,15 @@ export async function criar(T) {
     assentar();
   }
   async function ligar3d() {   // prédios em volta do ponto que está no centro da vista (dá zoom e arrasta com o botão direito antes)
-    if (predios) { g.remove(predios); predios.traverse((o) => { o.geometry && o.geometry.dispose(); }); predios = null; }
-    if (!com3d) { aviso3d = ''; return; }
-    const cx = Math.round(P.alvo.x), cz = Math.round(P.alvo.z);
+    if (!com3d) { aviso3d = ''; regiao = null; if (predios) { g.remove(predios); predios.traverse((o) => { o.geometry && o.geometry.dispose(); }); predios = null; } return; }
+    // a região que está na tela: o centro da vista e um raio do tamanho do que se vê (limitado: a cidade inteira pesaria)
+    const cam = P.cam, d = cam.position.distanceTo(P.alvo), raio = Math.round(Math.max(800, Math.min(4500, d * Math.tan(THREE.MathUtils.degToRad(cam.fov / 2)) * Math.max(1, cam.aspect))));
+    const cx = Math.round(P.alvo.x), cz = Math.round(P.alvo.z), meu = ++pedidoPredios;
+    regiao = { cx, cz, raio };
     aviso3d = 'subindo os prédios…';
-    const r = await dados.obter('sexta/predios', { x: cx, z: cz, ...(P.celular ? { leve: '1' } : {}) }).catch(() => null);
-    if (!com3d || !r) return;
+    const r = await dados.obter('sexta/predios', { x: cx, z: cz, raio, ...(P.celular ? { leve: '1' } : {}) }).catch(() => null);
+    if (!com3d || !r || meu !== pedidoPredios) return;
+    if (predios) { g.remove(predios); predios.traverse((o) => { o.geometry && o.geometry.dispose(); }); predios = null; }
     if (r.mapa === 'baixando' && !r.predios.length) { aviso3d = 'baixando os prédios desta região (alguns minutos, só da primeira vez)…'; setTimeout(() => com3d && ligar3d(), 45000); return; }
     aviso3d = r.mapa === 'baixando' ? 'parte da região ainda baixando…' : '';
     const pos = [], col = [], c0 = new THREE.Color(0x0b0a09), c1 = new THREE.Color(0x3a2a1c), cr = new THREE.Color(0x5a3a1e), topoL = [];
@@ -144,6 +147,11 @@ export async function criar(T) {
     for (const m of fitas) { m.uniforms.uOpacity.value = vis * ease((tc - .8) / 1.2); m.uniforms.uWidth.value = larg; }
     PU.uOpacity.value = vis * ease((tc - 1.2) / 1.2); PU.uSize.value = P.celular ? 9 : 12;
     if (predios) predios.scale.y = .02 + .98 * ease((t - predios.userData.t0) / 1.6);
+    if (com3d && regiao && t - revisao > 1.2) {
+      revisao = t;
+      const d = P.cam.position.distanceTo(P.alvo), r = Math.max(800, Math.min(4500, d * Math.tan(THREE.MathUtils.degToRad(P.cam.fov / 2)) * Math.max(1, P.cam.aspect)));
+      if (Math.hypot(P.alvo.x - regiao.cx, P.alvo.z - regiao.cz) > regiao.raio * .45 || Math.abs(r - regiao.raio) > regiao.raio * .5) ligar3d();
+    }
     if (tc > 14) self.finished = true;
   }, labels: (h) => {
     const c2 = P.fx, S = P.S, mono = getComputedStyle(document.documentElement).getPropertyValue('--mono'), usados = [];
