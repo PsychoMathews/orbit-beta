@@ -60,7 +60,8 @@ export async function mostrar(nome, extra = null) {
   ultimos.push([new Date().toTimeString().slice(0, 8), 'mostrar', nome]);
   cenaPedida = nome;
   document.querySelectorAll('#dock button').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.cena === nome)));
-  if (nome !== 'eu') $('#eu').hidden = true;   // o painel fecha quando ela (ou você) troca de assunto
+  if (nome !== 'eu') $('#eu').hidden = true;
+  $('#leitor').hidden = true;   // o painel fecha quando ela (ou você) troca de assunto
   if (nome === 'orbe' || !CENAS[nome]) { if (atual) atual.out = true; acender(null); return; }
   const meu = ++pedido;
   $('#holoTag').innerHTML = `HOLO · <b>${nome}</b> · carregando…`; $('#holoTag').style.opacity = .9;
@@ -97,7 +98,7 @@ function desenharHolo(t, dt) {
   while (atual && atual.out && atual.vis < .02) { const velho = atual; atual = velho.prev; descartar(velho.g); }
   if (atual && !atual.out) {
     if (atual.finished && !atual.fim) atual.fim = t;
-    if (atual.fim && t - atual.fim > VOLTA_AO_ORBE) mostrar('orbe');
+    if (atual.fim && t - atual.fim > VOLTA_AO_ORBE && !(atual.aberto && atual.aberto()) && $('#eu').hidden) mostrar('orbe');
   }
   $('#holoTag').style.opacity = atual && !atual.out ? .9 : 0;
   if (atual && !atual.out) $('#holoTag').innerHTML = atual.tag || '';
@@ -109,7 +110,16 @@ function desenharHolo(t, dt) {
     if (cam.view && cam.view.enabled) cam.clearViewOffset();   // só a cena que pede (o perfil) desloca o quadro
     atual.frame(t, dt, atual);
     aplicarGiro();
-    P.renderer.render(P.scene, cam);
+    (atual.cam ||= new THREE.PerspectiveCamera()).copy(cam);   // a câmera desta cena, guardada para quando ela estiver saindo
+    // Troca de cena: a que sai some com a câmera dela (com a da nova, o mapa de 40 km visto a 3 m vira um borrão
+    // laranja gigante). Cada cena num passe, da mais antiga para a atual.
+    const pilha = []; for (let h = atual; h; h = h.prev) pilha.unshift(h);
+    if (pilha.length === 1) P.renderer.render(P.scene, cam);
+    else {
+      const R = P.renderer; R.autoClear = false; R.clear();
+      for (const h of pilha) { for (const o of pilha) o.g.visible = o === h; R.clearDepth(); R.render(P.scene, h === atual ? cam : h.cam || cam); }
+      for (const o of pilha) o.g.visible = true; R.autoClear = true;
+    }
     if (atual.labels) atual.labels(atual);
   } catch (e) { console.error('quadro da cena', atual.nome, e); atual.out = true; }
 }
@@ -121,7 +131,7 @@ const giro = { yaw: 0, pitch: 0, zoom: 1, y: 0, p: 0, z: 1 }, toques = new Map()
 function zerarGiro() { giro.yaw = giro.pitch = 0; giro.zoom = 1; }
 const palco = $('#stage');
 palco.style.touchAction = 'none';
-const doPainel = (e) => e.target.closest && e.target.closest('#aviso, #eu');   // painel e avisos rolam e clicam normalmente
+const doPainel = (e) => e.target.closest && e.target.closest('#aviso, #eu, #leitor');   // painel e avisos rolam e clicam normalmente
 palco.addEventListener('pointerdown', (e) => { if (doPainel(e)) return; toques.set(e.pointerId, { x: e.clientX, y: e.clientY }); palco.setPointerCapture(e.pointerId); palco.style.cursor = 'grabbing'; });
 palco.addEventListener('pointermove', (e) => {
   const t = toques.get(e.pointerId); if (!t) return;
@@ -137,7 +147,8 @@ palco.addEventListener('pointerup', (e) => {   // clique sem arrastar: a cena po
   const c = palco.clique; palco.clique = null;
   if (!c || Math.hypot(e.clientX - c.x, e.clientY - c.y) > 6 || !atual || atual.out || !atual.clicar) return;
   const r = palco.getBoundingClientRect(), link = atual.clicar(new THREE.Vector2((e.clientX - r.left) / r.width * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1));
-  if (link && /^https?:\/\//.test(link)) window.open(link, '_blank', 'noopener');
+  if (link && link.ler) abrirLeitor(link.ler);
+  else if (typeof link === 'string' && /^https?:\/\//.test(link)) window.open(link, '_blank', 'noopener');
 });
 palco.addEventListener('pointerup', soltarToque); palco.addEventListener('pointercancel', soltarToque);
 palco.addEventListener('wheel', (e) => { if (doPainel(e)) return; e.preventDefault(); giro.zoom = Math.max(.3, Math.min(3, giro.zoom * Math.exp(e.deltaY * .0012))); }, { passive: false });
@@ -166,7 +177,7 @@ function preencher(nome, d) {
     $('#aItens').innerHTML = d.itens.length ? d.itens.map((it) => `<div class="it${it.done ? ' done' : ''}"><b>${esc(it.h)}</b><div class="box"></div><span>${esc(it.t)}</span></div>`).join('')
       : '<div class="it"><span>Nada marcado.</span></div>';
   } else if (nome === 'musica') {
-    musica = { ...d, em: performance.now() };
+    musica = { ...d, em: performance.now() }; $('#c-musica').classList.toggle('tocando', !!(d.tocando && d.titulo));
     const app = nomeDoApp(d.app);
     $('#c-musica').style.setProperty('--marca', MARCA.find(([re]) => re.test(d.app || ''))?.[1] || '#c9ced8');
     $('#mApp').textContent = app || 'Tocando agora'; $('#mPausa').textContent = d.titulo && !d.tocando ? ' · pausado' : '';
@@ -195,7 +206,7 @@ function preencher(nome, d) {
       .map((o) => `<a><span>${esc(o.de || 'via')}${o.para ? ' → ' + esc(o.para) : ''}<small>+${o.atraso_min} min · ${String(o.km).replace('.', ',')} km</small></span></a>`).join('');
   } else if (nome === 'noticias') {
     $('#nTitulo').textContent = d.tema ? `Notícias · ${d.tema}` : 'Notícias · principais de hoje'; $('#nHora').textContent = d.medido || '';
-    $('#nLista').innerHTML = (d.itens || []).slice(0, 6).map((n) => `<a href="${esc(n.link)}" target="_blank" rel="noopener">${n.imagem ? `<img src="${n.imagem}" alt="">` : ''}<span>${esc(n.titulo)}<small>${esc(n.fonte)} · ${esc(n.quando)}</small></span></a>`).join('') || '<div class="sub">nada encontrado</div>';
+    $('#nLista').textContent = d.itens && d.itens.length ? `${d.itens.length} manchetes no palco · clique num card para ler` : 'nada encontrado';
   } else if (nome === 'eu') {
     painelEu(d);
   } else if (nome === 'treino') {
@@ -292,6 +303,8 @@ function evento(ev) {
     if (cenaPedida === 'transito' && ev.cena === 'transito') mostrar('transito', { refazer: true }); }
   else if (ev.type === 'sexta' && CENAS[ev.cena]) { dicaEm = Date.now(); pip.pensar(ev.cena); mostrar(ev.cena, ev.cena === 'rota' && ev.destino ? { destino: ev.destino, origem: ev.origem || '' } : null); }
   else if (ev.type === 'ponte') online(ev.ok ? true : false);
+  else if (ev.type === 'confirm' && ev.id) {   // ação que pede o seu OK (apagar, limpar, desligar...): o mesmo botão da ilha
+    const c = $('#confirmar'); c.dataset.id = ev.id; $('#confirmarTexto').textContent = ev.summary || 'Confirmar a ação?'; c.hidden = false; }
 }
 dados.ouvir(evento);
 
@@ -334,6 +347,25 @@ function painelEu(d) {
   $('#eu').hidden = false;
 }
 $('#euFechar').addEventListener('click', (e) => { e.stopPropagation(); mostrar('orbe'); });
+
+// ---------- Leitor de notícia (lê dentro do app; "Abrir no site" leva ao original) ----------
+let leitura = 0;
+async function abrirLeitor(n) {
+  const meu = ++leitura, corpo = $('#leitorCorpo');
+  $('#leitorSite').href = n.link; $('#leitor').hidden = false;
+  const topo = `${n.imagem ? `<img src="${n.imagem}" alt="">` : ''}<small>${esc(n.fonte)}${n.quando ? ' · ' + esc(n.quando) : ''}</small><h2>${esc(n.titulo)}</h2>`;
+  corpo.innerHTML = topo + `<p>${esc(n.resumo)}</p><div class="vazio">carregando a matéria…</div>`;
+  try {
+    const m = await dados.obter('sexta/materia', { url: n.link }); if (meu !== leitura) return;
+    const ps = (m.paragrafos || []).filter(Boolean);
+    corpo.innerHTML = (m.imagem ? `<img src="${m.imagem}" alt="">` : n.imagem ? `<img src="${n.imagem}" alt="">` : '') + `<small>${esc(n.fonte)}${n.quando ? ' · ' + esc(n.quando) : ''}</small><h2>${esc(n.titulo)}</h2>`
+      + (ps.length ? ps.map((p) => `<p>${esc(p)}</p>`).join('') : `<p>${esc(n.resumo)}</p><div class="vazio">Este site monta a matéria só no navegador: para ler inteira, abra no site.</div>`);
+    if (m.link) $('#leitorSite').href = m.link;
+    corpo.parentElement.scrollTop = 0;
+  } catch { if (meu === leitura) corpo.insertAdjacentHTML('beforeend', '<div class="vazio">Não consegui carregar a matéria; abra no site.</div>'); }
+}
+function fecharLeitor() { leitura++; $('#leitor').hidden = true; if (atual && atual.voltar) atual.voltar(); }
+$('#leitorVoltar').addEventListener('click', (e) => { e.stopPropagation(); fecharLeitor(); });
 
 // ---------- Player (como o do Orbit) ----------
 const MARCA = [[/spotify/i, '#1ed760'], [/youtube|chrome|edge|opera|firefox|brave/i, '#ff3040'], [/vlc/i, '#ff8800']];
@@ -416,6 +448,13 @@ document.querySelector('#c-musica .ctl').addEventListener('click', async (e) => 
   setTimeout(async () => { try { const d = await dadosDa('musica'); preencher('musica', d); if (atual && atual.nome === 'musica' && atual.atualizar) atual.atualizar(d); } catch {} }, 700);
 });
 
+$('#confirmar').addEventListener('click', async (e) => {
+  const b = e.target.closest('button[data-ok]'); if (!b) return;
+  const c = $('#confirmar'), id = c.dataset.id; c.hidden = true;
+  const r = await dados.enviar('confirm', { id, ok: b.dataset.ok === '1' }).catch(() => null);
+  if (r && r.msg) legenda(r.msg);
+});
+
 // ---------- Controles ----------
 // cartões da barra lateral: clicar abre o holograma do assunto (clicar no aceso de novo recolhe para o orbe)
 // trajeto para qualquer lugar: "de" vazio = no celular o GPS, no PC o padrão (casa de manhã, trabalho depois)
@@ -437,6 +476,7 @@ addEventListener('keydown', (e) => {
   else if (e.key === 'Enter') { e.preventDefault(); $('#falaTexto').focus(); }
   else if (k) mostrar(k);
   else if (e.key === 'c' || e.key === 'C') $('#dock').hidden = !$('#dock').hidden;
+  else if (e.key === 'Escape' && !$('#leitor').hidden) fecharLeitor();
   else if (e.key === 'Escape' && !$('#eu').hidden) mostrar('orbe');
   else if (e.key === 't' || e.key === 'T') mostrar('transito');
   else if (e.key === 'f' || e.key === 'F') document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen().catch(() => {});
@@ -468,4 +508,4 @@ if (tem3d) { preCarregar(); pip.iniciar().then(() => pip.medir()).catch((e) => c
 requestAnimationFrame(quadro);
 const inicial = (location.hash.match(/cena=(\w+)/) || [])[1];
 if (inicial) mostrar(inicial); else if (dados.modo === 'demo') mostrar('agenda');
-window.sexta = { mostrar, evento, THREE, P, ultimos };   // depuração (DevTools)
+window.sexta = { mostrar, evento, THREE, P, ultimos, get atual() { return atual; }, abrirLeitor };   // depuração (DevTools)

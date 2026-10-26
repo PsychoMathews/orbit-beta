@@ -309,6 +309,47 @@ def noticias(tema: str = "") -> dict:
     return out
 
 
+def materia(url: str) -> dict:
+    """A matéria para ler dentro do app (modo leitura): {titulo, paragrafos, imagem (data:), link, fonte}.
+    Só sites públicos (mesma trava da leitura de páginas da Friday); o texto vem dos <p> do <article>."""
+    import base64
+    import html as H
+    from urllib.parse import urlparse
+    from . import web as W
+    if not url.startswith(("http://", "https://")) or not W._public(url):
+        return {"erro": "endereço bloqueado"}
+    try:
+        r = httpx.get(url, headers=W.UA, timeout=20, follow_redirects=True)
+        if not W._public(str(r.url)):
+            return {"erro": "endereço bloqueado"}
+    except Exception as e:
+        log.warning("Matéria não abriu: %s", e)
+        return {"erro": "não consegui abrir a matéria", "link": url}
+    pagina = r.text
+    meta = lambda prop: (re.search(rf'<meta[^>]+(?:property|name)=["\']{prop}["\'][^>]+content=["\']([^"\']+)', pagina, re.I) or
+                         re.search(rf'<meta[^>]+content=["\']([^"\']+)["\'][^>]+(?:property|name)=["\']{prop}["\']', pagina, re.I))
+    titulo = H.unescape((meta("og:title") or re.search(r"<title[^>]*>(.*?)</title>", pagina, re.S | re.I) or [None, ""])[1]).strip()
+    corpo = re.search(r"(?is)<article\b.*?</article>", pagina)
+    trecho = re.sub(r"(?is)<(script|style|noscript|svg|figure|aside|nav|footer|form)\b.*?</\1>", " ", corpo.group(0) if corpo else pagina)
+    paragrafos = []
+    for p in re.findall(r"(?is)<p\b[^>]*>(.*?)</p>", trecho):
+        t = re.sub(r"\s+", " ", H.unescape(re.sub(r"(?s)<[^>]+>", "", p))).strip()
+        if len(t) > 60 and t not in paragrafos and not re.search(r"cookie|assine|newsletter|todos os direitos|publicidade", t, re.I):
+            paragrafos.append(t)
+        if sum(len(x) for x in paragrafos) > 7000:
+            break
+    imagem = ""
+    img = meta("og:image")
+    if img:
+        try:
+            b = httpx.get(H.unescape(img[1]), headers=W.UA, timeout=10, follow_redirects=True)
+            if b.status_code == 200 and b.headers.get("content-type", "").startswith("image/") and len(b.content) < 3_000_000:
+                imagem = f"data:{b.headers['content-type'].split(';')[0]};base64,{base64.b64encode(b.content).decode()}"
+        except Exception:
+            pass
+    return {"titulo": titulo, "paragrafos": paragrafos[:30], "imagem": imagem, "link": str(r.url), "fonte": urlparse(str(r.url)).hostname or ""}
+
+
 # ---------- Música ----------
 
 def musica() -> dict:
@@ -430,8 +471,50 @@ def _rota(destino: str, origem: str) -> dict:
     return dict(out)
 
 
+# ---------- Onde ele está (localização do celular) ----------
+
+def _arq_local():
+    from .paths import MEMORIA
+    return MEMORIA / "localizacao.json"
+
+
+def guardar_local(lat: float, lon: float, precisao: float | None = None, quando: float | None = None, fonte: str = "") -> None:
+    """Última posição do celular (OwnTracks ou Atalho), para o trajeto sair de onde ele está."""
+    import json
+    _arq_local().write_text(json.dumps({"lat": round(float(lat), 6), "lon": round(float(lon), 6), "precisao": precisao,
+                                        "quando": quando or time.time(), "fonte": fonte}), encoding="utf-8")
+
+
+def local_atual(max_horas: float = 3) -> dict | None:
+    """A posição do celular, se chegou nas últimas horas (senão não vale: ele pode ter saído de lá)."""
+    import json
+    try:
+        d = json.loads(_arq_local().read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    return d if time.time() - d.get("quando", 0) < max_horas * 3600 else None
+
+
+_lugares: dict = {}  # "casa"/"trabalho" -> (lat, lon), resolvidos uma vez
+
+
+def _perto(d: dict, lugar: str, metros: float = 600) -> bool:
+    try:
+        if lugar not in _lugares:
+            _lugares[lugar] = tuple(map(float, _ponto(lugar).split(",")))
+        la, lo = _lugares[lugar]
+    except Exception:
+        return False
+    return math.hypot((d["lat"] - la) * 110540, (d["lon"] - lo) * 111320 * math.cos(math.radians(la))) < metros
+
+
 def trajeto_padrao() -> tuple[str, str]:
-    """(origem, destino) sem destino pedido: de manhã casa -> trabalho, depois do meio-dia trabalho -> casa."""
+    """(origem, destino) sem destino pedido. Com a localização do celular: sai de onde ele está; em casa vai para o
+    trabalho, no trabalho (ou em outro lugar) para casa. Sem ela: de manhã casa -> trabalho, à tarde o contrário."""
+    d = local_atual()
+    if d:
+        aqui = f"{d['lat']},{d['lon']}"
+        return (aqui, "trabalho") if _perto(d, "casa") else (aqui, "casa")
     h = datetime.now(TZ).hour
     return ("casa", "trabalho") if h < 12 else ("trabalho", "casa")
 

@@ -333,6 +333,12 @@ async def sexta_transito(request: web.Request) -> web.Response:
     return web.json_response(await asyncio.to_thread(sexta.transito, request.query.get("leve") == "1"))
 
 
+async def sexta_materia(request: web.Request) -> web.Response:
+    """Uma matéria para ler dentro da tela 3D (?url=), só sites públicos."""
+    from . import sexta
+    return web.json_response(await asyncio.to_thread(sexta.materia, request.query.get("url", "")))
+
+
 async def sexta_musica(request: web.Request) -> web.Response:
     """O que toca agora para a tela 3D: Spotify (capa grande) se conectado, senão o player do Windows."""
     from . import sexta
@@ -782,6 +788,7 @@ async def start(send_to_telegram=None) -> None:
     app.router.add_get("/orbit/sexta/eu", sexta_eu)
     app.router.add_get("/orbit/sexta/noticias", sexta_noticias)
     app.router.add_get("/orbit/sexta/transito", sexta_transito)
+    app.router.add_get("/orbit/sexta/materia", sexta_materia)
     app.router.add_get("/orbit/reminders", reminders)
     app.router.add_get("/orbit/resolve", resolve_info)
     app.router.add_get("/orbit/timers", timers_get)

@@ -458,6 +458,17 @@ async def _guard(request: web.Request, handler):
         return await handler(request)
     if (request.path == "/api/siri" and request.method == "GET") or request.path.startswith("/api/siri-audio/"):
         return await handler(request)  # o áudio tem nome aleatório de uso único (vale 10 min): basta como senha
+    if request.path == "/api/local":  # localização do celular: OwnTracks (usuário/senha) ou Atalho (cabeçalho), com a senha dos atalhos
+        senha = request.headers.get("X-Orbit-Token", "")
+        auth = request.headers.get("Authorization", "")
+        if auth.lower().startswith("basic "):
+            try:
+                senha = base64.b64decode(auth[6:]).decode().partition(":")[2]
+            except Exception:
+                senha = ""
+        if secrets.compare_digest(senha, _load().get("siri_token") or "-"):
+            return await handler(request)
+        return web.json_response([], status=401)
     if request.path in ("/api/siri", "/api/meeting/file"):  # Atalhos do iPhone: senha própria no cabeçalho, sem cookie
         if secrets.compare_digest(request.headers.get("X-Orbit-Token", ""), _load().get("siri_token") or "-"):
             return await handler(request)
@@ -762,6 +773,19 @@ def _yt_find(title: str, artist: str, duration: float) -> None:
     except Exception:
         log.debug("Celular: busca no YouTube falhou", exc_info=True)
         _yt[key] = None
+
+
+async def local_post(request: web.Request) -> web.Response:
+    """Posição do celular. OwnTracks (modo HTTP): {"_type": "location", "lat", "lon", "acc", "tst"}; Atalho: {"lat", "lon"}.
+    Responde [] (o OwnTracks espera uma lista)."""
+    from . import sexta
+    try:
+        b = await request.json()
+    except Exception:
+        return web.json_response([], status=400)
+    if b.get("_type", "location") == "location" and "lat" in b and "lon" in b:
+        sexta.guardar_local(b["lat"], b["lon"], b.get("acc"), b.get("tst"), "owntracks" if "_type" in b else "atalho")
+    return web.json_response([])
 
 
 async def media_get(request: web.Request) -> web.Response:
@@ -1070,6 +1094,7 @@ async def start() -> None:
     r.add_get("/api/events", orbit.events)
     r.add_post("/api/ask", ask)
     r.add_post("/api/siri", siri)
+    r.add_post("/api/local", local_post)
     r.add_get("/api/siri", siri_get)
     r.add_get("/api/siri-audio/{id}.mp3", siri_audio)
     r.add_get("/api/siri-info", siri_info)
@@ -1091,6 +1116,7 @@ async def start() -> None:
     r.add_get("/api/sexta/eu", orbit.sexta_eu)
     r.add_get("/api/sexta/noticias", orbit.sexta_noticias)
     r.add_get("/api/sexta/transito", orbit.sexta_transito)
+    r.add_get("/api/sexta/materia", orbit.sexta_materia)
     r.add_get("/api/reminders", orbit.reminders)
     r.add_post("/api/reminders/{action}", reminders_post)
     r.add_get("/api/timers", orbit.timers_get)
