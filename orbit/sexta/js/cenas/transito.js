@@ -1,0 +1,100 @@
+// Trânsito da cidade agora: São Paulo inteira num tabuleiro (vias principais, rios e bairros da Overture) e por cima
+// as ocorrências da TomTom: lentidão em faixas de luz (amarelo -> vermelho pela gravidade), interdições, obras,
+// acidentes e alagamentos em pontos pulsando, e etiquetas nas piores lentidões. Começa de cima e inclina devagar.
+// Dados (/orbit/sexta/transito): metros locais com a Praça da Sé em 0,0 (z para o sul).
+import { THREE, P, TAU, ENERGY, ease, v3, holoUniforms, box } from '../holo.js';
+
+const FVERT = `attribute vec2 aN; attribute float aSide; uniform float uWidth; varying float vSide;
+  void main() { vec3 p = position + vec3(aN.x, 0.0, aN.y) * aSide * uWidth; vSide = aSide; gl_Position = projectionMatrix * modelViewMatrix * vec4(p, 1.0); }`;
+const FFRAG = `uniform vec3 uCor; uniform float uOpacity, uTime; varying float vSide;
+  void main() { float core = exp(-vSide * vSide * 6.0); gl_FragColor = vec4(uCor * (1.0 + core * .6), uOpacity * (.35 + core * .9)); }`;
+const PVERT = `attribute vec3 aCor; attribute float aFase; uniform float uSize, uTime; varying vec3 vCor; varying float vPulso;
+  void main() { vCor = aCor; vPulso = .55 + .45 * sin(uTime * 3.0 + aFase); vec4 mv = modelViewMatrix * vec4(position, 1.0);
+    gl_Position = projectionMatrix * mv; gl_PointSize = clamp(uSize * (0.7 + 0.5 * vPulso), 3.0, 22.0); }`;
+const PFRAG = `uniform float uOpacity; varying vec3 vCor; varying float vPulso;
+  void main() { float d = length(gl_PointCoord - .5); if (d > .5) discard; float anel = smoothstep(.5, .38, d) * smoothstep(.22, .34, d), miolo = smoothstep(.2, .0, d);
+    gl_FragColor = vec4(vCor * (1.2 + miolo), uOpacity * (anel * .9 + miolo) * (.6 + .4 * vPulso)); }`;
+const GRAV = ['#ffd08a', '#ffb24d', '#ff7a12', '#ff3b1f', '#ff1f3d'];   // gravidade da lentidão 0..4
+const PONTO = { 'via interditada': '#ff2a2a', obras: '#ffd23a', acidente: '#ffffff', alagamento: '#4fb6ff', 'faixa fechada': '#ff8a3a', 'veículo quebrado': '#ffc27a', perigo: '#ffc27a' };
+
+export async function criar(T) {
+  if (!T || T.erro) throw new Error(T && T.erro || 'trânsito indisponível');
+  const g = new THREE.Group(), U = holoUniforms(0, 1), mats = [];
+  const todos = [...(T.vias || []).flatMap(([, l]) => l), ...T.ocorrencias.flatMap((o) => o.linha)];
+  let a0 = -24000, a1 = 24000, b0 = -26000, b1 = 26000;   // a cidade (se a base ainda não chegou, só as ocorrências)
+  for (const [x, z] of todos) { a0 = Math.min(a0, x); a1 = Math.max(a1, x); b0 = Math.min(b0, z); b1 = Math.max(b1, z); }
+  const cx = (a0 + a1) / 2, cz = (b0 + b1) / 2, half = Math.max(a1 - a0, b1 - b0) / 2 * 1.04, side = half * 2;
+  const mx0 = cx - half, mx1 = cx + half, mz0 = cz - half, mz1 = cz + half, H = side * .012;
+  const lineMat = (color, op) => { const m = new THREE.LineBasicMaterial({ color, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false }); mats.push([m, op]); return m; };
+  const linhas = (lista, color, op, y) => { const arr = []; for (const l of lista) for (let i = 1; i < l.length; i++) arr.push(l[i - 1][0], 0, l[i - 1][1], l[i][0], 0, l[i][1]);
+    if (!arr.length) return; const gg = new THREE.BufferGeometry(); gg.setAttribute('position', new THREE.Float32BufferAttribute(arr, 3)); const s = new THREE.LineSegments(gg, lineMat(color, op)); s.position.y = y; g.add(s); };
+  // tabuleiro escuro, borda acesa e grade leve
+  const top = new THREE.Mesh(new THREE.PlaneGeometry(side, side).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0x06070b, transparent: true, opacity: 0, depthWrite: false }));
+  top.position.set(cx, -5, cz); g.add(top); mats.push([top.material, .94]);
+  const E = []; box(E, mx0, -H, mz0, mx1, 0, mz1);
+  { const gg = new THREE.BufferGeometry(); gg.setAttribute('position', new THREE.Float32BufferAttribute(E, 3)); g.add(new THREE.LineSegments(gg, lineMat(ENERGY[1], .9))); }
+  const GR = []; for (let i = 1; i < 16; i++) { const x = mx0 + side * i / 16, z = mz0 + side * i / 16; GR.push([[x, mz0], [x, mz1]], [[mx0, z], [mx1, z]]); }
+  linhas(GR, ENERGY[2], .06, 2);
+  // a cidade: rios em azul-gelo, vias secundárias apagadas, as grandes (marginais, rodovias) mais acesas
+  linhas(T.agua || [], '#9cc8ea', .4, 4);
+  linhas((T.vias || []).filter(([n]) => n < 3).map(([, l]) => l), '#8b93a3', .22, 6);
+  linhas((T.vias || []).filter(([n]) => n >= 3).map(([, l]) => l), '#e8dccb', .55, 8);
+  // lentidão: faixas de luz por cima de tudo, cor pela gravidade
+  const fitas = [];
+  for (let gr = 0; gr <= 4; gr++) {
+    const pos = [], nrm = [], lado = [];
+    for (const o of T.ocorrencias) {
+      if (o.linha.length < 2 || (o.tipo !== 'lentidão' && o.tipo !== 'via interditada') || Math.min(4, o.gravidade) !== gr || (o.tipo === 'via interditada' && o.km < .3)) continue;
+      for (let i = 1; i < o.linha.length; i++) { const [ax, az] = o.linha[i - 1], [bx, bz] = o.linha[i], dx = bx - ax, dz = bz - az, l = Math.hypot(dx, dz) || 1, nx = -dz / l, nz = dx / l;
+        for (const [px, pz, sd] of [[ax, az, -1], [bx, bz, -1], [bx, bz, 1], [ax, az, -1], [bx, bz, 1], [ax, az, 1]]) { pos.push(px, 0, pz); nrm.push(nx, nz); lado.push(sd); } }
+    }
+    if (!pos.length) continue;
+    const gg = new THREE.BufferGeometry(); gg.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); gg.setAttribute('aN', new THREE.Float32BufferAttribute(nrm, 2)); gg.setAttribute('aSide', new THREE.Float32BufferAttribute(lado, 1));
+    const m = new THREE.ShaderMaterial({ vertexShader: FVERT, fragmentShader: FFRAG, transparent: true, depthWrite: false, depthTest: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide,
+      uniforms: { uCor: { value: new THREE.Color(GRAV[gr]) }, uOpacity: { value: 0 }, uTime: U.uTime, uWidth: { value: 20 } } });
+    const f = new THREE.Mesh(gg, m); f.position.y = 12; f.renderOrder = 5; g.add(f); fitas.push(m);
+  }
+  // pontos: interdições, obras, acidentes, alagamentos (no meio da ocorrência)
+  const pp = [], pc = [], pf = [], cor = new THREE.Color();
+  for (const o of T.ocorrencias) { const c = PONTO[o.tipo]; if (!c) continue; const p = o.linha[Math.floor(o.linha.length / 2)];
+    cor.set(c); pp.push(p[0], 0, p[1]); pc.push(cor.r, cor.g, cor.b); pf.push(Math.random() * TAU); }
+  const PU = { uSize: { value: 9 }, uTime: U.uTime, uOpacity: { value: 0 } };
+  if (pp.length) { const gg = new THREE.BufferGeometry(); gg.setAttribute('position', new THREE.Float32BufferAttribute(pp, 3)); gg.setAttribute('aCor', new THREE.Float32BufferAttribute(pc, 3)); gg.setAttribute('aFase', new THREE.Float32BufferAttribute(pf, 1));
+    const pts = new THREE.Points(gg, new THREE.ShaderMaterial({ vertexShader: PVERT, fragmentShader: PFRAG, uniforms: PU, transparent: true, depthWrite: false, depthTest: false, blending: THREE.AdditiveBlending }));
+    pts.position.y = 16; pts.renderOrder = 6; g.add(pts); }
+  const piores = T.ocorrencias.filter((o) => o.tipo === 'lentidão' && o.linha.length).slice(0, 7);
+  const cam = P.cam, look = v3(0, 0, 0), up = v3(0, 1, 0);
+  let t0 = null;
+  const self = { g, U, city: true, finished: false, tag: `HOLO · <b>trânsito</b> · são paulo agora · TOMTOM`, frame: (t, dt, h) => {
+    if (t0 === null) t0 = t; const tc = t - t0, vis = h.vis;
+    // de cima (a cidade inteira no quadro) -> inclina na diagonal e gira devagar
+    const fovK = 2 * Math.tan(THREE.MathUtils.degToRad(cam.fov / 2)), dTopo = side / fovK / Math.min(1, cam.aspect) * 1.02;
+    const tilt = ease((tc - 1.8) / 3.2), az = .2 + Math.max(0, tc - 5) * .02, el = Math.PI / 2 - tilt * .75;
+    const d = dTopo * (1 - .18 * tilt);
+    cam.position.set(cx + Math.sin(az) * Math.cos(el) * d, Math.sin(el) * d, cz + Math.cos(az) * Math.cos(el) * d);
+    up.set(-Math.sin(az), 0, -Math.cos(az)).lerp(v3(0, 1, 0), ease(tilt * 1.4)).normalize(); cam.up.copy(up); look.set(cx, 0, cz); cam.lookAt(look);
+    for (const [m, op] of mats) m.opacity = vis * op;
+    const larg = Math.max(18, cam.position.distanceTo(look) * .0032);
+    for (const m of fitas) { m.uniforms.uOpacity.value = vis * ease((tc - .8) / 1.2); m.uniforms.uWidth.value = larg; }
+    PU.uOpacity.value = vis * ease((tc - 1.2) / 1.2); PU.uSize.value = P.celular ? 9 : 12;
+    if (tc > 14) self.finished = true;
+  }, labels: (h) => {
+    const c2 = P.fx, S = P.S, mono = getComputedStyle(document.documentElement).getPropertyValue('--mono'), usados = [];
+    const pr = (x, z) => { const v = v3(x, 12, z).project(cam); return v.z < 1 && Math.abs(v.x) < .96 && Math.abs(v.y) < .96 ? [S.x + (v.x + 1) / 2 * S.w, S.y + (1 - v.y) / 2 * S.h] : null; };
+    const livre = (q) => usados.every(([u, w]) => Math.abs(u - q[0]) > 150 || Math.abs(w - q[1]) > 24);
+    c2.save(); c2.textBaseline = 'middle'; c2.globalAlpha = h.vis * .5; c2.font = `500 9px ${mono}`; c2.fillStyle = '#c9ced8';
+    for (const [nm, x, z] of (T.bairros || []).slice(0, 40)) { const q = pr(x, z); if (q && livre(q)) { usados.push(q); c2.fillText(nm.toUpperCase(), q[0], q[1]); } }
+    c2.globalAlpha = h.vis * ease(((performance.now() / 1000) - t0 - 2.5) / 1);
+    for (const o of piores) {   // as piores lentidões: nome da via e o atraso
+      const p = o.linha[Math.floor(o.linha.length / 2)], q = pr(p[0], p[1]); if (!q || !livre(q)) continue; usados.push(q);
+      c2.fillStyle = GRAV[Math.min(4, o.gravidade)]; c2.fillRect(q[0] - 2, q[1] - 2, 4, 4);
+      c2.font = `700 11px ${mono}`; c2.fillStyle = '#ffffff'; c2.fillText((o.de || o.para || 'via').toUpperCase().slice(0, 34), q[0] + 8, q[1] - 6);
+      c2.font = `500 10px ${mono}`; c2.fillStyle = '#ffc27a'; c2.fillText(`+${o.atraso_min} MIN · ${o.km.toString().replace('.', ',')} KM`, q[0] + 8, q[1] + 7);
+    }
+    c2.globalAlpha = h.vis * .85; c2.font = `500 10px ${mono}`; c2.fillStyle = '#c9ced8';
+    const r = T.resumo || {}, partes = ['lentidão', 'via interditada', 'acidente', 'obras', 'alagamento'].filter((k) => r[k]).map((k) => `${r[k]} ${k.toUpperCase()}`);
+    c2.fillText(`SÃO PAULO · ${partes.join(' · ') || 'SEM OCORRÊNCIAS'} · ${T.medido}${T.mapa === 'baixando' ? ' · BAIXANDO O MAPA DA CIDADE…' : ''}`, S.x + 12, S.y + S.h - 14);
+    c2.restore();
+  } };
+  return self;
+}

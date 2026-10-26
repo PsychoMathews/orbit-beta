@@ -110,6 +110,55 @@ def eu() -> dict:
     }
 
 
+# ---------- Trânsito da cidade ----------
+
+_transito: dict = {}
+TIPOS = {1: "acidente", 2: "neblina", 3: "perigo", 4: "chuva", 5: "gelo", 6: "lentidão", 7: "faixa fechada", 8: "via interditada",
+         9: "obras", 10: "vento", 11: "alagamento", 14: "veículo quebrado"}
+
+
+def transito(leve: bool = False) -> dict:
+    """Mapa do trânsito de SP agora: ocorrências da TomTom (lentidão, acidentes, interdições, obras, alagamentos) por
+    cima das vias principais da cidade (Overture, baixadas uma vez). Metros locais com a Praça da Sé em 0,0."""
+    from . import mapa, orbit
+    lat0, lon0 = -23.5505, -46.6333
+    kx, ky = 111320 * math.cos(math.radians(lat0)), 110540
+    xy = lambda lo, la: [round((lo - lon0) * kx), round(-(la - lat0) * ky)]
+    hit = _transito.get("x")
+    if not hit or time.time() - hit[0] > 120:
+        la0, lo0, la1, lo1 = mapa.CIDADE
+        try:
+            r = httpx.get("https://api.tomtom.com/traffic/services/5/incidentDetails", timeout=20, params={
+                "key": config.TOMTOM_API_KEY, "bbox": f"{lo0},{la0},{lo1},{la1}", "language": "pt-PT", "timeValidityFilter": "present",
+                "fields": "{incidents{geometry{type,coordinates},properties{iconCategory,magnitudeOfDelay,events{description},from,to,length,delay}}}"})
+            r.raise_for_status()
+            hit = _transito["x"] = (time.time(), r.json().get("incidents", []), datetime.now(TZ).strftime("%H:%M"))
+        except Exception as e:
+            log.warning("Ocorrências da TomTom falharam: %s", e)
+            if not hit:
+                return {"erro": "não consegui ler o trânsito da cidade agora"}
+    ocorrencias = []
+    for inc in hit[1]:
+        p, g = inc["properties"], inc["geometry"]
+        linha = [g["coordinates"]] if g["type"] == "Point" else g["coordinates"]
+        ocorrencias.append({"tipo": TIPOS.get(p.get("iconCategory"), "aviso"), "icone": p.get("iconCategory", 0), "gravidade": p.get("magnitudeOfDelay", 0),
+                            "de": p.get("from") or "", "para": p.get("to") or "", "atraso_min": round((p.get("delay") or 0) / 60),
+                            "km": round((p.get("length") or 0) / 1000, 1), "descricao": "; ".join(e["description"] for e in p.get("events") or []),
+                            "linha": [xy(lo, la) for lo, la in linha]})
+    ocorrencias.sort(key=lambda o: (-o["atraso_min"], -o["gravidade"]))
+    base = mapa.cidade()
+    out = {"medido": hit[2], "ocorrencias": ocorrencias[:150 if leve else 400],
+           "resumo": {t: sum(1 for o in ocorrencias if o["tipo"] == t) for t in {o["tipo"] for o in ocorrencias}}}
+    if base:
+        out["vias"] = [[n, [xy(lo, la) for lo, la in l]] for n, l in base["vias"] if not leve or n >= 2]
+        out["agua"] = [[xy(lo, la) for lo, la in l] for l in base["agua"]]
+        out["bairros"] = [[nm, *xy(lo, la)] for nm, lo, la in base["bairros"]]
+        out["mapa"] = "pronto"
+    else:
+        out["mapa"] = "baixando" if mapa.baixar_cidade(lambda: orbit.publish("sexta", cena="transito", mapa=True)) or mapa.disponivel() else "indisponivel"
+    return out
+
+
 # ---------- Notícias ----------
 
 _noticias: dict = {}  # tema -> (quando, resposta)

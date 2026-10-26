@@ -18,7 +18,7 @@ const CENAS = {
   agenda: () => import('./cenas/agenda.js'), musica: () => import('./cenas/musica.js'), relogio: () => import('./cenas/relogio.js'),
   rota: () => import('./cenas/rota.js'), treino: () => import('./cenas/treino.js'),
   cerebro: () => import('./cenas/cerebro.js'), rosto: () => import('./cenas/rosto.js'), eu: () => import('./cenas/eu.js'),
-  noticias: () => import('./cenas/noticias.js'),
+  noticias: () => import('./cenas/noticias.js'), transito: () => import('./cenas/transito.js'),
 };
 const VOLTA_AO_ORBE = 60;   // segundos com a cena terminada e parada até ela recolher e o orbe voltar
 let nomeAssistente = 'ORBIT', alvoEnergia = .7;   // o nome vem do bot (assistente.json), no "hello"
@@ -51,6 +51,7 @@ async function dadosDa(nome, extra) {
     ultimaRota = q; return dados.obter('sexta/rota', q); }
   if (nome === 'treino') return dados.obter('sexta/treino');
   if (nome === 'eu') return dados.obter('sexta/eu');
+  if (nome === 'transito') return dados.obter('sexta/transito', celular ? { leve: '1' } : {});
   if (nome === 'noticias') return dados.obter('sexta/noticias', { tema: (extra && extra.tema) || '' });
   return extra || { agora: new Date() };
 }
@@ -185,6 +186,11 @@ function preencher(nome, d) {
     desenharMini();
     clearTimeout(preencher.mapa);   // mapa baixando: confere de novo daqui a pouco (caso o aviso de pronto se perca)
     if (R.mapa === 'baixando') preencher.mapa = setTimeout(() => { if (cenaPedida === 'rota') mostrar('rota', { ...ultimaRota, refazer: true }); }, 45000);
+  } else if (nome === 'transito') {
+    const r = d.resumo || {}; $('#tHora').textContent = d.medido || '';
+    $('#tResumo').textContent = ['lentidão', 'via interditada', 'acidente', 'obras', 'alagamento'].filter((k) => r[k]).map((k) => `${r[k]} ${k}`).join(' · ') || 'sem ocorrências agora';
+    $('#tLista').innerHTML = (d.ocorrencias || []).filter((o) => o.tipo === 'lentidão').slice(0, 5)
+      .map((o) => `<a><span>${esc(o.de || 'via')}${o.para ? ' → ' + esc(o.para) : ''}<small>+${o.atraso_min} min · ${String(o.km).replace('.', ',')} km</small></span></a>`).join('');
   } else if (nome === 'noticias') {
     $('#nTitulo').textContent = d.tema ? `Notícias · ${d.tema}` : 'Notícias · principais de hoje'; $('#nHora').textContent = d.medido || '';
     $('#nLista').innerHTML = (d.itens || []).slice(0, 6).map((n) => `<a href="${esc(n.link)}" target="_blank" rel="noopener">${n.imagem ? `<img src="${n.imagem}" alt="">` : ''}<span>${esc(n.titulo)}<small>${esc(n.fonte)} · ${esc(n.quando)}</small></span></a>`).join('') || '<div class="sub">nada encontrado</div>';
@@ -248,7 +254,7 @@ setInterval(async () => {
 const ESTADOS = { idle: 'pronta', listening: 'ouvindo', thinking: 'pensando', speaking: 'falando' };
 // pedidos sem ferramenta (hora, treino) e reserva para quando o cérebro responde de memória
 const PALAVRAS = [[/\bsobre mim\b|\bo que voc[eê] sabe (de|sobre) mim|\bmeu (perfil|painel)\b/i, 'eu'], [/\bcomo voc[eê] [eé](?![a-zà-ú])|\bseu rosto\b|\bsua cara\b/i, 'rosto'], [/\bque horas\b|\bhora certa\b|\bhoras s[aã]o\b/i, 'relogio'], [/\btreino\b|\bacademia\b|\bmalhar\b|\bmuscula/i, 'treino'],
-  [/\bagenda\b|\bcompromisso|\breuni[aã]o\b|\bo que (eu )?tenho\b/i, 'agenda'], [/\btr[aâ]nsito\b|\btrajeto\b|\bquanto tempo .* (at[eé]|pra|para)(?![a-zà-ú])/i, 'rota'],
+  [/\bagenda\b|\bcompromisso|\breuni[aã]o\b|\bo que (eu )?tenho\b/i, 'agenda'], [/\btrajeto\b|\bquanto tempo .* (at[eé]|pra|para)(?![a-zà-ú])|\btr[aâ]nsito .*\b(at[eé]|pra|para)\b/i, 'rota'], [/\btr[aâ]nsito\b|\bengarrafamento\b|\blentid[aã]o\b/i, 'transito'],
   [/\bm[uú]sica\b|\btocando\b|\bspotify\b/i, 'musica']];
 // enquanto ela pensa: o cérebro, com a região da tarefa acesa (pela pergunta)
 const TAREFAS = [[/not[ií]cia|manchete/i, 'noticias'], [/agenda|compromisso|reuni|amanh[aã]|hoje/i, 'agenda'], [/m[uú]sica|tocando|spotify/i, 'musica'], [/tr[aâ]nsito|rota|trajeto|chegar|caminho/i, 'rota'],
@@ -280,7 +286,8 @@ function evento(ev) {
     else if (cenaPedida === 'cerebro') setTimeout(() => { if (cenaPedida === 'cerebro') mostrar('orbe'); }, 2500);
     cenaDoPedido = null; }
   else if (ev.type === 'sexta' && ev.mapa) {   // o mapa 3D da região terminou de baixar: remonta o trajeto se ele está na tela
-    if (cenaPedida === 'rota') mostrar('rota', { ...ultimaRota, refazer: true }); }
+    if (cenaPedida === 'rota' && ev.cena === 'rota') mostrar('rota', { ...ultimaRota, refazer: true });
+    if (cenaPedida === 'transito' && ev.cena === 'transito') mostrar('transito', { refazer: true }); }
   else if (ev.type === 'sexta' && CENAS[ev.cena]) { dicaEm = Date.now(); pip.pensar(ev.cena); mostrar(ev.cena, ev.cena === 'rota' && ev.destino ? { destino: ev.destino, origem: ev.origem || '' } : null); }
   else if (ev.type === 'ponte') online(ev.ok ? true : false);
 }
@@ -417,6 +424,7 @@ addEventListener('keydown', (e) => {
   else if (k) mostrar(k);
   else if (e.key === 'c' || e.key === 'C') $('#dock').hidden = !$('#dock').hidden;
   else if (e.key === 'Escape' && !$('#eu').hidden) mostrar('orbe');
+  else if (e.key === 't' || e.key === 'T') mostrar('transito');
   else if (e.key === 'f' || e.key === 'F') document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen().catch(() => {});
 });
 

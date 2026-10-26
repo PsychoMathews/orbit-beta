@@ -141,6 +141,63 @@ def baixar(ks: list, pronto=None) -> bool:
     return True
 
 
+# ---------- A cidade inteira (vias principais, rios e bairros), para o mapa do trânsito ----------
+
+CIDADE = (-23.80, -46.83, -23.36, -46.36)   # São Paulo (lat0, lon0, lat1, lon1)
+_cidade_baixando = threading.Event()
+
+
+def _arq_cidade() -> Path:
+    return BASE / "cidade_sp.json"
+
+
+def cidade() -> dict | None:
+    """Vias principais (via expressa, tronco, primária e secundária), rios e bairros de SP em lon/lat, ou None se
+    ainda não foi baixado."""
+    try:
+        return json.loads(_arq_cidade().read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+
+
+def baixar_cidade(pronto=None) -> bool:
+    """Baixa uma vez (alguns minutos, em segundo plano) a base da cidade para o mapa do trânsito."""
+    if cidade() is not None or _cidade_baixando.is_set() or not disponivel():
+        return False
+    _cidade_baixando.set()
+    def trabalho():
+        try:
+            import duckdb
+            la0, lo0, la1, lo1 = CIDADE
+            con = duckdb.connect()
+            con.execute("INSTALL spatial; LOAD spatial; INSTALL httpfs; LOAD httpfs; SET s3_region='us-west-2'; SET enable_progress_bar=false;")
+            caixa = f"bbox.xmin > {lo0} AND bbox.xmax < {lo1} AND bbox.ymin > {la0} AND bbox.ymax < {la1}"
+            ler = lambda tema: f"read_parquet('{REL}/{tema}/*', hive_partitioning=1)"
+            t = time.time()
+            vias = []
+            for cls, gj in con.execute(f"SELECT class, ST_AsGeoJSON(geometry) FROM {ler('theme=transportation/type=segment')} WHERE subtype = 'road' AND class IN ('motorway', 'trunk', 'primary', 'secondary') AND {caixa}").fetchall():
+                for linha in _coords(gj):
+                    vias.append([NIVEL.get(cls, 1), [[round(lo, 5), round(la, 5)] for lo, la in linha]])
+            agua = [[[round(lo, 5), round(la, 5)] for lo, la in linha] for (gj,) in con.execute(
+                f"SELECT ST_AsGeoJSON(geometry) FROM {ler('theme=base/type=water')} WHERE subtype IN ('river', 'canal', 'lake', 'reservoir') AND {caixa}").fetchall() for linha in _coords(gj)]
+            bairros = []
+            for nm, gj in con.execute(f"SELECT names.primary, ST_AsGeoJSON(geometry) FROM {ler('theme=divisions/type=division')} WHERE subtype = 'macrohood' AND {caixa}").fetchall():
+                g = json.loads(gj)
+                if g["type"] == "Point" and nm:
+                    bairros.append([nm, round(g["coordinates"][0], 5), round(g["coordinates"][1], 5)])
+            BASE.mkdir(parents=True, exist_ok=True)
+            _arq_cidade().write_text(json.dumps({"vias": vias, "agua": agua, "bairros": bairros}, separators=(",", ":"), ensure_ascii=False), encoding="utf-8")
+            log.info("Mapa: cidade baixada em %.0f s (%d vias, %d bairros)", time.time() - t, len(vias), len(bairros))
+        except Exception:
+            log.exception("Mapa: download da cidade falhou")
+        finally:
+            _cidade_baixando.clear()
+        if pronto:
+            pronto()
+    threading.Thread(target=trabalho, daemon=True, name="mapa-cidade").start()
+    return True
+
+
 def montar(ks: list, lat0: float, lon0: float, rota_xy: list, mesa: list, leve: bool = False) -> dict:
     """Junta os ladrilhos já baixados no formato do tabuleiro (metros locais, origem em lat0/lon0, z para o sul):
     prédios mais perto da rota primeiro (até um limite), ruas (as pequenas só perto da rota), água e bairros."""
