@@ -133,7 +133,7 @@ const giro = { yaw: 0, pitch: 0, zoom: 1, y: 0, p: 0, z: 1, px: 0, pz: 0, ax: 0,
 function zerarGiro() { giro.yaw = giro.pitch = 0; giro.zoom = 1; giro.px = giro.pz = 0; }
 const palco = $('#stage');
 palco.style.touchAction = 'none';
-const doPainel = (e) => e.target.closest && e.target.closest('#aviso, #eu, #leitor');   // painel e avisos rolam e clicam normalmente
+const doPainel = (e) => e.target.closest && e.target.closest('#aviso, #eu, #leitor, #filtros');   // painel e avisos rolam e clicam normalmente
 palco.addEventListener('contextmenu', (e) => e.preventDefault());
 palco.addEventListener('pointerdown', (e) => { if (doPainel(e)) return; toques.set(e.pointerId, { x: e.clientX, y: e.clientY, mover: e.button === 2 || e.shiftKey }); palco.setPointerCapture(e.pointerId); palco.style.cursor = 'grabbing'; });
 palco.addEventListener('pointermove', (e) => {
