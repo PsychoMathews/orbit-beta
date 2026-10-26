@@ -179,6 +179,11 @@ palco.addEventListener('wheel', (e) => {
   giro.px += (chao.x - alvo.x) * k; giro.pz += (chao.z - alvo.z) * k;
 }, { passive: false });
 palco.addEventListener('dblclick', (e) => { if (!doPainel(e)) zerarGiro(); });
+P.voar = (x, z, largura) => {
+  const cam = P.cam, alvoCena = new THREE.Vector3(P.alvo.x - giro.ax, 0, P.alvo.z - giro.az);
+  const base = cam.position.distanceTo(P.alvo) / Math.max(.001, giro.z), quer = largura / (2 * Math.tan(THREE.MathUtils.degToRad(cam.fov / 2))) * 1.05;
+  giro.px = x - alvoCena.x; giro.pz = z - alvoCena.z; giro.zoom = Math.max(.002, Math.min(3, quer / base));
+};
 function aplicarGiro() {
   giro.y += (giro.yaw - giro.y) * .2; giro.p += (giro.pitch - giro.p) * .2; giro.z += (giro.zoom - giro.z) * .2;
   giro.ax += (giro.px - giro.ax) * .2; giro.az += (giro.pz - giro.az) * .2;
@@ -331,7 +336,9 @@ function evento(ev) {
     cenaDoPedido = null; }
   else if (ev.type === 'sexta' && ev.mapa) {   // o mapa 3D da região terminou de baixar: remonta o trajeto se ele está na tela
     if (cenaPedida === 'rota' && ev.cena === 'rota') mostrar('rota', { ...ultimaRota, refazer: true });
-    if (cenaPedida === 'transito' && ev.cena === 'transito') mostrar('transito', { refazer: true }); }
+    if (cenaPedida === 'transito' && ev.cena === 'transito' && !ev.zona && !ev.predios) mostrar('transito', { refazer: true });
+    if (ev.zona && atual && atual.camada && atual.zonaAtual && atual.zonaAtual() === ev.zona) atual.camada('zona-atualizar:' + ev.zona);
+    if (ev.predios && atual && atual.camada) atual.camada('3d-atualizar'); }
   else if (ev.type === 'sexta' && CENAS[ev.cena]) { dicaEm = Date.now(); pip.pensar(ev.cena); mostrar(ev.cena, ev.cena === 'rota' && ev.destino ? { destino: ev.destino, origem: ev.origem || '' } : null); }
   else if (ev.type === 'ponte') online(ev.ok ? true : false);
   else if (ev.type === 'confirm' && ev.id) {   // ação que pede o seu OK (apagar, limpar, desligar...): o mesmo botão da ilha

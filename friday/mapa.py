@@ -118,7 +118,7 @@ def _baixar_bloco(ks: list) -> None:
     log.info("Mapa: %d ladrilhos baixados em %.0f s (%d prédios)", len(ks), time.time() - t, sum(len(d["predios"]) for d in dados.values()))
 
 
-def baixar(ks: list, pronto=None) -> bool:
+def baixar(ks: list, pronto=None, bloco: int = 0) -> bool:
     """Baixa em segundo plano os ladrilhos que faltam. pronto(): chamado ao terminar.
     False se não dá (sem duckdb) ou se já estão sendo baixados."""
     falta = [k for k in faltando(ks) if k not in _baixando]
@@ -128,9 +128,12 @@ def baixar(ks: list, pronto=None) -> bool:
     def trabalho():
         try:
             with _trava:   # um download por vez (a Overture é lenta; dois juntos só disputam a rede)
-                bloco = [k for k in falta if not _arq(k).exists()]
-                if bloco:
-                    _baixar_bloco(bloco)
+                resto = sorted(k for k in falta if not _arq(k).exists())
+                passo = bloco or len(resto) or 1   # bloco > 0: em partes (a zona aparece aos poucos), avisando a cada parte
+                for i in range(0, len(resto), passo):
+                    _baixar_bloco(resto[i:i + passo])
+                    if bloco and pronto and i + passo < len(resto):
+                        pronto()
         except Exception:
             log.exception("Mapa: download da Overture falhou")
         finally:

@@ -72,6 +72,7 @@ export async function criar(T) {
   for (const gg of planos) gg.userData.y0 = Float32Array.from(gg.attributes.position.array);
 
   // ---------- Camadas: completo / limpo / só lentidão / interdições e eventos; prédios 3D e relevo ----------
+  let zona = null, maquete = null, avisoZona = '';
   let modo = 'completo', com3d = false, comRelevo = false, rel = null, terreno = null, predios = null, aviso3d = '', regiao = null, pedidoPredios = 0, revisao = 0;
   const alturaEm = (x, z) => {   // altura do terreno (já exagerada) num ponto, por interpolação na grade
     if (!rel || !comRelevo) return 0;
@@ -84,6 +85,7 @@ export async function criar(T) {
     for (const gg of planos) { const p = gg.attributes.position.array, o = gg.userData.y0;
       for (let k = 0; k < p.length; k += 3) p[k + 1] = o[k + 1] + alturaEm(o[k], o[k + 2]); gg.attributes.position.needsUpdate = true; }
     if (predios) predios.position.y = alturaEm(predios.userData.cx, predios.userData.cz);
+    if (maquete) assentarMaquete();
     top.visible = !comRelevo; if (terreno) terreno.visible = comRelevo;
   };
   async function ligarRelevo() {
@@ -123,16 +125,45 @@ export async function criar(T) {
       new THREE.LineSegments(gt, new THREE.LineBasicMaterial({ color: ENERGY[3], transparent: true, opacity: .55, blending: THREE.AdditiveBlending, depthWrite: false })));
     predios.userData = { cx, cz, t0: performance.now() / 1000 }; predios.scale.y = .02; g.add(predios); assentar();
   }
+  // ---------- 3D por zona: a maquete das quadras (200 m, altura média dos prédios) ----------
+  const NOMES_ZONA = { centro: 'Centro', norte: 'Norte', sul: 'Sul', leste: 'Leste', oeste: 'Oeste' };
+  let quadras = [];
+  function assentarMaquete() {
+    const m = new THREE.Matrix4(), q = new THREE.Quaternion(), s = new THREE.Vector3(), p = new THREE.Vector3();
+    quadras.forEach(([x, z, h, cob], i) => { const lado = 200 * Math.sqrt(Math.max(.15, cob)) * .92;
+      m.compose(p.set(x, alturaEm(x, z), z), q, s.set(lado, Math.max(3, h) * 2, lado)); maquete.setMatrixAt(i, m); });   // altura ×2 para ler na escala da zona
+    maquete.instanceMatrix.needsUpdate = true;
+  }
+  async function ligarZona(nome, voar = true) {
+    zona = nome; avisoZona = `zona ${NOMES_ZONA[nome].toLowerCase()} · montando…`;
+    const r = await dados.obter('sexta/zona', { nome, ...(P.celular ? { leve: '1' } : {}) }).catch(() => null);
+    if (!r || zona !== nome) return;
+    if (voar && P.voar) P.voar(r.centro[0], r.centro[1], r.largura);
+    if (maquete) { g.remove(maquete); maquete.geometry.dispose(); maquete.material.dispose(); maquete = null; }
+    quadras = r.quadras || [];
+    avisoZona = r.mapa === 'baixando' ? `zona ${NOMES_ZONA[nome].toLowerCase()} · baixando ${r.pedacos[0]}/${r.pedacos[1]} pedaços (só da primeira vez)…` : '';
+    if (r.mapa === 'baixando') setTimeout(() => zona === nome && ligarZona(nome, false), 60000);   // garantia, caso o aviso de progresso se perca
+    if (!quadras.length) return;
+    const cx = new THREE.Color(), cor = (h) => cx.setRGB(.35 + Math.min(1, h / 60) * .65, .18 + Math.min(1, h / 60) * .45, .06 + Math.min(1, h / 60) * .2);
+    maquete = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1).translate(0, .5, 0), new THREE.MeshBasicMaterial({ transparent: true, opacity: .9 }), quadras.length);
+    quadras.forEach(([, , h], i) => maquete.setColorAt(i, cor(h)));
+    assentarMaquete(); maquete.userData.t0 = performance.now() / 1000; maquete.scale.y = .02; maquete.renderOrder = 2; g.add(maquete);
+  }
   const aplicarModo = () => { gLent.visible = modo === 'completo' || modo === 'lentidao'; gPontos.visible = modo === 'completo' || modo === 'eventos'; };
   const cam = P.cam, look = v3(0, 0, 0), up = v3(0, 1, 0);
   let t0 = null;
   const self = { g, U, city: true, finished: false, tag: `HOLO · <b>trânsito</b> · são paulo agora · TOMTOM`,
     get camadas() { return [['completo', 'Completo', modo === 'completo'], ['limpo', 'Limpo', modo === 'limpo'], ['lentidao', 'Só lentidão', modo === 'lentidao'],
-      ['eventos', 'Interdições e eventos', modo === 'eventos'], ['|'], ['3d', 'Prédios 3D', com3d], ['relevo', 'Relevo', comRelevo]]; },
+      ['eventos', 'Interdições e eventos', modo === 'eventos'], ['|'], ['3d', 'Prédios 3D (de perto)', com3d], ['relevo', 'Relevo', comRelevo], ['|'],
+      ...Object.entries(NOMES_ZONA).map(([k, n]) => ['z:' + k, n, zona === k])]; },
+    zonaAtual: () => zona,
     camada(id) {
       if (['completo', 'limpo', 'lentidao', 'eventos'].includes(id)) { modo = id; aplicarModo(); }
       else if (id === '3d') { com3d = !com3d; ligar3d(); }
       else if (id === 'relevo') { comRelevo = !comRelevo; if (comRelevo) ligarRelevo(); else assentar(); }
+      else if (id.startsWith('z:')) { const n = id.slice(2); if (zona === n) { zona = null; avisoZona = ''; if (maquete) { g.remove(maquete); maquete.geometry.dispose(); maquete.material.dispose(); maquete = null; } } else ligarZona(n); }
+      else if (id.startsWith('zona-atualizar:')) { if (zona === id.slice(15)) ligarZona(zona, false); }
+      else if (id === '3d-atualizar') { if (com3d) ligar3d(); }
     },
     frame: (t, dt, h) => {
     if (t0 === null) t0 = t; const tc = t - t0, vis = h.vis;
@@ -147,6 +178,7 @@ export async function criar(T) {
     for (const m of fitas) { m.uniforms.uOpacity.value = vis * ease((tc - .8) / 1.2); m.uniforms.uWidth.value = larg; }
     PU.uOpacity.value = vis * ease((tc - 1.2) / 1.2); PU.uSize.value = P.celular ? 9 : 12;
     if (predios) predios.scale.y = .02 + .98 * ease((t - predios.userData.t0) / 1.6);
+    if (maquete) maquete.scale.y = .02 + .98 * ease((t - maquete.userData.t0) / 1.8);
     if (com3d && regiao && t - revisao > 1.2) {
       revisao = t;
       const d = P.cam.position.distanceTo(P.alvo), r = Math.max(800, Math.min(4500, d * Math.tan(THREE.MathUtils.degToRad(P.cam.fov / 2)) * Math.max(1, P.cam.aspect)));
@@ -168,7 +200,7 @@ export async function criar(T) {
     }
     c2.globalAlpha = h.vis * .85; c2.font = `500 10px ${mono}`; c2.fillStyle = '#c9ced8';
     const r = T.resumo || {}, partes = ['lentidão', 'via interditada', 'acidente', 'obras', 'alagamento'].filter((k) => r[k]).map((k) => `${r[k]} ${k.toUpperCase()}`);
-    c2.fillText(`SÃO PAULO · ${partes.join(' · ') || 'SEM OCORRÊNCIAS'} · ${T.medido}${T.mapa === 'baixando' ? ' · BAIXANDO O MAPA DA CIDADE…' : ''}${aviso3d ? ' · ' + aviso3d.toUpperCase() : ''}`, S.x + 12, S.y + S.h - 14);
+    c2.fillText(`SÃO PAULO · ${partes.join(' · ') || 'SEM OCORRÊNCIAS'} · ${T.medido}${T.mapa === 'baixando' ? ' · BAIXANDO O MAPA DA CIDADE…' : ''}${aviso3d ? ' · ' + aviso3d.toUpperCase() : ''}${avisoZona ? ' · ' + avisoZona.toUpperCase() : ''}`, S.x + 12, S.y + S.h - 14);
     c2.restore();
   } };
   return self;

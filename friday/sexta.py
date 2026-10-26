@@ -287,7 +287,7 @@ def predios_regiao(x: float, z: float, raio: float = 1500, leve: bool = False) -
     if falta:
         if not mapa.disponivel():
             return {"mapa": "indisponivel", "predios": []}
-        mapa.baixar(ks, lambda: orbit.publish("sexta", cena="transito", predios=True))
+        mapa.baixar(ks, lambda: orbit.publish("sexta", cena="transito", mapa=True, predios=True))
         if len(falta) == len(ks):
             return {"mapa": "baixando", "predios": []}
     feitos = [k for k in ks if k not in falta]
@@ -295,6 +295,50 @@ def predios_regiao(x: float, z: float, raio: float = 1500, leve: bool = False) -
     # em círculo (o quadrado da busca virava um "bloquinho"); os mais perto do centro primeiro, até o limite
     dentro = [b for b in m["predios"] if math.hypot(b["p"][0][0] - x, b["p"][0][1] - z) <= raio]
     return {"mapa": "baixando" if falta else "pronto", "predios": dentro, "centro": [round(x), round(z)], "raio": raio}
+
+
+# Zonas de SP (aproximadas, lat0, lon0, lat1, lon1): o 3D por região é uma maquete de quadras com a altura média
+ZONAS = {"centro": (-23.580, -46.680, -23.520, -46.600), "norte": (-23.525, -46.760, -23.390, -46.560),
+         "sul": (-23.790, -46.780, -23.580, -46.620), "leste": (-23.630, -46.600, -23.480, -46.370),
+         "oeste": (-23.640, -46.820, -23.520, -46.680)}
+_zonas: dict = {}  # nome -> (ladrilhos prontos, resposta)
+
+
+def zona(nome: str, leve: bool = False) -> dict:
+    """Maquete de uma zona: quadras de 200 m com a altura média e a ocupação dos prédios (do cache de ladrilhos).
+    Os ladrilhos que faltam baixam em segundo plano (uma consulta só), e a tela é avisada ao terminar."""
+    from . import mapa, orbit
+    if nome not in ZONAS:
+        return {"erro": "zona desconhecida"}
+    la0, lo0, la1, lo1 = ZONAS[nome]
+    ks = [(a, b) for a in range(math.floor(la0 / mapa.T), math.floor(la1 / mapa.T) + 1) for b in range(math.floor(lo0 / mapa.T), math.floor(lo1 / mapa.T) + 1)]
+    falta = mapa.faltando(ks)
+    if falta and mapa.disponivel():
+        mapa.baixar(ks, lambda: orbit.publish("sexta", cena="transito", mapa=True, zona=nome), bloco=16)
+    prontos = [k for k in ks if k not in falta]
+    kx, ky = 111320 * math.cos(math.radians(SE[0])), 110540
+    cx, cz = ((lo0 + lo1) / 2 - SE[1]) * kx, -((la0 + la1) / 2 - SE[0]) * ky
+    hit = _zonas.get(nome)
+    if not hit or hit[0] != len(prontos):
+        import json
+        C = 200
+        celulas: dict = {}   # (i, j) -> [área ocupada, soma altura×área, maior altura]
+        for k in prontos:
+            try:
+                d = json.loads(mapa._arq(k).read_text(encoding="utf-8"))
+            except (OSError, ValueError):
+                continue
+            for b in d["predios"]:
+                p = [((lo - SE[1]) * kx, -(la - SE[0]) * ky) for lo, la in b["p"]]
+                area = abs(sum(p[i][0] * p[i - 1][1] - p[i - 1][0] * p[i][1] for i in range(len(p)))) / 2
+                h = b["h"] or 7
+                c = celulas.setdefault((int(p[0][0] // C), int(p[0][1] // C)), [0.0, 0.0, 0.0])
+                c[0] += area; c[1] += h * area; c[2] = max(c[2], h)
+        quadras = [[i * C + C / 2, j * C + C / 2, round(s / a, 1), round(min(1, a / (C * C)), 2), round(m)] for (i, j), (a, s, m) in celulas.items() if a > 300]
+        hit = _zonas[nome] = (len(prontos), quadras)
+    return {"zona": nome, "centro": [round(cx), round(cz)], "largura": round(max((lo1 - lo0) * kx, (la1 - la0) * ky)), "quadra": 200,
+            "quadras": hit[1] if not leve else [q for q in hit[1] if q[3] > .15], "pedacos": [len(prontos), len(ks)],
+            "mapa": "baixando" if falta and mapa.disponivel() else "pronto" if not falta else "indisponivel"}
 
 
 def relevo(n: int = 96) -> dict:
