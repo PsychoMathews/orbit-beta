@@ -61,6 +61,16 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: var(--bg); c
 #filtros button:hover { color: var(--fg); }
 #filtros button.on { color: #000; background: var(--energy); box-shadow: none; }
 #filtros .sep { width: 1px; background: var(--line); margin: 2px 4px; }
+/* grupos de filtros do mapa: a pílula abre um menu por baixo */
+#filtros .grupo { position: relative; display: flex; }
+#filtros .grupo > button i { font-style: normal; opacity: .7; margin-left: 2px; }
+#filtros .grupo.aberto > button { color: var(--fg); box-shadow: inset 0 0 0 1px var(--energy); }
+#filtros .menu { display: none; position: absolute; top: calc(100% + 6px); left: 0; flex-direction: column; gap: 3px; min-width: 170px; padding: 6px; border-radius: 12px;
+  background: rgba(10,11,16,.94); box-shadow: inset 0 0 0 1px var(--line), 0 12px 30px rgba(0,0,0,.5); backdrop-filter: blur(10px); z-index: 6; }
+#filtros .grupo.aberto .menu { display: flex; }
+#filtros .menu button { border-radius: 8px; text-align: left; width: 100%; box-shadow: none; background: transparent; }
+#filtros .menu button:hover { background: rgba(255,255,255,.07); }
+#filtros .menu button.on { background: var(--energy); }
 .esqueleto { height: 13px; border-radius: 4px; margin: 0 0 10px; background: linear-gradient(90deg, rgba(255,255,255,.05), rgba(255,154,46,.16), rgba(255,255,255,.05)); background-size: 200% 100%; animation: brilho 1.2s linear infinite; }
 @keyframes brilho { to { background-position: -200% 0; } }
 /* faixa de mercado (notícias): Bitcoin, dólar, euro, Ibovespa */

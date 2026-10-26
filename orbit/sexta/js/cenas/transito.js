@@ -312,11 +312,19 @@ export async function criar(T) {
   const cam = P.cam, look = v3(0, 0, 0), up = v3(0, 1, 0);
   let t0 = null;
   const self = { g, U, city: true, chao: alturaEm, finished: false, tag: `HOLO · <b>trânsito</b> · são paulo agora · TOMTOM`,
-    get camadas() { return [['completo', 'Completo', modo === 'completo'], ['limpo', 'Limpo', modo === 'limpo'], ['lentidao', 'Só lentidão', modo === 'lentidao'],
-      ['eventos', 'Interdições e eventos', modo === 'eventos'], ['|'], ['cidade3d', 'Cidade 3D', cidade3d], ['relevo', 'Relevo', comRelevo], ['|'],
-      ...Object.entries(NOMES_ZONA).map(([k, n]) => ['z:' + k, n, zona === k]), ['|'],
-      ...(lugares && lugares.voce ? [['p:voce', 'Você', mostrarPin.voce]] : []), ...(lugares && lugares.casa ? [['p:casa', 'Casa', mostrarPin.casa]] : []),
-      ...(lugares && lugares.trabalho ? [['p:trabalho', 'Trabalho', mostrarPin.trabalho]] : []), ...(lugares && lugares.marcas && lugares.marcas.length ? [['p:marcas', 'Marcas', mostrarPin.marcas]] : [])]; },
+    // filtros em grupos (uma linha de pílulas; cada grupo abre um menu): vista, 3D, relevo, zonas, lugares, trajeto
+    get grupos() {
+      const V = [['completo', 'Completo'], ['limpo', 'Limpo'], ['lentidao', 'Só lentidão'], ['eventos', 'Interdições e eventos']];
+      const L = [...(lugares && lugares.voce ? [['p:voce', 'Você', mostrarPin.voce]] : []), ...(lugares && lugares.casa ? [['p:casa', 'Casa', mostrarPin.casa]] : []),
+        ...(lugares && lugares.trabalho ? [['p:trabalho', 'Trabalho', mostrarPin.trabalho]] : []), ...(lugares && lugares.marcas && lugares.marcas.length ? [['p:marcas', 'Marcas', mostrarPin.marcas]] : [])];
+      return [
+        { id: 'vista', rotulo: 'Vista', um: true, itens: V.map(([k, n]) => [k, n, modo === k]) },
+        { id: 'cidade3d', rotulo: 'Cidade 3D', on: cidade3d }, { id: 'relevo', rotulo: 'Relevo', on: comRelevo },
+        { id: 'zonas', rotulo: 'Zonas', um: true, itens: Object.entries(NOMES_ZONA).map(([k, n]) => ['z:' + k, n, zona === k]) },
+        ...(L.length ? [{ id: 'lugares', rotulo: 'Lugares', itens: L }] : []),
+        { id: 'trajeto', rotulo: 'Trajeto', itens: [['r:casa>trabalho', 'Casa → trabalho', false], ['r:trabalho>casa', 'Trabalho → casa', false]] },
+      ];
+    },
     marcar(m) {   // ela marcou um lugar: pin e câmera lá (de perto, os ladrilhos sobem os prédios)
       lugares ||= { marcas: [] };
       lugares.marcas = [...(lugares.marcas || []).filter((k) => k.nome.toLowerCase() !== m.nome.toLowerCase()), m];

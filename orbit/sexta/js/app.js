@@ -431,8 +431,10 @@ $('#euFechar').addEventListener('click', (e) => { e.stopPropagation(); mostrar('
 
 // ---------- Filtros da cena (chips no topo do palco) ----------
 const CATEGORIAS = [['para você', 'Para você'], ['', 'Principais'], ['tecnologia inteligência artificial', 'Tecnologia e IA'], ['política Brasil', 'Política'], ['economia', 'Economia'], ['entretenimento', 'Entretenimento']];
+let grupoAberto = null;   // o grupo de filtros do mapa com o menu aberto
 function mostrarFiltros(nome, d, extra) {
   const nav = $('#filtros'); let html = '';
+  if (nome !== 'transito') grupoAberto = null;
   if (nome === 'noticias') {
     const tema = (extra && extra.tema) || '';
     html = CATEGORIAS.map(([t, r]) => `<button type="button" data-tema="${esc(t)}" class="${t === tema ? 'on' : ''}">${r}</button>`).join('');
@@ -442,16 +444,26 @@ function mostrarFiltros(nome, d, extra) {
     html = `<button type="button" data-cena="transito">‹ Mapa da cidade</button><span class="sep"></span>`
       + `<button type="button" data-rota="casa>trabalho" class="${o === 'casa' && de === 'trabalho' ? 'on' : ''}">Casa → trabalho</button>`
       + `<button type="button" data-rota="trabalho>casa" class="${o === 'trabalho' && de === 'casa' ? 'on' : ''}">Trabalho → casa</button>`;
-  } else if (nome === 'transito' && atual && atual.camadas) {
-    html = atual.camadas.map(([id, r, on]) => id === '|' ? '<span class="sep"></span>' : `<button type="button" data-camada="${id}" class="${on ? 'on' : ''}">${r}</button>`).join('')
-      + '<span class="sep"></span><button type="button" data-rota="casa>trabalho">Casa → trabalho</button><button type="button" data-rota="trabalho>casa">Trabalho → casa</button>';
+  } else if (nome === 'transito' && atual && atual.grupos) {
+    // uma linha: pílulas simples ligam/desligam; as de grupo abrem um menu (a escolhida vira o rótulo da pílula)
+    html = atual.grupos.map((gr) => {
+      if (!gr.itens) return `<button type="button" data-camada="${gr.id}" class="${gr.on ? 'on' : ''}">${gr.rotulo}</button>`;
+      const ligados = gr.itens.filter(([, , on]) => on), rot = gr.um && ligados.length ? ligados[0][1] : gr.rotulo + (ligados.length ? ` · ${ligados.length}` : '');
+      return `<span class="grupo${grupoAberto === gr.id ? ' aberto' : ''}" data-grupo="${gr.id}"><button type="button" class="${ligados.length ? 'on' : ''}" data-abre="${gr.id}">${esc(rot)} <i>▾</i></button>`
+        + `<span class="menu">${gr.itens.map(([id, r, on]) => `<button type="button" data-camada="${id}" class="${on ? 'on' : ''}">${esc(r)}</button>`).join('')}</span></span>`;
+    }).join('');
   }
   nav.innerHTML = html; nav.hidden = !html;
 }
+document.addEventListener('pointerdown', (e) => { if (grupoAberto && !e.target.closest('#filtros')) { grupoAberto = null; if (atual && !atual.out && atual.nome === 'transito') mostrarFiltros('transito'); } });   // clicar fora fecha o menu
 $('#filtros').addEventListener('click', (e) => {
   const b = e.target.closest('button'); if (!b) return; e.stopPropagation();
   if (b.dataset.tema !== undefined) mostrar('noticias', { tema: b.dataset.tema });
-  else if (b.dataset.camada && atual && atual.camada) { atual.camada(b.dataset.camada); mostrarFiltros('transito'); }
+  else if (b.dataset.abre) { grupoAberto = grupoAberto === b.dataset.abre ? null : b.dataset.abre; mostrarFiltros('transito'); }
+  else if (b.dataset.camada && b.dataset.camada.startsWith('r:')) { const [o, d] = b.dataset.camada.slice(2).split('>'); mostrar('rota', { origem: o, destino: d }); }
+  else if (b.dataset.camada && atual && atual.camada) { atual.camada(b.dataset.camada);
+    const gr = b.closest('.grupo'); if (gr && (atual.grupos || []).find((x) => x.id === gr.dataset.grupo && x.um)) grupoAberto = null;   // escolha única: o menu fecha
+    mostrarFiltros('transito'); }
   else if (b.dataset.rota) { const [o, d] = b.dataset.rota.split('>'); mostrar('rota', { origem: o, destino: d }); }
   else if (b.dataset.cena) mostrar(b.dataset.cena);
 });
