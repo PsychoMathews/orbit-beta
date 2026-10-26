@@ -13,6 +13,7 @@ export const PENSAR = {
   treino: { nome: 'CEREBELO', regioes: ['Cerebelo'] },
   urgente: { nome: 'AMÍGDALA', regioes: ['Amigdala'] },
   humor: { nome: 'ÍNSULA', regioes: ['Insula'] },
+  noticias: { nome: 'TEMPORAL · PRÉ-FRONTAL', regioes: ['Lobo_temporal', 'PFC'] },
 };
 const CVERT = `uniform float uSize; varying float vFl;
   void main() { vFl = fract(sin(dot(position.xyz * 1191.7, vec3(12.9898, 78.233, 37.719))) * 43758.5453);

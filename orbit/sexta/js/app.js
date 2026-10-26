@@ -9,6 +9,7 @@ import { preCarregar } from './modelos.js';
 import { C, medir, desenhar, soltar } from './camada2d.js';
 import * as dados from './dados.js';
 import { montarAgenda } from './cenas/agenda.js';
+import { temaDaFala } from './cenas/noticias.js';
 import * as pip from './pip.js';
 
 const $ = (s) => document.querySelector(s);
@@ -17,6 +18,7 @@ const CENAS = {
   agenda: () => import('./cenas/agenda.js'), musica: () => import('./cenas/musica.js'), relogio: () => import('./cenas/relogio.js'),
   rota: () => import('./cenas/rota.js'), treino: () => import('./cenas/treino.js'),
   cerebro: () => import('./cenas/cerebro.js'), rosto: () => import('./cenas/rosto.js'), eu: () => import('./cenas/eu.js'),
+  noticias: () => import('./cenas/noticias.js'),
 };
 const VOLTA_AO_ORBE = 60;   // segundos com a cena terminada e parada até ela recolher e o orbe voltar
 let nomeAssistente = 'ORBIT', alvoEnergia = .7;   // o nome vem do bot (assistente.json), no "hello"
@@ -49,6 +51,7 @@ async function dadosDa(nome, extra) {
     ultimaRota = q; return dados.obter('sexta/rota', q); }
   if (nome === 'treino') return dados.obter('sexta/treino');
   if (nome === 'eu') return dados.obter('sexta/eu');
+  if (nome === 'noticias') return dados.obter('sexta/noticias', { tema: (extra && extra.tema) || '' });
   return extra || { agora: new Date() };
 }
 
@@ -126,6 +129,13 @@ palco.addEventListener('pointermove', (e) => {
   giro.pitch = Math.max(-1.2, Math.min(1.2, giro.pitch)); giro.zoom = Math.max(.3, Math.min(3, giro.zoom));
 });
 const soltarToque = (e) => { toques.delete(e.pointerId); if (!toques.size) palco.style.cursor = ''; };
+palco.addEventListener('pointerdown', (e) => { palco.clique = { x: e.clientX, y: e.clientY }; });
+palco.addEventListener('pointerup', (e) => {   // clique sem arrastar: a cena pode reagir (ex.: abrir a notícia)
+  const c = palco.clique; palco.clique = null;
+  if (!c || Math.hypot(e.clientX - c.x, e.clientY - c.y) > 6 || !atual || atual.out || !atual.clicar) return;
+  const r = palco.getBoundingClientRect(), link = atual.clicar(new THREE.Vector2((e.clientX - r.left) / r.width * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1));
+  if (link && /^https?:\/\//.test(link)) window.open(link, '_blank', 'noopener');
+});
 palco.addEventListener('pointerup', soltarToque); palco.addEventListener('pointercancel', soltarToque);
 palco.addEventListener('wheel', (e) => { e.preventDefault(); giro.zoom = Math.max(.3, Math.min(3, giro.zoom * Math.exp(e.deltaY * .0012))); }, { passive: false });
 palco.addEventListener('dblclick', zerarGiro);
@@ -175,6 +185,9 @@ function preencher(nome, d) {
     desenharMini();
     clearTimeout(preencher.mapa);   // mapa baixando: confere de novo daqui a pouco (caso o aviso de pronto se perca)
     if (R.mapa === 'baixando') preencher.mapa = setTimeout(() => { if (cenaPedida === 'rota') mostrar('rota', { ...ultimaRota, refazer: true }); }, 45000);
+  } else if (nome === 'noticias') {
+    $('#nTitulo').textContent = d.tema ? `Notícias · ${d.tema}` : 'Notícias · principais de hoje'; $('#nHora').textContent = d.medido || '';
+    $('#nLista').innerHTML = (d.itens || []).slice(0, 6).map((n) => `<a href="${esc(n.link)}" target="_blank" rel="noopener">${n.imagem ? `<img src="${n.imagem}" alt="">` : ''}<span>${esc(n.titulo)}<small>${esc(n.fonte)} · ${esc(n.quando)}</small></span></a>`).join('') || '<div class="sub">nada encontrado</div>';
   } else if (nome === 'eu') {
     painelEu(d);
   } else if (nome === 'treino') {
@@ -238,7 +251,7 @@ const PALAVRAS = [[/\bsobre mim\b|\bo que voc[eê] sabe (de|sobre) mim|\bmeu (pe
   [/\bagenda\b|\bcompromisso|\breuni[aã]o\b|\bo que (eu )?tenho\b/i, 'agenda'], [/\btr[aâ]nsito\b|\btrajeto\b|\bquanto tempo .* (at[eé]|pra|para)(?![a-zà-ú])/i, 'rota'],
   [/\bm[uú]sica\b|\btocando\b|\bspotify\b/i, 'musica']];
 // enquanto ela pensa: o cérebro, com a região da tarefa acesa (pela pergunta)
-const TAREFAS = [[/agenda|compromisso|reuni|amanh[aã]|hoje/i, 'agenda'], [/m[uú]sica|tocando|spotify/i, 'musica'], [/tr[aâ]nsito|rota|trajeto|chegar|caminho/i, 'rota'],
+const TAREFAS = [[/not[ií]cia|manchete/i, 'noticias'], [/agenda|compromisso|reuni|amanh[aã]|hoje/i, 'agenda'], [/m[uú]sica|tocando|spotify/i, 'musica'], [/tr[aâ]nsito|rota|trajeto|chegar|caminho/i, 'rota'],
   [/treino|academia|m[uú]scul/i, 'treino'], [/urgente|r[aá]pido|socorro/i, 'urgente'], [/foto|imagem|v[ií]deo|print/i, 'imagem'], [/triste|feliz|cansad|ansios|humor/i, 'humor']];
 let dicaEm = 0, legendaTimer = 0, oQueEleDisse = '', cenaDoPedido = null;
 function legenda(texto, quem) {
@@ -259,7 +272,8 @@ function evento(ev) {
     if (ev.state === 'thinking') pip.pensar((TAREFAS.find(([re]) => re.test(oQueEleDisse)) || [0, 'agenda'])[1]);   // o cérebro do canto acende
     if (ev.state === 'idle') pip.descansar(4); }
   else if (ev.type === 'level') alvoEnergia = .8 + Math.min(1.6, (ev.value || 0) * 1.8);
-  else if (ev.type === 'heard') { legenda(ev.text || '', 'eu'); oQueEleDisse = ev.text || ''; const c = PALAVRAS.find(([re]) => re.test(oQueEleDisse)); cenaDoPedido = c ? c[1] : null; }
+  else if (ev.type === 'heard') { legenda(ev.text || '', 'eu'); oQueEleDisse = ev.text || ''; const c = PALAVRAS.find(([re]) => re.test(oQueEleDisse)); cenaDoPedido = c ? c[1] : null;
+    if (/\bnot[ií]cias?\b|\bmanchetes?\b/i.test(oQueEleDisse)) { cenaDoPedido = null; mostrar('noticias', { tema: temaDaFala(oQueEleDisse) }); } }
   else if (ev.type === 'reply') {   // a resposta chegou: a cena do assunto (se a ferramenta já não trouxe), senão o cérebro recolhe
     legenda(ev.text || ''); setTimeout(sincronizarAgenda, 4000);   // a agenda do Google leva uns segundos para refletir
     if (Date.now() - dicaEm > 30000 && cenaDoPedido) mostrar(cenaDoPedido);
@@ -397,7 +411,7 @@ document.querySelectorAll('.card').forEach((c) => { c.tabIndex = 0; c.addEventLi
 $('#dock').addEventListener('click', (e) => { const b = e.target.closest('button[data-cena]'); if (b) mostrar(b.dataset.cena); });
 addEventListener('keydown', (e) => {
   if (e.target.closest && e.target.closest('input, textarea') || e.ctrlKey || e.metaKey || e.altKey) return;
-  const k = { 1: 'agenda', 2: 'musica', 3: 'relogio', 4: 'rota', 5: 'treino', 6: 'cerebro', 7: 'rosto', 8: 'eu', 0: 'orbe' }[e.key];
+  const k = { 1: 'agenda', 2: 'musica', 3: 'relogio', 4: 'rota', 5: 'treino', 6: 'cerebro', 7: 'rosto', 8: 'eu', 9: 'noticias', 0: 'orbe' }[e.key];
   if (e.key === ' ') { e.preventDefault(); falar(); }
   else if (e.key === 'Enter') { e.preventDefault(); $('#falaTexto').focus(); }
   else if (k) mostrar(k);

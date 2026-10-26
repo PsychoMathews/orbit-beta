@@ -110,6 +110,66 @@ def eu() -> dict:
     }
 
 
+# ---------- Notícias ----------
+
+_noticias: dict = {}  # tema -> (quando, resposta)
+
+
+def noticias(tema: str = "") -> dict:
+    """Manchetes do Bing Notícias (RSS, pt-BR): {tema, itens:[{titulo, resumo, fonte, quando, link, imagem}]}.
+    Sem tema: as principais do dia. A imagem vem embutida (data:) para virar textura no holograma sem esbarrar em CORS."""
+    import base64
+    import html as H
+    import xml.etree.ElementTree as ET
+    from concurrent.futures import ThreadPoolExecutor
+    from email.utils import parsedate_to_datetime
+    from urllib.parse import parse_qs, urlparse
+    chave = tema.strip().lower()
+    hit = _noticias.get(chave)
+    if hit and time.time() - hit[0] < 600:
+        return hit[1]
+    params = {"format": "rss", "setmkt": "pt-BR", "setlang": "pt-BR", "q": tema.strip() or "Brasil",
+              "qft": 'sortbydate="1"'}   # mais recentes primeiro (sem isso vêm matérias de meses atrás)
+    try:
+        r = httpx.get("https://www.bing.com/news/search", params=params,
+                      headers={"User-Agent": "Mozilla/5.0"}, timeout=15, follow_redirects=True)
+        raiz = ET.fromstring(r.content)
+    except Exception as e:
+        log.warning("Notícias falharam: %s", e)
+        return {"tema": tema, "itens": [], "erro": "não consegui buscar as notícias agora"}
+    itens = []
+    for it in raiz.iter("item"):
+        campo = lambda nome: next((c.text or "" for c in it if c.tag.split("}")[-1] == nome), "")
+        link = campo("link")
+        link = parse_qs(urlparse(link).query).get("url", [link])[0]   # o Bing manda um link de redirecionamento
+        try:
+            quando = parsedate_to_datetime(campo("pubDate")).astimezone(TZ).strftime("%d/%m %H:%M")
+        except Exception:
+            quando = ""
+        img = campo("Image")
+        itens.append({"titulo": H.unescape(campo("title")).strip(), "resumo": H.unescape(campo("description")).strip()[:280],
+                      "fonte": H.unescape(campo("Source")), "quando": quando, "link": link,
+                      "imagem": (img + "&w=640&h=360&c=14") if img else ""})
+        if len(itens) >= 8:
+            break
+    def baixar(item):
+        if not item["imagem"]:
+            return
+        try:
+            b = httpx.get(item["imagem"], headers={"User-Agent": "Mozilla/5.0"}, timeout=10, follow_redirects=True)
+            if b.status_code == 200 and b.headers.get("content-type", "").startswith("image/"):
+                item["imagem"] = f"data:{b.headers['content-type'].split(';')[0]};base64,{base64.b64encode(b.content).decode()}"
+                return
+        except Exception:
+            pass
+        item["imagem"] = ""
+    with ThreadPoolExecutor(8) as ex:
+        list(ex.map(baixar, itens))
+    out = {"tema": tema.strip(), "itens": itens, "medido": datetime.now(TZ).strftime("%H:%M")}
+    _noticias[chave] = (time.time(), out)
+    return out
+
+
 # ---------- Música ----------
 
 def musica() -> dict:
