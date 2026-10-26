@@ -91,7 +91,7 @@ def trechos(text: str) -> list[tuple[str, str]]:
 # O modelo lê dígitos errado ("182" saiu "mil oitocentos e dois"), então tudo vira palavra antes de ir para ele:
 # horas (7h30, 07:30), porcentagem, decimais com vírgula, milhares com ponto, ordinais curtos (1º) e inteiros.
 _UNI = ["zero", "um", "dois", "três", "quatro", "cinco", "seis", "sete", "oito", "nove", "dez", "onze", "doze", "treze",
-        "catorze", "quinze", "dezesseis", "dezessete", "dezoito", "dezenove"]
+        "quatorze", "quinze", "dezesseis", "dezessete", "dezoito", "dezenove"]
 _DEZ = ["", "", "vinte", "trinta", "quarenta", "cinquenta", "sessenta", "setenta", "oitenta", "noventa"]
 _CEN = ["", "cento", "duzentos", "trezentos", "quatrocentos", "quinhentos", "seiscentos", "setecentos", "oitocentos", "novecentos"]
 _ORD = ["", "primeiro", "segundo", "terceiro", "quarto", "quinto", "sexto", "sétimo", "oitavo", "nono", "décimo"]

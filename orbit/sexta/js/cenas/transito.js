@@ -406,7 +406,8 @@ export async function criar(T) {
     if (fila.length && montarPedaco(fila[0])) fila.shift();   // um pedaço de ladrilho por quadro (sem travar a tela)
     if (maquete) maquete.scale.y = .02 + .98 * ease((t - maquete.userData.t0) / 1.8);
     if (t - revisao > .4) { revisao = t; revisar(); }
-    if (voarPara && P.voar) { P.voar(voarPara.x, voarPara.z, 1600); voarPara = null; }
+    self.intro = tc < 7.8;   // a câmera ainda está descendo e inclinando: voos esperam
+    if (voarPara && P.voar && !self.intro) { P.voar(voarPara.x, voarPara.z, 1600); voarPara = null; }
     if (performance.now() - lugaresEm > 60000) lerLugares();   // a posição do celular muda
     { const V = vista(), r = Math.max(14, V.d * .011);
       for (const p of pins) { const on = p.tipo === 'via' ? true : p.tipo === 'marca' ? !marcasOff.has(p.nome.toLowerCase()) : mostrarPin[p.tipo]; p.g.visible = on; if (!on) continue;
@@ -431,7 +432,8 @@ export async function criar(T) {
     }
     const alto = Math.max(14, vista().d * .011) * 7, caixas = [];
     for (const p of pins) { if (!p.g.visible) continue; const q = pr(p.x, p.z, alto); if (!q) continue;
-      while (caixas.some(([u, w]) => Math.abs(u - q[0]) < 120 && Math.abs(w - q[1]) < 20)) q[1] -= 20;   // pins juntos (você em casa): as etiquetas empilham
+      let sobe = 0; while (caixas.some(([u, w]) => Math.abs(u - q[0]) < 120 && Math.abs(w - q[1]) < 20)) { q[1] -= 20; sobe++; }   // pins juntos: as etiquetas empilham
+      if (sobe > 2) continue;   // mais que três no mesmo lugar: só os pins (a coluna se soltava do mapa)
       caixas.push([q[0], q[1]]);
       let txt = (p.nome || '').toUpperCase().slice(0, 30);
       if (p.tipo === 'voce' && lugares.voce && lugares.voce.quando) { const min = Math.round((Date.now() / 1000 - lugares.voce.quando) / 60); txt += min < 2 ? ' · AGORA' : min < 60 ? ` · HÁ ${min} MIN` : ` · HÁ ${Math.round(min / 60)} H`; }

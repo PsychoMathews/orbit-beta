@@ -88,6 +88,7 @@ export async function mostrar(nome, extra = null) {
     $('#credito').textContent = h.credito || '';
     mostrarFiltros(nome, d, extra);
     if (marcaPendente && h.marcar) { h.marcar(marcaPendente); marcaPendente = null; }
+    if (cameraPendente && nome === 'transito') { const f = cameraPendente; cameraPendente = null; setTimeout(f, 400); }   // depois do primeiro quadro
     if (nome === 'noticias') { preBuscar(d); faixaMercado(); } else $('#mercado').hidden = true;
   } catch (e) {
     if (meu !== pedido) return;
@@ -130,6 +131,7 @@ function desenharHolo(t, dt) {
   try {
     if (cam.view && cam.view.enabled) cam.clearViewOffset();   // só a cena que pede (o perfil) desloca o quadro
     atual.frame(t, dt, atual);
+    if (voarDepois && !atual.intro) { const v = voarDepois; voarDepois = null; P.voar(...v); }
     aplicarGiro();
     (atual.cam ||= new THREE.PerspectiveCamera()).copy(cam);   // a câmera desta cena, guardada para quando ela estiver saindo
     // Troca de cena: a que sai some com a câmera dela (com a da nova, o mapa de 40 km visto a 3 m vira um borrão
@@ -194,7 +196,10 @@ palco.addEventListener('wheel', (e) => {
   giro.px += (chao.x - alvo.x) * k; giro.pz += (chao.z - alvo.z) * k;
 }, { passive: false });
 palco.addEventListener('dblclick', (e) => { if (!doPainel(e)) zerarGiro(); });
+let voarDepois = null;   // voo pedido durante a entrada da cena: aplicado quando ela assenta
 P.voar = (x, z, largura) => {
+  if (atual && !atual.out && atual.intro) { voarDepois = [x, z, largura]; return; }
+  if (atual && atual.chao) giro.ah = atual.chao(x, z);   // o alvo já nasce na altura do chão (sem passar por baixo do relevo)
   const cam = P.cam, alvoCena = new THREE.Vector3(P.alvo.x - giro.ax, 0, P.alvo.z - giro.az);
   const base = cam.position.distanceTo(P.alvo) / Math.max(.001, giro.z), quer = largura / (2 * Math.tan(THREE.MathUtils.degToRad(cam.fov / 2))) * 1.05;
   giro.px = x - alvoCena.x; giro.pz = z - alvoCena.z; giro.zoom = Math.max(.002, Math.min(3, quer / base));
@@ -337,7 +342,7 @@ function legenda(texto, quem) {
   legendaTimer = setInterval(() => { if (i >= spans.length) return clearInterval(legendaTimer); spans[i++].classList.add('said'); }, 300);   // sem as marcas de tempo da voz: ~3 palavras/s
 }
 const ultimos = [];   // últimos eventos e trocas de cena (depuração: window.sexta.ultimos)
-let marcaPendente = null;
+let marcaPendente = null, cameraPendente = null;
 // a cena pede para redesenhar as pílulas (chegou a posição do celular, ela marcou um lugar)
 document.addEventListener('sexta:filtros', () => { if (atual && !atual.out && atual.nome === 'transito') mostrarFiltros('transito'); });
 function evento(ev) {
@@ -364,6 +369,15 @@ function evento(ev) {
     if (ev.predios && atual && atual.camada) atual.camada('3d-atualizar');
     if (ev.massa && atual && atual.camada) atual.camada('massa-atualizar');
     if (ev.vias && atual && atual.camada) atual.camada('vias-atualizar'); }
+  else if (ev.type === 'sexta' && ev.camera) {   // ela comanda a câmera: visão geral, zona, lugar, zoom
+    dicaEm = Date.now(); const c = ev.camera;
+    const aplicar = () => { if (!atual || atual.out) return;
+      if (c.acao === 'geral') zerarGiro();
+      else if (c.acao === 'aproximar' || c.acao === 'afastar') { mexeuEm = performance.now() / 1000; giro.zoom = Math.max(.002, Math.min(3, giro.zoom * (c.acao === 'aproximar' ? .45 : 2.2))); }
+      else if (c.acao === 'zona' && atual.camada) { atual.camada('z:' + c.zona); mostrarFiltros('transito'); }
+      else if (c.acao === 'lugar' && P.voar) P.voar(c.x, c.z, 1800); };
+    if (atual && !atual.out && (atual.nome === 'transito' || (atual.nome === 'rota' && c.acao !== 'zona'))) aplicar();
+    else { cameraPendente = aplicar; mostrar('transito'); } }
   else if (ev.type === 'sexta' && ev.marca_removida) { if (atual && !atual.out && atual.nome === 'transito' && atual.camada) { atual.camada('marca-removida'); mostrarFiltros('transito'); } }
   else if (ev.type === 'sexta' && ev.marca) {   // "marca a Avenida Paulista": pin no mapa da cidade e a câmera vai até lá
     dicaEm = Date.now();
