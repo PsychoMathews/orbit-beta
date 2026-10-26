@@ -82,15 +82,17 @@ def musica() -> dict:
                 imgs = (it.get("album") or {}).get("images") or (it.get("images") or [])
                 sp = {"titulo": it.get("name", ""), "artista": ", ".join(a["name"] for a in it.get("artists", [])) or (it.get("show") or {}).get("name", ""),
                         "album": (it.get("album") or {}).get("name", ""), "capa": imgs[0]["url"] if imgs else "", "tocando": bool(r.get("is_playing")),
-                        "pos": (r.get("progress_ms") or 0) / 1000, "dur": (it.get("duration_ms") or 0) / 1000, "app": "Spotify", "fonte": "spotify"}
+                        "pos": (r.get("progress_ms") or 0) / 1000, "dur": (it.get("duration_ms") or 0) / 1000, "app": "Spotify", "fonte": "spotify",
+                        "can": {"next": True, "previous": True, "pause": True, "seek": True}}
         except Exception:
             log.debug("Spotify indisponível para a tela", exc_info=True)
-    if sp and sp["tocando"]:
-        return sp
     m = nowplaying.now_playing()
-    if sp and not (m.get("title") and m.get("playing")):
+    if sp:   # o id da sessão do Spotify no Windows: é por ele que a barra pula (seek_to)
+        sessao = next((x for x in m.get("sessions") or [] if "spotify" in str(x.get("app", "")).lower()), {})
+        sp["id"] = sessao.get("id", "")
+    if sp and (sp["tocando"] or not (m.get("title") and m.get("playing"))):
         return sp
-    return {"titulo": m.get("title") or "", "artista": m.get("artist") or "", "album": m.get("album") or "", "capa": m.get("art") or "",
+    return {"id": m.get("id") or "", "can": m.get("can") or {},"titulo": m.get("title") or "", "artista": m.get("artist") or "", "album": m.get("album") or "", "capa": m.get("art") or "",
             "tocando": bool(m.get("playing")), "pos": m.get("position") or 0, "dur": m.get("duration") or 0, "app": m.get("app") or "", "fonte": "windows"}
 
 

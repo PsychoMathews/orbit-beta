@@ -23,20 +23,28 @@ const CFRAG = `uniform float uOpacity, uOn, uTime, uReveal; uniform vec3 uOff, u
     vec3 c = mix(uOff, uHot, uOn) * (1.0 + uOn * spark * 1.8);
     gl_FragColor = vec4(c, uOpacity * (0.35 + uOn * (0.6 + 0.8 * spark)) * smoothstep(0.5, 0.1, d)); }`;
 
-export async function criar({ tarefa = 'agenda' } = {}) {
-  const alvo = PENSAR[tarefa] || PENSAR.agenda, U = holoUniforms(0, 1), g = new THREE.Group();
-  const md = await modelo('cerebro'), { raiz } = md;
-  const cer = new THREE.Group(); cer.position.y = 1.35 - md.caixa.getCenter(v3(0, 0, 0)).y; cer.add(raiz); g.add(cer);
+// A nuvem do cérebro pronta para pintar: { cer (grupo, centro na altura y), regs: nome -> { uni, c } }. Usada pela
+// cena de tela cheia e pelo quadro fixo no canto do palco (pip.js).
+export async function nuvem(U, y = 1.35, tamanho = 1) {
+  const md = await modelo('cerebro'), { raiz } = md, g = new THREE.Group();
+  const cer = new THREE.Group(); cer.position.y = y - md.caixa.getCenter(v3(0, 0, 0)).y; cer.add(raiz); g.add(cer);
   g.updateMatrixWorld(true);
-  const regs = {}, ganho = P.celular ? 1.25 : 1;   // celular: um terço dos pontos, um pouco maiores
+  const regs = {}, ganho = (P.celular ? 1.25 : 1) * tamanho;   // celular: um terço dos pontos, um pouco maiores
   raiz.traverse((o) => {
     if (!o.isPoints) return;
-    const nome = o.name, uni = { uOpacity: { value: 0 }, uOn: { value: 0 }, uTime: U.uTime, uReveal: { value: 0 }, uSize: { value: (alvo.regioes.includes(nome) ? .011 : .0095) * ganho },
+    const nome = o.name, uni = { uOpacity: { value: 0 }, uOn: { value: 0 }, uTime: U.uTime, uReveal: { value: 0 }, uSize: { value: .0095 * ganho },
       uOff: { value: new THREE.Color(nome === 'Base' ? 0x8a919e : 0xc9d0dc) }, uHot: { value: new THREE.Color(0xff8a1e) } };
     o.material = new THREE.ShaderMaterial({ vertexShader: CVERT, fragmentShader: CFRAG, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, uniforms: uni });
     const c = new THREE.Box3().setFromObject(o).getCenter(v3(0, 0, 0));
-    regs[nome] = { uni, c: cer.worldToLocal(c.clone()) };
+    regs[nome] = { uni, c: cer.worldToLocal(c.clone()), ganho };
   });
+  return { g, cer, regs, credito: md.credito };
+}
+
+export async function criar({ tarefa = 'agenda' } = {}) {
+  const alvo = PENSAR[tarefa] || PENSAR.agenda, U = holoUniforms(0, 1);
+  const { g, cer, regs } = await nuvem(U);
+  for (const [nome, r] of Object.entries(regs)) if (alvo.regioes.includes(nome)) r.uni.uSize.value = .011 * r.ganho;
   g.add(pedestal(U, 1.0));
   const centro = v3(0, 0, 0); let n = 0; for (const r of alvo.regioes) if (regs[r]) { centro.add(regs[r].c); n++; } if (n) centro.divideScalar(n);
   const alvoW = v3(0, 0, 0); let t0 = null, escrita = 0;

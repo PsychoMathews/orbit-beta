@@ -9,6 +9,7 @@ import { preCarregar } from './modelos.js';
 import { C, medir, desenhar, soltar } from './camada2d.js';
 import * as dados from './dados.js';
 import { montarAgenda } from './cenas/agenda.js';
+import * as pip from './pip.js';
 
 const $ = (s) => document.querySelector(s);
 const celular = matchMedia('(pointer: coarse)').matches || Math.min(innerWidth, innerHeight) < 600;
@@ -34,7 +35,7 @@ function online(estado) {   // "SEXTA-FEIRA ● online": a Friday está ligada e
 }
 online(null);
 
-function medirTudo() { medir($('#fx'), $('#stage'), $('#voice')); ajustarTamanho(P.S.w, P.S.h); desenharMini(); }
+function medirTudo() { medir($('#fx'), $('#stage'), $('#voice')); ajustarTamanho(P.S.w, P.S.h); pip.medir(); desenharMini(); }
 addEventListener('resize', medirTudo);
 new ResizeObserver(medirTudo).observe($('#stage'));
 
@@ -150,10 +151,17 @@ function preencher(nome, d) {
     $('#aItens').innerHTML = d.itens.length ? d.itens.map((it) => `<div class="it${it.done ? ' done' : ''}"><b>${esc(it.h)}</b><div class="box"></div><span>${esc(it.t)}</span></div>`).join('')
       : '<div class="it"><span>Nada marcado.</span></div>';
   } else if (nome === 'musica') {
-    $('#mTrack').textContent = d.titulo || 'Nada tocando'; $('#mSub').textContent = [d.artista, d.album].filter(Boolean).join(' · ');
-    $('#mApp').textContent = (d.app || '').replace(/\.exe$/i, '').split(/[\\/.!]/).pop().toUpperCase().slice(0, 12);
-    const img = $('#mArt'); img.hidden = !d.capa; if (d.capa) img.src = d.capa;
-    $('#mProg').style.width = d.dur ? Math.min(100, (d.pos || 0) / d.dur * 100) + '%' : '0';
+    musica = { ...d, em: performance.now() };
+    const app = nomeDoApp(d.app);
+    $('#c-musica').style.setProperty('--marca', MARCA.find(([re]) => re.test(d.app || ''))?.[1] || '#c9ced8');
+    $('#mApp').textContent = app || 'Tocando agora'; $('#mPausa').textContent = d.titulo && !d.tocando ? ' · pausado' : '';
+    $('#mTrack').textContent = d.titulo || 'Nada tocando'; $('#mSub').textContent = [d.artista, d.album].filter(Boolean).join(' — ');
+    $('#mArt').style.backgroundImage = d.capa ? `url("${d.capa.replace(/"/g, '%22')}")` : '';
+    $('#mDur').textContent = d.dur ? mmss(d.dur) : ''; $('#mPlay').innerHTML = d.tocando ? ICONE.pause : ICONE.play;
+    const can = d.can || {};
+    for (const [a, ok] of [['previous', can.previous !== false], ['next', can.next !== false], ['seek_back', !!can.seek], ['seek_forward', !!can.seek]])
+      document.querySelector(`#c-musica [data-midia="${a}"]`).disabled = !ok;
+    barraMusica();
     $('#mNote').textContent = 'toca-discos: Mateusz Kołakowski (CC BY)';
   } else if (nome === 'rota') {
     const R = rotaCartao = d, km = (m) => (m / 1000).toFixed(m < 100000 ? 1 : 0).replace('.', ','), hm = (m) => m >= 60 ? `${Math.floor(m / 60)} h ${String(m % 60).padStart(2, '0')}` : `${m} min`;
@@ -215,9 +223,9 @@ async function sincronizarAgenda() {
 setInterval(sincronizarAgenda, 60000); setTimeout(sincronizarAgenda, 1000);
 // música aberta: acompanha a troca de faixa e o play/pause (a cena troca a capa sem refazer o aparelho)
 setInterval(async () => {
-  if (cenaPedida !== 'musica' || document.hidden) return;
+  if (document.hidden || (cenaPedida !== 'musica' && innerWidth < 900)) return;   // PC: o cartão fica sempre à vista
   try { const d = await dadosDa('musica'); preencher('musica', d); if (atual && atual.nome === 'musica' && !atual.out && atual.atualizar) await atual.atualizar(d); } catch {}
-}, 5000);
+}, 3000);
 
 // ---------- Friday ao vivo ----------
 const ESTADOS = { idle: 'pronta', listening: 'ouvindo', thinking: 'pensando', speaking: 'falando' };
@@ -243,7 +251,8 @@ function evento(ev) {
   if (ev.type === 'hello') { if (ev.assistente && ev.assistente.nome) { nomeAssistente = P.nome = ev.assistente.nome.toUpperCase(); $('#marca').textContent = nomeAssistente; document.title = ev.assistente.nome; } $('#state').textContent = ESTADOS[ev.state] || 'pronta';
     online(true); }
   else if (ev.type === 'state') { $('#state').textContent = ESTADOS[ev.state] || ev.state; alvoEnergia = ev.state === 'speaking' ? 1.4 : ev.state === 'thinking' ? 1.0 : .7;
-    if (ev.state === 'thinking' && Date.now() - dicaEm > 4000) mostrar('cerebro', { tarefa: (TAREFAS.find(([re]) => re.test(oQueEleDisse)) || [0, 'agenda'])[1] }); }
+    if (ev.state === 'thinking') pip.pensar((TAREFAS.find(([re]) => re.test(oQueEleDisse)) || [0, 'agenda'])[1]);   // o cérebro do canto acende
+    if (ev.state === 'idle') pip.descansar(4); }
   else if (ev.type === 'level') alvoEnergia = .8 + Math.min(1.6, (ev.value || 0) * 1.8);
   else if (ev.type === 'heard') { legenda(ev.text || '', 'eu'); oQueEleDisse = ev.text || ''; const c = PALAVRAS.find(([re]) => re.test(oQueEleDisse)); cenaDoPedido = c ? c[1] : null; }
   else if (ev.type === 'reply') {   // a resposta chegou: a cena do assunto (se a ferramenta já não trouxe), senão o cérebro recolhe
@@ -253,10 +262,29 @@ function evento(ev) {
     cenaDoPedido = null; }
   else if (ev.type === 'sexta' && ev.mapa) {   // o mapa 3D da região terminou de baixar: remonta o trajeto se ele está na tela
     if (cenaPedida === 'rota') mostrar('rota', { ...ultimaRota, refazer: true }); }
-  else if (ev.type === 'sexta' && CENAS[ev.cena]) { dicaEm = Date.now(); mostrar(ev.cena, ev.cena === 'rota' && ev.destino ? { destino: ev.destino, origem: ev.origem || '' } : null); }
+  else if (ev.type === 'sexta' && CENAS[ev.cena]) { dicaEm = Date.now(); pip.pensar(ev.cena); mostrar(ev.cena, ev.cena === 'rota' && ev.destino ? { destino: ev.destino, origem: ev.origem || '' } : null); }
   else if (ev.type === 'ponte') online(ev.ok ? true : false);
 }
 dados.ouvir(evento);
+
+// ---------- Player (como o do Orbit) ----------
+const MARCA = [[/spotify/i, '#1ed760'], [/youtube|chrome|edge|opera|firefox|brave/i, '#ff3040'], [/vlc/i, '#ff8800']];
+const ICONE = { play: $('#mPlay').innerHTML, pause: '<svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor"><path d="M8 5h3v14H8zM13 5h3v14h-3z"/></svg>' };
+const nomeDoApp = (a = '') => /spotify/i.test(a) ? 'Spotify' : /opera/i.test(a) ? 'Opera GX' : /chrome/i.test(a) ? 'Chrome' : /edge/i.test(a) ? 'Edge' : /firefox/i.test(a) ? 'Firefox' : a.replace(/\.exe$/i, '').split(/[\\/.!]/).pop();
+const mmss = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
+let musica = null;
+function barraMusica() {   // a barra anda sozinha entre uma leitura e outra
+  if (!musica || !musica.dur) { $('#mProg').style.width = '0'; $('#mPos').textContent = ''; return; }
+  const pos = Math.min(musica.dur, (musica.pos || 0) + (musica.tocando ? (performance.now() - musica.em) / 1000 : 0));
+  $('#mProg').style.width = (pos / musica.dur * 100) + '%'; $('#mPos').textContent = mmss(pos);
+}
+setInterval(barraMusica, 250);
+$('#mBarra').addEventListener('click', (e) => {
+  e.stopPropagation(); if (!musica || !musica.dur || !(musica.can || {}).seek || !musica.id) return;
+  const r = $('#mBarra').getBoundingClientRect(), pos = Math.max(0, Math.min(1, (e.clientX - r.left) / r.width)) * musica.dur;
+  musica = { ...musica, pos, em: performance.now() }; barraMusica();
+  dados.enviar('media/seek_to', { id: musica.id, position: pos }).catch(() => {});
+});
 
 // ---------- Falar com ela ----------
 // PC (janela do Orbit ou navegador no próprio PC): o mesmo microfone do Ctrl+Alt+F e a pergunta vai para o bot;
@@ -313,8 +341,10 @@ setInterval(() => { const m = gravando ? gravando.mede : somDela; if (m) alvoEne
 $('#fala').addEventListener('submit', (e) => { e.preventDefault(); const i = $('#falaTexto'); perguntar(i.value); i.value = ''; i.blur(); });
 $('#falaMic').addEventListener('click', falar);
 document.querySelector('#c-musica .ctl').addEventListener('click', async (e) => {
-  const b = e.target.closest('[data-midia]'); if (!b) return; e.stopPropagation();
-  await dados.enviar('media/' + b.dataset.midia).catch(() => {});
+  const b = e.target.closest('[data-midia]'); if (!b || b.disabled) return; e.stopPropagation();
+  if (b.dataset.midia === 'play_pause' && musica) { musica = { ...musica, pos: musica.pos + (musica.tocando ? (performance.now() - musica.em) / 1000 : 0), em: performance.now(), tocando: !musica.tocando };
+    $('#mPlay').innerHTML = musica.tocando ? ICONE.pause : ICONE.play; $('#mPausa').textContent = musica.tocando ? '' : ' · pausado'; }   // já mostra; o player confirma depois
+  await dados.enviar('media/' + b.dataset.midia, musica && musica.id ? { id: musica.id } : {}).catch(() => {});
   setTimeout(async () => { try { const d = await dadosDa('musica'); preencher('musica', d); if (atual && atual.nome === 'musica' && atual.atualizar) atual.atualizar(d); } catch {} }, 700);
 });
 
@@ -356,7 +386,7 @@ function quadro(now) {
   alvoEnergia += (.7 - alvoEnergia) * dt * .8;   // sem eventos de nível, a energia volta ao repouso
   P.energy += (alvoEnergia - P.energy) * .08;
   if (P.fx) { P.fx.globalCompositeOperation = 'source-over'; P.fx.clearRect(0, 0, C.W, C.H); }
-  if (P.ok) desenharHolo(now / 1000, dt);
+  if (P.ok) { desenharHolo(now / 1000, dt); pip.desenhar(now / 1000); }
   else if (atual) { descartar(atual.g); atual = null; }
   if (C.modo === 'word' && atual && !atual.out) soltar(true);
   desenhar(t, !!(atual && !atual.out), nomeAssistente);
@@ -364,7 +394,7 @@ function quadro(now) {
   requestAnimationFrame(quadro);
 }
 medirTudo();
-if (tem3d) preCarregar();
+if (tem3d) { preCarregar(); pip.iniciar().then(() => pip.medir()).catch((e) => console.warn('cérebro do canto', e)); }
 requestAnimationFrame(quadro);
 const inicial = (location.hash.match(/cena=(\w+)/) || [])[1];
 if (inicial) mostrar(inicial); else if (dados.modo === 'demo') mostrar('agenda');
