@@ -16,6 +16,7 @@ import base64
 import ctypes
 import hashlib
 import json
+import mimetypes
 import logging
 import os
 import re
@@ -39,6 +40,10 @@ PUSH_IDLE = int(os.getenv("MOBILE_PUSH_IDLE", "120"))
 PUSH_SUB = os.getenv("MOBILE_PUSH_SUB", "mailto:orbit@example.com")  # contato exigido pelo padrão de push
 WEB = APP_DIR / "orbit" / "mobile"
 SHARED = APP_DIR / "orbit" / "shared"
+SEXTA = APP_DIR / "orbit" / "sexta"  # tela holográfica 3D (a mesma página do PC; aqui com os modelos leves)
+# No Windows o tipo dos arquivos vem do registro (o .js pode virar text/plain e o navegador recusa o módulo).
+for _ext, _tipo in ((".js", "text/javascript"), (".mjs", "text/javascript"), (".wasm", "application/wasm"), (".glb", "model/gltf-binary"), (".css", "text/css")):
+    mimetypes.add_type(_tipo, _ext)
 STATE = MEMORIA / "celular.json"
 VAPID = MEMORIA / ".vapid.pem"
 FEED = MEMORIA / "avisos_celular.json"
@@ -453,6 +458,17 @@ async def _guard(request: web.Request, handler):
         return await handler(request)
     if (request.path == "/api/siri" and request.method == "GET") or request.path.startswith("/api/siri-audio/"):
         return await handler(request)  # o áudio tem nome aleatório de uso único (vale 10 min): basta como senha
+    if request.path == "/api/local":  # localização do celular: OwnTracks (usuário/senha) ou Atalho (cabeçalho), com a senha dos atalhos
+        senha = request.headers.get("X-Orbit-Token", "")
+        auth = request.headers.get("Authorization", "")
+        if auth.lower().startswith("basic "):
+            try:
+                senha = base64.b64decode(auth[6:]).decode().partition(":")[2]
+            except Exception:
+                senha = ""
+        if secrets.compare_digest(senha, _load().get("siri_token") or "-"):
+            return await handler(request)
+        return web.json_response([], status=401)
     if request.path in ("/api/siri", "/api/meeting/file"):  # Atalhos do iPhone: senha própria no cabeçalho, sem cookie
         if secrets.compare_digest(request.headers.get("X-Orbit-Token", ""), _load().get("siri_token") or "-"):
             return await handler(request)
@@ -759,6 +775,19 @@ def _yt_find(title: str, artist: str, duration: float) -> None:
         _yt[key] = None
 
 
+async def local_post(request: web.Request) -> web.Response:
+    """Posição do celular. OwnTracks (modo HTTP): {"_type": "location", "lat", "lon", "acc", "tst"}; Atalho: {"lat", "lon"}.
+    Responde [] (o OwnTracks espera uma lista)."""
+    from . import sexta
+    try:
+        b = await request.json()
+    except Exception:
+        return web.json_response([], status=400)
+    if b.get("_type", "location") == "location" and "lat" in b and "lon" in b:
+        sexta.guardar_local(b["lat"], b["lon"], b.get("acc"), b.get("tst"), "owntracks" if "_type" in b else "atalho")
+    return web.json_response([])
+
+
 async def media_get(request: web.Request) -> web.Response:
     from . import nowplaying
     try:
@@ -1028,10 +1057,19 @@ async def static(request: web.Request) -> web.StreamResponse:
     if rel in ("icon-180.png", "icon-192.png", "icon-512.png"):
         png = await asyncio.to_thread(icon_png, int(rel[5:8]))
         return web.Response(body=png, content_type="image/png", headers={"Cache-Control": "no-cache"})
-    base = SHARED if rel.startswith("shared/") else WEB
-    path = (base / (rel[7:] if rel.startswith("shared/") else rel)).resolve()
+    if rel == "sexta":
+        raise web.HTTPFound("/sexta/")  # os caminhos da página são relativos à pasta
+    if rel.startswith("sexta/"):
+        base, rel = SEXTA, rel[6:] or "index.html"
+        if rel in ("janela.js", "preload.js"):  # código do processo do PC, não da página
+            rel = "index.html"
+    elif rel.startswith("shared/"):
+        base, rel = SHARED, rel[7:]
+    else:
+        base = WEB
+    path = (base / rel).resolve()
     if not str(path).startswith(str(base.resolve())) or not path.is_file():
-        path = WEB / "index.html"  # app de página única
+        path = base / "index.html" if base is SEXTA else WEB / "index.html"  # app de página única
     headers = {"Cache-Control": "no-cache"}
     if path.name == "sw.js":
         headers["Service-Worker-Allowed"] = "/"
@@ -1056,6 +1094,7 @@ async def start() -> None:
     r.add_get("/api/events", orbit.events)
     r.add_post("/api/ask", ask)
     r.add_post("/api/siri", siri)
+    r.add_post("/api/local", local_post)
     r.add_get("/api/siri", siri_get)
     r.add_get("/api/siri-audio/{id}.mp3", siri_audio)
     r.add_get("/api/siri-info", siri_info)
@@ -1071,6 +1110,20 @@ async def start() -> None:
     r.add_post("/api/media/{action}", orbit.media_post)
     r.add_get("/api/agenda", orbit.agenda)
     r.add_post("/api/agenda/done", orbit.agenda_done)
+    r.add_get("/api/sexta/treino", orbit.sexta_treino)
+    r.add_get("/api/sexta/rota", orbit.sexta_rota)
+    r.add_get("/api/sexta/musica", orbit.sexta_musica)
+    r.add_get("/api/sexta/eu", orbit.sexta_eu)
+    r.add_get("/api/sexta/noticias", orbit.sexta_noticias)
+    r.add_post("/api/sexta/gosto", orbit.sexta_gosto)
+    r.add_get("/api/sexta/mercado", orbit.sexta_mercado)
+    r.add_get("/api/sexta/transito", orbit.sexta_transito)
+    r.add_get("/api/sexta/materia", orbit.sexta_materia)
+    r.add_get("/api/sexta/predios", orbit.sexta_predios)
+    r.add_get("/api/sexta/relevo", orbit.sexta_relevo)
+    r.add_get("/api/sexta/zona", orbit.sexta_zona)
+    r.add_get("/api/sexta/massa", orbit.sexta_massa)
+    r.add_get("/api/sexta/zonas", orbit.sexta_zonas)
     r.add_get("/api/reminders", orbit.reminders)
     r.add_post("/api/reminders/{action}", reminders_post)
     r.add_get("/api/timers", orbit.timers_get)

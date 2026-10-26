@@ -27,3 +27,4 @@ winrt-Windows.Foundation.Collections
 yt-dlp
 imageio-ffmpeg
 pillow
+duckdb  # mapa 3D do trajeto na tela 3D (opcional: sem ele, o trajeto aparece sem os prédios)

@@ -13,6 +13,7 @@ contextBridge.exposeInMainWorld('orbit', {
   onEscape: (fn) => ipcRenderer.on('escape', () => fn()),
   onCursorOut: (fn) => ipcRenderer.on('cursor-out', () => fn()),
   openSettings: (page) => ipcRenderer.send('open-settings', page),
+  openSexta: () => ipcRenderer.send('open-sexta'),
   openUrl: (url) => ipcRenderer.send('open-url', url),
   get: (p) => ipcRenderer.invoke('bridge', 'GET', p),
   post: (p, body) => ipcRenderer.invoke('bridge', 'POST', p, body),
