@@ -77,9 +77,13 @@ export async function mostrar(nome, extra = null) {
     if (atual && !atual.out && atual.nome === nome && atual.atualizar && !extra) { await atual.atualizar(d); return; }
     const h = await (await CENAS[nome]()).criar(d);
     if (meu !== pedido) { descartar(h.g); return; }
-    Object.assign(h, { vis: 0, reveal: 0, out: false, nome, prev: atual, fim: 0 });
+    // remontagem da mesma cena (mapa que terminou de baixar, agenda que mudou): a câmera fica onde você deixou e a
+    // animação de entrada é pulada (antes, a cada 45 s o zoom voltava enquanto você olhava os prédios)
+    const remonta = !!(extra && extra.refazer && atual && atual.nome === nome && !atual.out);
+    Object.assign(h, { vis: remonta ? atual.vis : 0, reveal: remonta ? 1 : 0, out: false, nome, prev: atual, fim: 0 });
+    if (remonta) { try { h.frame(performance.now() / 1000 - 30, 0, h); } catch {} if (h.U.uReveal) h.U.uReveal.value = 1; }
     if (atual) atual.out = true;
-    P.scene.add(h.g); atual = h; zerarGiro();
+    P.scene.add(h.g); atual = h; if (!remonta) zerarGiro();
     $('#credito').textContent = h.credito || '';
     mostrarFiltros(nome, d, extra);
     if (nome === 'noticias') preBuscar(d);
