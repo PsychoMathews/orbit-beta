@@ -16,7 +16,7 @@ const celular = matchMedia('(pointer: coarse)').matches || Math.min(innerWidth, 
 const CENAS = {
   agenda: () => import('./cenas/agenda.js'), musica: () => import('./cenas/musica.js'), relogio: () => import('./cenas/relogio.js'),
   rota: () => import('./cenas/rota.js'), treino: () => import('./cenas/treino.js'),
-  cerebro: () => import('./cenas/cerebro.js'), rosto: () => import('./cenas/rosto.js'),
+  cerebro: () => import('./cenas/cerebro.js'), rosto: () => import('./cenas/rosto.js'), eu: () => import('./cenas/eu.js'),
 };
 const VOLTA_AO_ORBE = 60;   // segundos com a cena terminada e parada até ela recolher e o orbe voltar
 let nomeAssistente = 'ORBIT', alvoEnergia = .7;   // o nome vem do bot (assistente.json), no "hello"
@@ -48,6 +48,7 @@ async function dadosDa(nome, extra) {
   if (nome === 'rota') { const q = {}; for (const k of ['destino', 'origem']) if (extra && extra[k]) q[k] = extra[k]; if (celular) q.leve = '1';
     ultimaRota = q; return dados.obter('sexta/rota', q); }
   if (nome === 'treino') return dados.obter('sexta/treino');
+  if (nome === 'eu') return dados.obter('sexta/eu');
   return extra || { agora: new Date() };
 }
 
@@ -55,6 +56,7 @@ export async function mostrar(nome, extra = null) {
   ultimos.push([new Date().toTimeString().slice(0, 8), 'mostrar', nome]);
   cenaPedida = nome;
   document.querySelectorAll('#dock button').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.cena === nome)));
+  if (nome !== 'eu') $('#eu').hidden = true;   // o painel fecha quando ela (ou você) troca de assunto
   if (nome === 'orbe' || !CENAS[nome]) { if (atual) atual.out = true; acender(null); return; }
   const meu = ++pedido;
   $('#holoTag').innerHTML = `HOLO · <b>${nome}</b> · carregando…`; $('#holoTag').style.opacity = .9;
@@ -173,6 +175,8 @@ function preencher(nome, d) {
     desenharMini();
     clearTimeout(preencher.mapa);   // mapa baixando: confere de novo daqui a pouco (caso o aviso de pronto se perca)
     if (R.mapa === 'baixando') preencher.mapa = setTimeout(() => { if (cenaPedida === 'rota') mostrar('rota', { ...ultimaRota, refazer: true }); }, 45000);
+  } else if (nome === 'eu') {
+    painelEu(d);
   } else if (nome === 'treino') {
     $('#tDia').textContent = (d.dia || '').toUpperCase();
     $('#tTexto').textContent = d.texto || 'Sem treino na Rotina.md';
@@ -230,7 +234,7 @@ setInterval(async () => {
 // ---------- Friday ao vivo ----------
 const ESTADOS = { idle: 'pronta', listening: 'ouvindo', thinking: 'pensando', speaking: 'falando' };
 // pedidos sem ferramenta (hora, treino) e reserva para quando o cérebro responde de memória
-const PALAVRAS = [[/\bcomo voc[eê] [eé](?![a-zà-ú])|\bseu rosto\b|\bsua cara\b/i, 'rosto'], [/\bque horas\b|\bhora certa\b|\bhoras s[aã]o\b/i, 'relogio'], [/\btreino\b|\bacademia\b|\bmalhar\b|\bmuscula/i, 'treino'],
+const PALAVRAS = [[/\bsobre mim\b|\bo que voc[eê] sabe (de|sobre) mim|\bmeu (perfil|painel)\b/i, 'eu'], [/\bcomo voc[eê] [eé](?![a-zà-ú])|\bseu rosto\b|\bsua cara\b/i, 'rosto'], [/\bque horas\b|\bhora certa\b|\bhoras s[aã]o\b/i, 'relogio'], [/\btreino\b|\bacademia\b|\bmalhar\b|\bmuscula/i, 'treino'],
   [/\bagenda\b|\bcompromisso|\breuni[aã]o\b|\bo que (eu )?tenho\b/i, 'agenda'], [/\btr[aâ]nsito\b|\btrajeto\b|\bquanto tempo .* (at[eé]|pra|para)(?![a-zà-ú])/i, 'rota'],
   [/\bm[uú]sica\b|\btocando\b|\bspotify\b/i, 'musica']];
 // enquanto ela pensa: o cérebro, com a região da tarefa acesa (pela pergunta)
@@ -248,7 +252,8 @@ const ultimos = [];   // últimos eventos e trocas de cena (depuração: window.
 function evento(ev) {
   if (!ev || !ev.type) return;
   if (ev.type !== 'level') { ultimos.push([new Date().toTimeString().slice(0, 8), ev.type, ev.cena || ev.state || (ev.text || '').slice(0, 60)]); ultimos.splice(0, ultimos.length - 30); }
-  if (ev.type === 'hello') { if (ev.assistente && ev.assistente.nome) { nomeAssistente = P.nome = ev.assistente.nome.toUpperCase(); $('#marca').textContent = nomeAssistente; document.title = ev.assistente.nome; } $('#state').textContent = ESTADOS[ev.state] || 'pronta';
+  if (ev.type === 'hello') { if (ev.assistente && ev.assistente.nome) { nomeAssistente = P.nome = ev.assistente.nome.toUpperCase(); $('#marca').textContent = nomeAssistente; document.title = ev.assistente.nome; }
+    if (ev.assistente && ev.assistente.usuario) $('#euCartao').textContent = ev.assistente.usuario; $('#state').textContent = ESTADOS[ev.state] || 'pronta';
     online(true); }
   else if (ev.type === 'state') { $('#state').textContent = ESTADOS[ev.state] || ev.state; alvoEnergia = ev.state === 'speaking' ? 1.4 : ev.state === 'thinking' ? 1.0 : .7;
     if (ev.state === 'thinking') pip.pensar((TAREFAS.find(([re]) => re.test(oQueEleDisse)) || [0, 'agenda'])[1]);   // o cérebro do canto acende
@@ -266,6 +271,34 @@ function evento(ev) {
   else if (ev.type === 'ponte') online(ev.ok ? true : false);
 }
 dados.ouvir(evento);
+
+// ---------- Painel "sobre mim" (só leitura: quem muda os dados é ela, conversando) ----------
+const MESES = ['janeiro', 'fevereiro', 'março', 'abril', 'maio', 'junho', 'julho', 'agosto', 'setembro', 'outubro', 'novembro', 'dezembro'];
+const reais = (v) => 'R$ ' + v.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+function painelEu(d) {
+  const lista = (itens, vazio) => itens && itens.length ? `<ul>${itens.join('')}</ul>` : `<div class="vazio">${vazio}</div>`;
+  const li = (t, b = '') => `<li>${b ? `<b>${esc(b)}</b>` : ''}<span>${esc(t)}</span></li>`;
+  const peca = `peça para ${esc(d.assistente || 'ela')} anotar`;
+  const quando = (iso) => { const x = new Date(iso); return isNaN(x) ? '' : x.toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit' }) + ' ' + x.toTimeString().slice(0, 5); };
+  const g = d.gastos || {}, mes = g.mes ? MESES[+g.mes.slice(5) - 1] : '';
+  const agendaItens = [...document.querySelectorAll('#aItens .it')].map((it) => li(it.querySelector('span').textContent, it.querySelector('b')?.textContent || ''));
+  const bloco = (titulo, conteudo, extra = '', largo = false) => `<div class="bloco${largo ? ' largo' : ''}"><h3>${titulo}${extra ? `<i>${extra}</i>` : ''}</h3>${conteudo}</div>`;
+  $('#euTitulo').textContent = d.nome; $('#euCartao').textContent = d.nome;
+  $('#euSub').textContent = `só leitura · quem muda é ${d.assistente || 'ela'}, conversando`;
+  $('#euGrade').innerHTML = [
+    bloco('Agenda', lista(agendaItens, 'nada marcado'), $('#aTitulo').textContent.replace('Agenda · ', '')),
+    bloco('Rotina de hoje', lista(d.rotina.map((t) => li(t)), 'nada na Rotina.md para hoje'), d.dia),
+    bloco('Lembretes', lista(d.lembretes.map((r) => li(r.texto, quando(r.quando))), 'nenhum lembrete')),
+    bloco('Treino', d.treino.texto ? `<div class="grande">${esc(d.treino.texto)}</div>` : `<div class="vazio">sem treino hoje na Rotina.md (${peca})</div>`, d.dia),
+    bloco('Gastos do mês', g.qtd ? `<div class="grande">${reais(g.total)}</div>${lista(g.categorias.map(([c, v]) => li(reais(v), c)), '')}` : `<div class="vazio">nenhum gasto anotado em ${mes} (${peca})</div>`, g.qtd ? `${g.qtd} gastos` : mes),
+    bloco('Metas', lista(d.metas.map((t) => li(t)), `nenhuma meta ainda (${peca} no Eu.md)`)),
+    bloco('Saúde e sono', lista(d.saude.map((t) => li(t)), `nada anotado ainda (${peca} no Eu.md)`)),
+    bloco('Projetos', lista(d.projetos.map((p) => `<li><span><b style="display:inline;color:var(--fg);font:600 13px var(--ui)">${esc(p.nome)}</b> — ${esc(p.resumo)}</span></li>`), 'nenhum projeto no cofre'), `${d.projetos.length}`),
+    bloco(`O que ${esc(d.assistente || 'ela')} sabe de você`, lista([...d.quem, ...d.observacoes].map((t) => li(t)), 'ainda nada'), '', true),
+  ].join('');
+  $('#eu').hidden = false;
+}
+$('#euFechar').addEventListener('click', (e) => { e.stopPropagation(); mostrar('orbe'); });
 
 // ---------- Player (como o do Orbit) ----------
 const MARCA = [[/spotify/i, '#1ed760'], [/youtube|chrome|edge|opera|firefox|brave/i, '#ff3040'], [/vlc/i, '#ff8800']];
@@ -364,11 +397,12 @@ document.querySelectorAll('.card').forEach((c) => { c.tabIndex = 0; c.addEventLi
 $('#dock').addEventListener('click', (e) => { const b = e.target.closest('button[data-cena]'); if (b) mostrar(b.dataset.cena); });
 addEventListener('keydown', (e) => {
   if (e.target.closest && e.target.closest('input, textarea') || e.ctrlKey || e.metaKey || e.altKey) return;
-  const k = { 1: 'agenda', 2: 'musica', 3: 'relogio', 4: 'rota', 5: 'treino', 6: 'cerebro', 7: 'rosto', 0: 'orbe' }[e.key];
+  const k = { 1: 'agenda', 2: 'musica', 3: 'relogio', 4: 'rota', 5: 'treino', 6: 'cerebro', 7: 'rosto', 8: 'eu', 0: 'orbe' }[e.key];
   if (e.key === ' ') { e.preventDefault(); falar(); }
   else if (e.key === 'Enter') { e.preventDefault(); $('#falaTexto').focus(); }
   else if (k) mostrar(k);
   else if (e.key === 'c' || e.key === 'C') $('#dock').hidden = !$('#dock').hidden;
+  else if (e.key === 'Escape' && !$('#eu').hidden) mostrar('orbe');
   else if (e.key === 'f' || e.key === 'F') document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen().catch(() => {});
 });
 

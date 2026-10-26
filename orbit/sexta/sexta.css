@@ -29,6 +29,24 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: var(--bg); c
 .tag { position: absolute; font: 10px var(--mono); letter-spacing: 1.2px; color: var(--faint); text-transform: uppercase; transition: opacity .4s; }
 #holoTag { left: 0; top: 0; } #holoTag b { color: var(--energy-hi); font-weight: 600; }
 #credito { right: 0; bottom: 0; text-transform: none; letter-spacing: .4px; }   /* embaixo: em cima à direita fica o cérebro */
+/* Painel "sobre mim": por cima do palco, à esquerda (o corpo gira no espaço livre à direita). Só leitura. */
+#eu { position: absolute; left: 0; top: 0; bottom: 0; width: 100%; z-index: 4; overflow: auto; padding: 14px; border-radius: 6px;
+  background: linear-gradient(180deg, rgba(10,11,16,.92), rgba(10,11,16,.84)); backdrop-filter: blur(18px); -webkit-backdrop-filter: blur(18px);
+  box-shadow: inset 0 0 0 1px var(--edge); animation: rise .6s cubic-bezier(.2,.9,.25,1.1) backwards; }
+#eu[hidden] { display: none; }
+#eu header { display: flex; align-items: flex-start; gap: 10px; margin-bottom: 12px; }
+#eu header div { flex: 1; min-width: 0; } #eu header b { display: block; font-size: 22px; font-weight: 600; letter-spacing: -.3px; }
+#eu header span { font: 10px var(--mono); letter-spacing: 1px; text-transform: uppercase; color: var(--faint); }
+#euFechar { width: 32px; height: 32px; border-radius: 50%; border: 0; background: rgba(255,255,255,.07); color: var(--fg); cursor: pointer; font-size: 13px; }
+#eu .grade { display: grid; grid-template-columns: 1fr; gap: 10px; }
+#eu .bloco { border-radius: 6px; padding: 10px 12px; background: rgba(255,255,255,.035); box-shadow: inset 0 0 0 1px var(--line); min-width: 0; }
+#eu .bloco h3 { margin: 0 0 6px; font: 600 10.5px var(--mono); letter-spacing: 1.2px; text-transform: uppercase; color: var(--energy-hi); display: flex; gap: 6px; }
+#eu .bloco h3 i { margin-left: auto; font-style: normal; color: var(--faint); }
+#eu .bloco ul { margin: 0; padding: 0; list-style: none; display: grid; gap: 4px; font-size: 13px; line-height: 1.4; }
+#eu .bloco li { display: flex; gap: 8px; min-width: 0; } #eu .bloco li b { font: 600 11.5px var(--mono); color: var(--energy-hi); flex: none; min-width: 44px; }
+#eu .bloco .vazio { color: var(--faint); font-size: 12.5px; }
+#eu .bloco .grande { font-size: 24px; font-weight: 500; }
+@media (min-width: 900px) and (min-aspect-ratio: 4/3) { #eu { width: min(62%, 760px); } #eu .grade { grid-template-columns: 1fr 1fr; } #eu .bloco.largo { grid-column: 1 / -1; } }
 /* Cérebro fixo (picture in picture): só a moldura e a etiqueta; o 3D é desenhado por baixo, no mesmo canvas (pip.js). */
 #pip { position: absolute; top: 8px; right: 8px; width: clamp(110px, 24%, 250px); aspect-ratio: 1; pointer-events: none; border-radius: 6px;
   box-shadow: inset 0 0 0 1px var(--line); transition: box-shadow .4s; display: flex; flex-direction: column; justify-content: flex-end; padding: 8px 10px; gap: 1px; }

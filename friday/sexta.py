@@ -65,6 +65,51 @@ def treino(dia: int | None = None) -> dict:
     return {"dia": today.DIAS[dia], "texto": texto, "passos": passos, "descanso": bool(texto and DESCANSO.search(texto) and not passos)}
 
 
+# ---------- Painel "sobre mim" ----------
+
+def _secao(texto: str, titulo: str) -> list[str]:
+    """Itens de uma seção "## Título" de uma nota (linhas com "- "), sem os [[links]] do Obsidian."""
+    m = re.search(rf"^##\s*{titulo}[^\n]*\n(.*?)(?=^## |\Z)", texto, re.M | re.S | re.I)
+    return [re.sub(r"\[\[([^\]|]+)(\|[^\]]+)?\]\]", r"\1", l.strip()[2:]).replace("**", "")
+            for l in (m.group(1).splitlines() if m else []) if l.strip().startswith("- ") and l.strip() != "-"]
+
+
+def eu() -> dict:
+    """Tudo sobre quem usa, para o painel da tela 3D (só leitura: quem muda é a assistente, conversando).
+    Rotina do dia, lembretes, treino, gastos do mês, metas, saúde e sono, projetos e o que ela observou dele."""
+    from . import assistente, memory, money, proactive, today, vault
+    agora = datetime.now(TZ)
+    try:
+        nota = vault.EU.read_text(encoding="utf-8")
+    except OSError:
+        nota = ""
+    linhas_rotina = [l.lstrip("- ").strip() for l in today._rotina(agora.weekday()).splitlines() if l.strip()]
+    lembretes = sorted([r for r in proactive._load(proactive.REMINDERS, []) if not r.get("done")], key=lambda r: r["when"])[:6]
+    mes = agora.strftime("%Y-%m")
+    gastos, por_cat = money._read(mes), {}
+    for r in gastos:
+        por_cat[r["categoria"]] = por_cat.get(r["categoria"], 0) + float(r["valor"].replace(",", "."))
+    projetos = []
+    for f in sorted((vault.VAULT / "Projetos").glob("*.md")):
+        texto = f.read_text(encoding="utf-8", errors="ignore")
+        resumo = next((l.strip() for l in texto.splitlines() if l.strip() and not l.startswith(("#", ">", "---"))), "")
+        projetos.append({"nome": f.stem, "resumo": re.sub(r"\[\[([^\]|]+)(\|[^\]]+)?\]\]", r"\1", resumo).replace("**", "").lstrip("- ")[:160]})
+    # o que ela observou: a seção "Aprendido por <nome>" do Eu.md e os fatos e preferências mais recentes da memória
+    aprendido = _secao(nota, f"Aprendido por {assistente.NOME}") or _secao(nota, "Aprendido")
+    recentes = [re.sub(r"^- \S+ \S+ \[(fato|preferencia|pessoa|decisao)\] ", "", l) for l in memory.recent_log(40).splitlines()
+                if re.match(r"^- \S+ \S+ \[(fato|preferencia|pessoa|decisao)\]", l)][-6:]
+    return {
+        "nome": assistente.USUARIO or "Você", "assistente": assistente.NOME, "dia": today.DIAS[agora.weekday()],
+        "quem": _secao(nota, "Quem sou")[:6], "rotina": linhas_rotina[:8],
+        "lembretes": [{"texto": r["text"], "quando": r["when"]} for r in lembretes],
+        "treino": treino(),
+        "gastos": {"mes": mes, "total": round(sum(por_cat.values()), 2), "qtd": len(gastos),
+                   "categorias": sorted(([c, round(v, 2)] for c, v in por_cat.items()), key=lambda x: -x[1])[:5]},
+        "metas": _secao(nota, "Metas"), "saude": _secao(nota, "Saúde") or _secao(nota, "Saude"),
+        "projetos": projetos, "observacoes": aprendido[-6:] + [r for r in recentes if r not in aprendido],
+    }
+
+
 # ---------- Música ----------
 
 def musica() -> dict:
