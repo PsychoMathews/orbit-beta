@@ -152,7 +152,7 @@ export async function criar(T) {
     c2.save(); c2.textBaseline = 'middle'; c2.globalAlpha = h.vis * .5; c2.font = `500 9px ${mono}`; c2.fillStyle = '#c9ced8';
     for (const [nm, x, z] of (T.bairros || []).slice(0, 40)) { const q = pr(x, z); if (q && livre(q)) { usados.push(q); c2.fillText(nm.toUpperCase(), q[0], q[1]); } }
     c2.globalAlpha = h.vis * ease(((performance.now() / 1000) - t0 - 2.5) / 1);
-    for (const o of piores) {   // as piores lentidões: nome da via e o atraso
+    for (const o of gLent.visible ? piores : []) {   // as piores lentidões: nome da via e o atraso (só com a camada de lentidão)
       const p = o.linha[Math.floor(o.linha.length / 2)], q = pr(p[0], p[1]); if (!q || !livre(q)) continue; usados.push(q);
       c2.fillStyle = GRAV[Math.min(4, o.gravidade)]; c2.fillRect(q[0] - 2, q[1] - 2, 4, 4);
       c2.font = `700 11px ${mono}`; c2.fillStyle = '#ffffff'; c2.fillText((o.de || o.para || 'via').toUpperCase().slice(0, 34), q[0] + 8, q[1] - 6);
