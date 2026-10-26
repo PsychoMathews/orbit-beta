@@ -106,6 +106,7 @@ function desenharHolo(t, dt) {
   const cam = P.cam, longe = !!atual.city;   // cidade: metros, câmera a quilômetros; o resto: alguns metros
   if (cam.near !== (longe ? 1 : .01)) { cam.near = longe ? 1 : .01; cam.far = longe ? 2e6 : 400; cam.updateProjectionMatrix(); }
   try {
+    if (cam.view && cam.view.enabled) cam.clearViewOffset();   // só a cena que pede (o perfil) desloca o quadro
     atual.frame(t, dt, atual);
     aplicarGiro();
     P.renderer.render(P.scene, cam);
@@ -120,7 +121,8 @@ const giro = { yaw: 0, pitch: 0, zoom: 1, y: 0, p: 0, z: 1 }, toques = new Map()
 function zerarGiro() { giro.yaw = giro.pitch = 0; giro.zoom = 1; }
 const palco = $('#stage');
 palco.style.touchAction = 'none';
-palco.addEventListener('pointerdown', (e) => { if (e.target.closest('#aviso')) return; toques.set(e.pointerId, { x: e.clientX, y: e.clientY }); palco.setPointerCapture(e.pointerId); palco.style.cursor = 'grabbing'; });
+const doPainel = (e) => e.target.closest && e.target.closest('#aviso, #eu');   // painel e avisos rolam e clicam normalmente
+palco.addEventListener('pointerdown', (e) => { if (doPainel(e)) return; toques.set(e.pointerId, { x: e.clientX, y: e.clientY }); palco.setPointerCapture(e.pointerId); palco.style.cursor = 'grabbing'; });
 palco.addEventListener('pointermove', (e) => {
   const t = toques.get(e.pointerId); if (!t) return;
   if (toques.size === 1) { giro.yaw -= (e.clientX - t.x) * .008; giro.pitch -= (e.clientY - t.y) * .006; }
@@ -130,7 +132,7 @@ palco.addEventListener('pointermove', (e) => {
   giro.pitch = Math.max(-1.2, Math.min(1.2, giro.pitch)); giro.zoom = Math.max(.3, Math.min(3, giro.zoom));
 });
 const soltarToque = (e) => { toques.delete(e.pointerId); if (!toques.size) palco.style.cursor = ''; };
-palco.addEventListener('pointerdown', (e) => { palco.clique = { x: e.clientX, y: e.clientY }; });
+palco.addEventListener('pointerdown', (e) => { palco.clique = doPainel(e) ? null : { x: e.clientX, y: e.clientY }; });
 palco.addEventListener('pointerup', (e) => {   // clique sem arrastar: a cena pode reagir (ex.: abrir a notícia)
   const c = palco.clique; palco.clique = null;
   if (!c || Math.hypot(e.clientX - c.x, e.clientY - c.y) > 6 || !atual || atual.out || !atual.clicar) return;
@@ -138,8 +140,8 @@ palco.addEventListener('pointerup', (e) => {   // clique sem arrastar: a cena po
   if (link && /^https?:\/\//.test(link)) window.open(link, '_blank', 'noopener');
 });
 palco.addEventListener('pointerup', soltarToque); palco.addEventListener('pointercancel', soltarToque);
-palco.addEventListener('wheel', (e) => { e.preventDefault(); giro.zoom = Math.max(.3, Math.min(3, giro.zoom * Math.exp(e.deltaY * .0012))); }, { passive: false });
-palco.addEventListener('dblclick', zerarGiro);
+palco.addEventListener('wheel', (e) => { if (doPainel(e)) return; e.preventDefault(); giro.zoom = Math.max(.3, Math.min(3, giro.zoom * Math.exp(e.deltaY * .0012))); }, { passive: false });
+palco.addEventListener('dblclick', (e) => { if (!doPainel(e)) zerarGiro(); });
 function aplicarGiro() {
   giro.y += (giro.yaw - giro.y) * .2; giro.p += (giro.pitch - giro.p) * .2; giro.z += (giro.zoom - giro.z) * .2;
   if (Math.abs(giro.y) < 1e-4 && Math.abs(giro.p) < 1e-4 && Math.abs(giro.z - 1) < 1e-4) return;
@@ -296,6 +298,18 @@ dados.ouvir(evento);
 // ---------- Painel "sobre mim" (só leitura: quem muda os dados é ela, conversando) ----------
 const MESES = ['janeiro', 'fevereiro', 'março', 'abril', 'maio', 'junho', 'julho', 'agosto', 'setembro', 'outubro', 'novembro', 'dezembro'];
 const reais = (v) => 'R$ ' + v.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+// "Nome: Matheus" vira uma ficha com rótulo e valor; frase solta vira uma ficha de texto (ocupa duas colunas)
+function fichas(itens) {
+  return itens.length ? `<div class="fichas">${itens.map((t) => { const m = t.match(/^([^:]{2,22}):\s*(.+)$/);
+    return m ? `<div class="ficha"><small>${esc(m[1])}</small>${esc(m[2])}</div>` : `<div class="ficha texto">${esc(t)}</div>`; }).join('')}</div>` : '';
+}
+function saudeHtml(s, peca) {
+  if (!s || (!s.medidas.length && !s.exames.length && !s.sono.length)) return `<div class="vazio">nada anotado ainda (conte peso, altura ou o resultado do exame e ${peca.replace('peça para ', '')} guarda)</div>`;
+  const medidas = s.medidas.map((m) => { const v = m.valor.match(/^(.*?)\s*\(([^)]*)\)$/);
+    return `<div class="ficha"><small>${esc(m.nome)}</small><strong>${esc(v ? v[1] : m.valor)}</strong>${v ? `<span class="vazio">${esc(v[2])}</span>` : ''}</div>`; });
+  const exames = s.exames.slice().reverse().map((e) => `<div class="ficha"><small>${esc(e.nome)}</small><strong>${esc(e.valor)}</strong><span class="vazio">${esc(e.data)}${e.ref ? ' · ref. ' + esc(e.ref) : ''}</span></div>`);
+  return `<div class="fichas">${medidas.join('')}${exames.join('')}</div>` + (s.sono.length ? `<ul style="margin-top:8px">${s.sono.map((t) => `<li><span>${esc(t)}</span></li>`).join('')}</ul>` : '');
+}
 function painelEu(d) {
   const lista = (itens, vazio) => itens && itens.length ? `<ul>${itens.join('')}</ul>` : `<div class="vazio">${vazio}</div>`;
   const li = (t, b = '') => `<li>${b ? `<b>${esc(b)}</b>` : ''}<span>${esc(t)}</span></li>`;
@@ -313,9 +327,9 @@ function painelEu(d) {
     bloco('Treino', d.treino.texto ? `<div class="grande">${esc(d.treino.texto)}</div>` : `<div class="vazio">sem treino hoje na Rotina.md (${peca})</div>`, d.dia),
     bloco('Gastos do mês', g.qtd ? `<div class="grande">${reais(g.total)}</div>${lista(g.categorias.map(([c, v]) => li(reais(v), c)), '')}` : `<div class="vazio">nenhum gasto anotado em ${mes} (${peca})</div>`, g.qtd ? `${g.qtd} gastos` : mes),
     bloco('Metas', lista(d.metas.map((t) => li(t)), `nenhuma meta ainda (${peca} no Eu.md)`)),
-    bloco('Saúde e sono', lista(d.saude.map((t) => li(t)), `nada anotado ainda (${peca} no Eu.md)`)),
+    bloco('Saúde e sono', saudeHtml(d.saude, peca), '', true),
     bloco('Projetos', lista(d.projetos.map((p) => `<li><span><b style="display:inline;color:var(--fg);font:600 13px var(--ui)">${esc(p.nome)}</b> — ${esc(p.resumo)}</span></li>`), 'nenhum projeto no cofre'), `${d.projetos.length}`),
-    bloco(`O que ${esc(d.assistente || 'ela')} sabe de você`, lista([...d.quem, ...d.observacoes].map((t) => li(t)), 'ainda nada'), '', true),
+    bloco(`O que ${esc(d.assistente || 'ela')} sabe de você`, fichas([...d.quem, ...d.observacoes]) || '<div class="vazio">ainda nada</div>', '', true),
   ].join('');
   $('#eu').hidden = false;
 }

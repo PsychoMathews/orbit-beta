@@ -12,11 +12,12 @@ export async function criar() {
   let t0 = null;
   const self = { g, U, finished: false, credito: md.credito, tag: 'HOLO · <b>perfil</b>', frame: (t, dt, hh) => {
     if (t0 === null) t0 = t; const tc = t - t0, cam = P.cam;
-    corpo.rotation.y = tc * .25;
-    // o corpo fica no espaço livre à direita do painel (no PC); no celular o painel cobre quase tudo e ele fica no meio
-    const d = distanciaPara(quadro, 1.08), lado = innerWidth >= 900 ? .32 : 0;
-    const meiaLarg = Math.tan(THREE.MathUtils.degToRad(cam.fov / 2)) * d * cam.aspect;
-    cam.position.set(-meiaLarg * lado * 2, altura * .55, d); cam.up.set(0, 1, 0); cam.lookAt(-meiaLarg * lado * 2, altura * .5, 0);
+    corpo.rotation.y = tc * .2;
+    // a câmera olha para o corpo (o giro com o mouse fica em volta dele) e o quadro é deslocado para ele aparecer no
+    // espaço livre à direita do painel (no PC); no celular o painel cobre quase tudo e ele fica no meio
+    const d = distanciaPara(quadro, 1.08), lado = innerWidth >= 900 ? .31 : 0;
+    cam.position.set(0, altura * .55, d); cam.up.set(0, 1, 0); cam.lookAt(0, altura * .5, 0);
+    if (lado) cam.setViewOffset(P.S.w, P.S.h, -P.S.w * lado, 0, P.S.w, P.S.h);
     if (!hh.out) U.uReveal.value = Math.min(1, ease(tc / 1.6));
   } };
   return self;

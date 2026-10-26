@@ -16,7 +16,7 @@ from urllib.parse import quote
 import httpx
 
 from . import config
-from .tools_common import TZ
+from .tools_common import TZ, fn
 
 log = logging.getLogger("friday.sexta")
 
@@ -65,6 +65,90 @@ def treino(dia: int | None = None) -> dict:
     return {"dia": today.DIAS[dia], "texto": texto, "passos": passos, "descanso": bool(texto and DESCANSO.search(texto) and not passos)}
 
 
+# ---------- Saúde (Saúde.md no cofre: medidas, exames e sono; quem escreve é a assistente) ----------
+
+def _nota_saude():
+    from . import vault
+    return vault.VAULT / "Saúde.md"
+
+
+SAUDE_MODELO = """# Saúde
+
+> A assistente anota aqui o que você conta: medidas, resultados de exame e sono. Ela também lê isto.
+
+## Medidas
+
+## Exames
+
+## Sono
+"""
+
+
+def saude_dados() -> dict:
+    """{medidas:[{nome, valor}], exames:[{data, nome, valor, ref}], sono:[texto]} lidos do Saúde.md."""
+    try:
+        texto = _nota_saude().read_text(encoding="utf-8")
+    except OSError:
+        return {"medidas": [], "exames": [], "sono": []}
+    medidas = []
+    for l in _secao(texto, "Medidas"):
+        nome, _, valor = l.partition(":")
+        medidas.append({"nome": nome.strip(), "valor": valor.strip()})
+    exames = []
+    for l in _secao(texto, "Exames"):   # "25/10/2026 · Testosterona total: 650 ng/dL (ref. 249–836)"
+        data, _, resto = l.partition(" · ")
+        nome, _, valor = resto.partition(":")
+        m = re.search(r"\(ref\.?\s*([^)]*)\)", valor)
+        exames.append({"data": data.strip(), "nome": nome.strip(), "valor": re.sub(r"\s*\(ref[^)]*\)", "", valor).strip(), "ref": m.group(1).strip() if m else ""})
+    return {"medidas": medidas, "exames": exames[-12:], "sono": _secao(texto, "Sono")[-5:]}
+
+
+def registrar_saude(tipo: str, nome: str, valor: str, unidade: str = "", referencia: str = "", data: str = "") -> str:
+    """Anota no Saúde.md. medida (peso, altura...): troca o valor atual e guarda o anterior no histórico;
+    exame (testosterona, glicose...): uma linha por resultado com data e referência; sono: uma linha por noite."""
+    arq = _nota_saude()
+    texto = arq.read_text(encoding="utf-8") if arq.exists() else SAUDE_MODELO
+    dia = data.strip() or datetime.now(TZ).strftime("%d/%m/%Y")
+    v = f"{valor} {unidade}".strip()
+    def secao_add(texto, titulo, linha, trocar=None):
+        m = re.search(rf"^## {titulo}[^\n]*\n", texto, re.M)
+        if not m:
+            texto = texto.rstrip() + f"\n\n## {titulo}\n"
+            m = re.search(rf"^## {titulo}[^\n]*\n", texto, re.M)
+        fim = re.search(r"^## ", texto[m.end():], re.M)
+        corpo = texto[m.end():m.end() + fim.start()] if fim else texto[m.end():]
+        if trocar:
+            corpo = re.sub(rf"^- {re.escape(trocar)}:.*\n?", "", corpo, flags=re.M | re.I)
+        corpo = corpo.rstrip("\n") + ("\n" if corpo.strip() else "") + linha + "\n\n"
+        return texto[:m.end()] + corpo.lstrip("\n") + (texto[m.end() + fim.start():] if fim else "")
+    t = tipo.lower()
+    if t.startswith("medida"):
+        antigo = next((x["valor"] for x in saude_dados()["medidas"] if x["nome"].lower() == nome.lower()), "")
+        texto = secao_add(texto, "Medidas", f"- {nome}: {v} ({dia})", trocar=nome)
+        if antigo:
+            texto = secao_add(texto, "Histórico", f"- {nome}: {antigo}")
+    elif t.startswith("exame"):
+        texto = secao_add(texto, "Exames", f"- {dia} · {nome}: {v}" + (f" (ref. {referencia})" if referencia else ""))
+    else:
+        texto = secao_add(texto, "Sono", f"- {dia} · {nome}{': ' + v if v else ''}")
+    arq.write_text(texto, encoding="utf-8")
+    return f"Anotado em Saúde.md: {nome} {v} ({dia})."
+
+
+TOOLS = {"health_record": registrar_saude}
+SCHEMAS = [
+    fn("health_record", "Anota um dado de saúde dele na nota Saúde.md do cofre (aparece no perfil da tela 3D). tipo:"
+       " 'medida' (peso, altura, % de gordura: troca o valor atual), 'exame' (resultado de exame de sangue etc., um"
+       " por item, com a referência do laudo se houver) ou 'sono' (como dormiu). Use quando ele contar esses dados.", {
+        "tipo": {"type": "string", "enum": ["medida", "exame", "sono"]},
+        "nome": {"type": "string", "description": "Ex.: Peso, Altura, Testosterona total, Glicose, Noite de sono"},
+        "valor": {"type": "string"}, "unidade": {"type": "string", "description": "Ex.: kg, m, ng/dL, mg/dL, h"},
+        "referencia": {"type": "string", "description": "Faixa de referência do laudo, se houver (ex.: 249–836)"},
+        "data": {"type": "string", "description": "dd/mm/aaaa; vazio = hoje"},
+    }, ["tipo", "nome", "valor"]),
+]
+
+
 # ---------- Painel "sobre mim" ----------
 
 def _secao(texto: str, titulo: str) -> list[str]:
@@ -84,7 +168,13 @@ def eu() -> dict:
     except OSError:
         nota = ""
     linhas_rotina = [l.lstrip("- ").strip() for l in today._rotina(agora.weekday()).splitlines() if l.strip()]
-    lembretes = sorted([r for r in proactive._load(proactive.REMINDERS, []) if not r.get("done")], key=lambda r: r["when"])[:6]
+    def perto(r):   # lembrete de aniversário anotado meses antes não fica na tela o ano inteiro: só na semana dele
+        try:
+            dias = (datetime.fromisoformat(r["when"]) - agora).total_seconds() / 86400
+        except (KeyError, ValueError):
+            return False
+        return -1 <= dias <= 7
+    lembretes = sorted([r for r in proactive._load(proactive.REMINDERS, []) if not r.get("done") and perto(r)], key=lambda r: r["when"])[:6]
     mes = agora.strftime("%Y-%m")
     gastos, por_cat = money._read(mes), {}
     for r in gastos:
@@ -105,7 +195,7 @@ def eu() -> dict:
         "treino": treino(),
         "gastos": {"mes": mes, "total": round(sum(por_cat.values()), 2), "qtd": len(gastos),
                    "categorias": sorted(([c, round(v, 2)] for c, v in por_cat.items()), key=lambda x: -x[1])[:5]},
-        "metas": _secao(nota, "Metas"), "saude": _secao(nota, "Saúde") or _secao(nota, "Saude"),
+        "metas": _secao(nota, "Metas"), "saude": saude_dados(),
         "projetos": projetos, "observacoes": aprendido[-6:] + [r for r in recentes if r not in aprendido],
     }
 

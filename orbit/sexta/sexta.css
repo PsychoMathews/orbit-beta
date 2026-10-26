@@ -9,6 +9,13 @@
   --mono: ui-monospace, "SF Mono", Consolas, "Roboto Mono", monospace;
 }
 * { box-sizing: border-box; }
+/* Rolagem fina e laranja (como no Orbit, na cor da Friday) */
+* { scrollbar-width: thin; scrollbar-color: rgba(255,122,18,.55) transparent; }
+::-webkit-scrollbar { width: 6px; height: 6px; background: transparent; }
+::-webkit-scrollbar-button { display: none; height: 0; width: 0; }
+::-webkit-scrollbar-track, ::-webkit-scrollbar-corner { background: transparent; }
+::-webkit-scrollbar-thumb { background: rgba(255,122,18,.45); border-radius: 6px; }
+::-webkit-scrollbar-thumb:hover { background: rgba(255,122,18,.8); }
 html, body { margin: 0; height: 100%; overflow: hidden; background: var(--bg); color: var(--fg); font: 15px/1.4 var(--ui); -webkit-font-smoothing: antialiased; }
 #app { position: fixed; inset: 0; display: grid; gap: 10px;
   padding: calc(env(safe-area-inset-top, 0px) + 12px) max(16px, env(safe-area-inset-right, 0px)) calc(env(safe-area-inset-bottom, 0px) + 12px) max(16px, env(safe-area-inset-left, 0px));
@@ -51,6 +58,16 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: var(--bg); c
 #eu .bloco li { display: flex; gap: 8px; min-width: 0; } #eu .bloco li b { font: 600 11.5px var(--mono); color: var(--energy-hi); flex: none; min-width: 44px; }
 #eu .bloco .vazio { color: var(--faint); font-size: 12.5px; }
 #eu .bloco .grande { font-size: 24px; font-weight: 500; }
+/* fichas holográficas: cada dado num bloquinho de vidro com cantos laranja (rótulo pequeno em cima, valor embaixo) */
+#eu .fichas { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px; }
+#eu .ficha { position: relative; padding: 8px 10px 9px; border-radius: 5px; background: linear-gradient(180deg, rgba(255,122,18,.08), rgba(255,122,18,.02));
+  box-shadow: inset 0 0 0 1px rgba(255,154,46,.22); min-width: 0; font-size: 12.5px; line-height: 1.35; }
+#eu .ficha::before, #eu .ficha::after { content: ""; position: absolute; width: 7px; height: 7px; border: 1.5px solid var(--energy); }
+#eu .ficha::before { top: -1px; left: -1px; border-right: 0; border-bottom: 0; }
+#eu .ficha::after { bottom: -1px; right: -1px; border-left: 0; border-top: 0; }
+#eu .ficha small { display: block; font: 600 9.5px var(--mono); letter-spacing: 1px; text-transform: uppercase; color: var(--energy-hi); margin-bottom: 2px; }
+#eu .ficha strong { display: block; font-size: 17px; font-weight: 600; }
+#eu .ficha.texto { grid-column: span 2; }
 @media (min-width: 900px) and (min-aspect-ratio: 4/3) { #eu { width: min(62%, 760px); } #eu .grade { grid-template-columns: 1fr 1fr; } #eu .bloco.largo { grid-column: 1 / -1; } }
 /* Cérebro fixo (picture in picture): só a moldura e a etiqueta; o 3D é desenhado por baixo, no mesmo canvas (pip.js). */
 #pip { position: absolute; top: 8px; right: 8px; width: clamp(110px, 24%, 250px); aspect-ratio: 1; pointer-events: none; border-radius: 6px;
