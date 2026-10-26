@@ -87,6 +87,7 @@ export async function mostrar(nome, extra = null) {
     P.scene.add(h.g); atual = h; if (!remonta) zerarGiro();
     $('#credito').textContent = h.credito || '';
     mostrarFiltros(nome, d, extra);
+    if (marcaPendente && h.marcar) { h.marcar(marcaPendente); marcaPendente = null; }
     if (nome === 'noticias') { preBuscar(d); faixaMercado(); } else $('#mercado').hidden = true;
   } catch (e) {
     if (meu !== pedido) return;
@@ -336,6 +337,9 @@ function legenda(texto, quem) {
   legendaTimer = setInterval(() => { if (i >= spans.length) return clearInterval(legendaTimer); spans[i++].classList.add('said'); }, 300);   // sem as marcas de tempo da voz: ~3 palavras/s
 }
 const ultimos = [];   // últimos eventos e trocas de cena (depuração: window.sexta.ultimos)
+let marcaPendente = null;
+// a cena pede para redesenhar as pílulas (chegou a posição do celular, ela marcou um lugar)
+document.addEventListener('sexta:filtros', () => { if (atual && !atual.out && atual.nome === 'transito') mostrarFiltros('transito'); });
 function evento(ev) {
   if (!ev || !ev.type) return;
   if (ev.type !== 'level') { ultimos.push([new Date().toTimeString().slice(0, 8), ev.type, ev.cena || ev.state || (ev.text || '').slice(0, 60)]); ultimos.splice(0, ultimos.length - 30); }
@@ -359,6 +363,10 @@ function evento(ev) {
     if (ev.zona && atual && atual.camada && atual.zonaAtual && atual.zonaAtual() === ev.zona) atual.camada('zona-atualizar:' + ev.zona);
     if (ev.predios && atual && atual.camada) atual.camada('3d-atualizar');
     if (ev.massa && atual && atual.camada) atual.camada('massa-atualizar'); }
+  else if (ev.type === 'sexta' && ev.marca) {   // "marca a Avenida Paulista": pin no mapa da cidade e a câmera vai até lá
+    dicaEm = Date.now();
+    if (atual && !atual.out && atual.nome === 'transito' && atual.marcar) atual.marcar(ev.marca);
+    else { marcaPendente = ev.marca; mostrar('transito'); } }
   else if (ev.type === 'sexta' && CENAS[ev.cena]) { dicaEm = Date.now(); pip.pensar(ev.cena); mostrar(ev.cena, ev.cena === 'rota' && ev.destino ? { destino: ev.destino, origem: ev.origem || '' } : null); }
   else if (ev.type === 'ponte') online(ev.ok ? true : false);
   else if (ev.type === 'confirm' && ev.id) {   // ação que pede o seu OK (apagar, limpar, desligar...): o mesmo botão da ilha

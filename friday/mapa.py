@@ -272,7 +272,7 @@ def baixar_massa(pronto=None) -> bool:
     return True
 
 
-def montar(ks: list, lat0: float, lon0: float, rota_xy: list, mesa: list, leve: bool = False, todas_ruas: bool = False) -> dict:
+def montar(ks: list, lat0: float, lon0: float, rota_xy: list, mesa: list, leve: bool = False) -> dict:
     """Junta os ladrilhos já baixados no formato do tabuleiro (metros locais, origem em lat0/lon0, z para o sul):
     prédios mais perto da rota primeiro (até um limite), ruas (as pequenas só perto da rota), água e bairros."""
     kx, ky = 111320 * math.cos(math.radians(lat0)), 110540
@@ -306,7 +306,7 @@ def montar(ks: list, lat0: float, lon0: float, rota_xy: list, mesa: list, leve: 
                 predios.append((perto(*p[0]), {"p": [list(q) for q in p], "h": b["h"]}))
         for nivel, linha in d["ruas"]:
             l = [list(xy(lo, la)) for lo, la in linha]
-            if todas_ruas or nivel >= 2 or perto(*l[0]) < 900:
+            if nivel >= 2 or perto(*l[0]) < 900:
                 ruas.append([nivel, l])
         agua += [[list(xy(lo, la)) for lo, la in linha] for linha in d["agua"]]
         bairros += [[nm, *xy(lo, la), macro] for nm, lo, la, macro in d["bairros"]]

@@ -77,7 +77,7 @@ export async function criar(T) {
 
   // ---------- Camadas: completo / limpo / só lentidão / interdições e eventos; prédios 3D e relevo ----------
   let zona = null, maquete = null, avisoZona = '', cidade3d = true, massaMesh = null, avisoMassa = '';
-  let modo = 'completo', com3d = false, comRelevo = false, rel = null, terreno = null, predios = null, aviso3d = '', regiao = null, pedidoPredios = 0, revisao = 0;
+  let modo = 'completo', comRelevo = false, rel = null, terreno = null;
   const alturaEm = (x, z) => {   // altura do terreno (já exagerada) num ponto, por interpolação na grade
     if (!rel || !comRelevo) return 0;
     const n = rel.n, fx = (x - rel.x0) / (rel.x1 - rel.x0) * (n - 1), fz = (z - rel.z0) / (rel.z1 - rel.z0) * (n - 1);
@@ -88,9 +88,9 @@ export async function criar(T) {
   const assentar = () => {   // sobe (ou desce) tudo que é plano até o terreno
     for (const gg of planos) { const p = gg.attributes.position.array, o = gg.userData.y0;
       for (let k = 0; k < p.length; k += 3) p[k + 1] = o[k + 1] + alturaEm(o[k], o[k + 2]); gg.attributes.position.needsUpdate = true; }
-    if (predios && com3d) ligar3d();   // os prédios se refazem apoiados no terreno novo
+    refazerLads();   // os prédios de perto se remontam apoiados no terreno novo
     if (maquete) assentarMaquete();
-    assentarMassa();
+    assentarMassa(); assentarPins();
     top.visible = !comRelevo; if (terreno) terreno.visible = comRelevo;
   };
   async function ligarRelevo() {
@@ -106,40 +106,84 @@ export async function criar(T) {
     assentar();
   }
   const vista = () => P.vista || { x: P.alvo.x, z: P.alvo.z, d: P.cam.position.distanceTo(P.alvo) };   // o que está na tela (com zoom e arraste)
-  async function ligar3d() {   // prédios em volta do ponto que está no centro da vista (dá zoom e arrasta com o botão direito antes)
-    if (!com3d) { aviso3d = ''; regiao = null; if (predios) { g.remove(predios); predios.traverse((o) => { o.geometry && o.geometry.dispose(); }); predios = null; } return; }
-    // a região que está na tela: o centro da vista e um raio do tamanho do que se vê (limitado: a cidade inteira pesaria)
-    const cam = P.cam, V = vista(), d = V.d, raio = Math.round(Math.max(800, Math.min(4500, d * Math.tan(THREE.MathUtils.degToRad(cam.fov / 2)) * Math.max(1, cam.aspect))));
-    const cx = Math.round(V.x), cz = Math.round(V.z), meu = ++pedidoPredios;
-    regiao = { cx, cz, raio };
-    aviso3d = 'subindo os prédios…';
-    const r = await dados.obter('sexta/predios', { x: cx, z: cz, raio, ...(P.celular ? { leve: '1' } : {}) }).catch(() => null);
-    if (!com3d || !r || meu !== pedidoPredios) return;
-    if (predios) { g.remove(predios); predios.traverse((o) => { o.geometry && o.geometry.dispose(); }); predios = null; }
-    if (r.mapa === 'baixando' && !r.predios.length) { aviso3d = 'baixando os prédios desta região (alguns minutos, só da primeira vez)…'; setTimeout(() => com3d && ligar3d(), 45000); return; }
-    aviso3d = r.mapa === 'baixando' ? 'parte da região ainda baixando…' : '';
-    const pos = [], col = [], c0 = new THREE.Color(0x0b0a09), c1 = new THREE.Color(0x3a2a1c), cr = new THREE.Color(0x5a3a1e), topoL = [];
-    for (const b of r.predios) {
-      const p = b.p, h0 = alturaEm(p[0][0], p[0][1]), h = (b.h || 9) + h0, m = p.length;
-      for (let i = 0; i < m; i++) { const [x0, z0] = p[i], [x1, z1] = p[(i + 1) % m];
-        pos.push(x0, h0, z0, x1, h0, z1, x1, h, z1, x0, h0, z0, x1, h, z1, x0, h, z0); for (const c of [c0, c0, c1, c0, c1, c1]) col.push(c.r, c.g, c.b); topoL.push(x0, h, z0, x1, h, z1); }
-      for (const t of THREE.ShapeUtils.triangulateShape(p.map(([x, z]) => new THREE.Vector2(x, z)), [])) for (const v of t) { pos.push(p[v][0], h, p[v][1]); col.push(cr.r, cr.g, cr.b); }
+  // ---------- De perto: ladrilhos de ~2 km com os prédios e as ruas de verdade ----------
+  // A tela pede só os ladrilhos da vista, do mais perto ao mais longe; cada um entra assim que chega (montado aos
+  // poucos, sem travar) e fica guardado; ao arrastar, só os novos carregam. A maquete some exatamente onde o
+  // ladrilho de verdade está (sem círculo).
+  const LAD = .02, KX = 111320 * Math.cos(-23.5505 * Math.PI / 180), KY = 110540, POR_QUADRO = 2500, GUARDA = 36;
+  const lads = new Map(), fila = [];   // id 'a_b' -> { id, k, estado, d, g, i, usado }; fila: ladrilhos sendo montados
+  let pedindo = 0, revisao = 0, aviso3d = '';
+  const chaveDe = (x, z) => [Math.floor((-z / KY - 23.5505) / LAD), Math.floor((x / KX - 46.6333) / LAD)];
+  const caixaDe = ([a, b]) => [(b * LAD + 46.6333) * KX, -((a + 1) * LAD + 23.5505) * KY, ((b + 1) * LAD + 46.6333) * KX, -(a * LAD + 23.5505) * KY];
+  const corP = [new THREE.Color(0x0b0a09), new THREE.Color(0x3a2a1c), new THREE.Color(0x5a3a1e)];
+  async function pedir(L) {
+    L.estado = 'pedindo'; L.em = performance.now(); pedindo++;
+    const r = await dados.obter('sexta/ladrilho', { k: L.id, ...(P.celular ? { leve: '1' } : {}) }).catch(() => null);
+    pedindo--; L.em = performance.now();
+    if (!r) L.estado = 'erro';
+    else if (r.mapa === 'pronto') { L.d = r; L.estado = 'pronto'; }
+    else L.estado = r.mapa === 'baixando' ? 'baixando' : 'indisponivel';
+  }
+  function montarPedaco(L) {   // até POR_QUADRO prédios por quadro; as ruas vão no primeiro pedaço
+    if (!L.g) { L.g = new THREE.Group(); L.g.userData.t0 = performance.now() / 1000; L.i = 0; g.add(L.g); ocultarMassa(L.id, true);
+      for (const [peq, cor, op] of [[true, '#7c8494', .45], [false, '#e3d8c6', .7]]) {   // ruas de verdade, no chão
+        const R = [];
+        for (const r of L.d.ruas) { if ((r[0] < 2) !== peq) continue;
+          for (let i = 3; i + 1 < r.length; i += 2) R.push(r[i - 2], alturaEm(r[i - 2], r[i - 1]) + 2, r[i - 1], r[i], alturaEm(r[i], r[i + 1]) + 2, r[i + 1]); }
+        if (!R.length) continue;
+        const gr = new THREE.BufferGeometry(); gr.setAttribute('position', new THREE.Float32BufferAttribute(R, 3));
+        const ln = new THREE.LineSegments(gr, new THREE.LineBasicMaterial({ color: cor, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false }));
+        ln.material.userData.op = op; ln.renderOrder = 2; L.g.add(ln);
+      } }
+    const pos = [], col = [], topo = [], [c0, c1, cr] = corP, fim = Math.min(L.d.predios.length, L.i + POR_QUADRO);
+    for (; L.i < fim; L.i++) {
+      const b = L.d.predios[L.i], m = (b.length - 1) / 2; if (m < 3) continue;
+      const h0 = alturaEm(b[1], b[2]), h = (b[0] || 9) + h0, pts = [];
+      for (let j = 0; j < m; j++) { const x0 = b[1 + 2 * j], z0 = b[2 + 2 * j], x1 = b[1 + 2 * ((j + 1) % m)], z1 = b[2 + 2 * ((j + 1) % m)];
+        pos.push(x0, h0, z0, x1, h0, z1, x1, h, z1, x0, h0, z0, x1, h, z1, x0, h, z0); for (const c of [c0, c0, c1, c0, c1, c1]) col.push(c.r, c.g, c.b);
+        topo.push(x0, h, z0, x1, h, z1); pts.push(new THREE.Vector2(x0, z0)); }
+      for (const t of THREE.ShapeUtils.triangulateShape(pts, [])) for (const v of t) { pos.push(pts[v].x, h, pts[v].y); col.push(cr.r, cr.g, cr.b); }
     }
-    const gp = new THREE.BufferGeometry(); gp.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); gp.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
-    const gt = new THREE.BufferGeometry(); gt.setAttribute('position', new THREE.Float32BufferAttribute(topoL, 3));
-    predios = new THREE.Group(); predios.add(new THREE.Mesh(gp, new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, opacity: .95, side: THREE.DoubleSide })),
-      new THREE.LineSegments(gt, new THREE.LineBasicMaterial({ color: ENERGY[3], transparent: true, opacity: .55, blending: THREE.AdditiveBlending, depthWrite: false })));
-    // as ruas de verdade da região (até as pequenas), no chão: de perto dá para ver em qual rua está a lentidão
-    for (const [peq, cor, op] of [[true, '#7c8494', .45], [false, '#e3d8c6', .7]]) {
-      const L = [];
-      for (const [nivel, l] of r.ruas || []) { if ((nivel < 2) !== peq) continue;
-        for (let i = 1; i < l.length; i++) { const [ax, az] = l[i - 1], [bx, bz] = l[i]; L.push(ax, alturaEm(ax, az) + 2, az, bx, alturaEm(bx, bz) + 2, bz); } }
-      if (!L.length) continue;
-      const gl = new THREE.BufferGeometry(); gl.setAttribute('position', new THREE.Float32BufferAttribute(L, 3));
-      const s = new THREE.LineSegments(gl, new THREE.LineBasicMaterial({ color: cor, transparent: true, opacity: op, blending: THREE.AdditiveBlending, depthWrite: false })); s.renderOrder = 2; predios.add(s);
+    if (pos.length) {
+      const gp = new THREE.BufferGeometry(); gp.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); gp.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+      const gt = new THREE.BufferGeometry(); gt.setAttribute('position', new THREE.Float32BufferAttribute(topo, 3));
+      const mp = new THREE.Mesh(gp, new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, opacity: 0, side: THREE.DoubleSide })); mp.material.userData.op = .95;
+      const mt = new THREE.LineSegments(gt, new THREE.LineBasicMaterial({ color: ENERGY[3], transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false })); mt.material.userData.op = .55;
+      L.g.add(mp, mt);
     }
-    predios.traverse((o) => { if (o.material) o.material.userData.op = o.material.opacity; });
-    predios.userData = { cx, cz, t0: performance.now() / 1000 }; g.add(predios);   // já vêm apoiados no terreno (sem assentar: ele remontaria os prédios)
+    return L.i >= L.d.predios.length;
+  }
+  function soltarLad(L) {   // desmonta (os dados ficam, para remontar rápido)
+    if (!L.g) return;
+    g.remove(L.g); L.g.traverse((o) => { o.geometry && o.geometry.dispose(); o.material && o.material.dispose(); }); L.g = null; ocultarMassa(L.id, false);
+    const i = fila.indexOf(L); if (i >= 0) fila.splice(i, 1);
+  }
+  const refazerLads = () => { for (const L of lads.values()) soltarLad(L); };   // relevo mudou: remontam apoiados no terreno novo
+  function revisar() {   // quais ladrilhos a vista quer, e o que pedir, montar, mostrar e soltar
+    const V = vista(), agora = performance.now(), quer = [];
+    if (cidade3d && V.d < 4000) {
+      const R = Math.min(6000, Math.max(1800, V.d * 1.8)), [ka, kb] = chaveDe(V.x, V.z), n = Math.ceil(R / 2000) + 1;
+      for (let i = -n; i <= n; i++) for (let j = -n; j <= n; j++) { const k = [ka + i, kb + j], [x0, z0, x1, z1] = caixaDe(k);
+        const dd = Math.hypot(Math.max(x0 - V.x, 0, V.x - x1), Math.max(z0 - V.z, 0, V.z - z1)); if (dd <= R) quer.push([dd, k]); }
+      quer.sort((p, q) => p[0] - q[0]);
+    }
+    const ids = new Set(quer.map(([, k]) => k.join('_')));
+    let baixando = 0;
+    for (const [, k] of quer) {
+      const id = k.join('_'); let L = lads.get(id);
+      if (!L) lads.set(id, L = { id, k, estado: 'novo' });
+      L.usado = agora;
+      if (L.estado === 'baixando') baixando++;
+      const tentar = L.estado === 'novo' || ((L.estado === 'baixando' || L.estado === 'erro') && agora - L.em > 30000);
+      if (tentar && pedindo < 3) pedir(L);
+      else if (L.estado === 'pronto' && !L.g && !fila.includes(L)) fila.push(L);
+      if (L.g && !L.g.visible) { L.g.visible = true; ocultarMassa(id, true); }
+    }
+    for (const L of lads.values()) if (L.g && L.g.visible && !ids.has(L.id)) { L.g.visible = false; ocultarMassa(L.id, false); const i = fila.indexOf(L); if (i >= 0) fila.splice(i, 1); }
+    // guarda os últimos GUARDA ladrilhos; os mais antigos fora da vista são desmontados e esquecidos
+    const fora = [...lads.values()].filter((L) => !ids.has(L.id) && L.estado !== 'pedindo').sort((p, q) => p.usado - q.usado);
+    while (lads.size > GUARDA && fora.length) { const L = fora.shift(); soltarLad(L); lads.delete(L.id); }
+    aviso3d = baixando ? `baixando ${baixando} ${baixando > 1 ? 'pedaços' : 'pedaço'} da cidade (só da primeira vez, alguns minutos)…` : '';
   }
   // ---------- 3D por zona: a maquete das quadras (200 m, altura média dos prédios) ----------
   const NOMES_ZONA = { centro: 'Centro', norte: 'Norte', sul: 'Sul', leste: 'Leste', oeste: 'Oeste' };
@@ -153,7 +197,20 @@ export async function criar(T) {
   // ---------- Cidade 3D: de longe, os quarteirões da cidade inteira; de perto, os prédios de verdade da área na tela ----------
   const ZONA_XY = { centro: [-23.55, -46.64, 9000], norte: [-23.457, -46.66, 22000], sul: [-23.685, -46.70, 23000], leste: [-23.555, -46.485, 25000], oeste: [-23.58, -46.75, 15000] };
   const xyDe = (la, lo) => [(lo + 46.6333) * 111320 * Math.cos(-23.5505 * Math.PI / 180), -(la + 23.5505) * 110540];
-  const furo = { value: new THREE.Vector3(0, 0, -1) };   // (x, z, raio): onde os prédios de verdade estão, a maquete se abre
+  const ocultos = new Set();   // ladrilhos com os prédios de verdade montados: ali a maquete some
+  let massaPorLad = new Map(), massaLad = [];
+  function matrizMassa(i, M) {
+    const [x, z, h, cob] = massaMesh.userData.q[i];
+    if (ocultos.has(massaLad[i])) return M.makeScale(0, 0, 0);
+    const lado = massaMesh.userData.C * Math.sqrt(Math.max(.12, cob)) * .9;
+    return M.compose(v3(x, alturaEm(x, z), z), new THREE.Quaternion(), v3(lado, Math.max(3, h) * 1.3, lado));
+  }
+  function ocultarMassa(id, sim) {
+    if (sim) ocultos.add(id); else ocultos.delete(id);
+    if (!massaMesh) return;
+    const M = new THREE.Matrix4(); for (const i of massaPorLad.get(id) || []) massaMesh.setMatrixAt(i, matrizMassa(i, M));
+    massaMesh.instanceMatrix.needsUpdate = true;
+  }
   async function ligarMassa() {
     if (massaMesh || !cidade3d) return;
     const r = await dados.obter('sexta/massa', P.celular ? { leve: '1' } : {}).catch(() => null);
@@ -167,23 +224,17 @@ export async function criar(T) {
       const c = topo ? [1, .62, .26] : [.12 + .3 * y, .07 + .17 * y, .04 + .06 * y]; cor.push(...c); }
     caixa.setAttribute('color', new THREE.Float32BufferAttribute(cor, 3));
     const m = new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, opacity: 0 });
-    m.onBeforeCompile = (sh) => {   // abre um buraco onde os prédios de verdade estão (de perto)
-      sh.uniforms.uFuro = furo;
-      sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vMundo;').replace('#include <project_vertex>', '#include <project_vertex>\nvMundo = (modelMatrix * instanceMatrix * vec4(transformed, 1.0)).xyz;');
-      sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vMundo; uniform vec3 uFuro;').replace('void main() {', 'void main() { if (uFuro.z > 0.0 && distance(vMundo.xz, uFuro.xy) < uFuro.z) discard;');
-    };
     massaMesh = new THREE.InstancedMesh(caixa, m, q.length);
     // brilho pela altura: casas baixas quase apagadas, prédios altos acesos (senão vira um tapete laranja uniforme)
     const ci = new THREE.Color();
     q.forEach(([, , h], i) => { const f = Math.min(1, Math.max(0, (h - 5) / 45)); ci.setScalar(.16 + .84 * Math.pow(f, .8)); massaMesh.setColorAt(i, ci); });
-    const M = new THREE.Matrix4(), Q = new THREE.Quaternion(), S = new THREE.Vector3(), Pp = new THREE.Vector3();
-    q.forEach(([x, z, h, cob], i) => { const lado = C * Math.sqrt(Math.max(.12, cob)) * .9; M.compose(Pp.set(x, alturaEm(x, z), z), Q, S.set(lado, Math.max(3, h) * 1.3, lado)); massaMesh.setMatrixAt(i, M); });
-    massaMesh.userData = { q, C, t0: performance.now() / 1000 }; massaMesh.renderOrder = 1; massaMesh.frustumCulled = false; g.add(massaMesh); mats.push([m, .95]);
+    massaMesh.userData = { q, C, t0: performance.now() / 1000 };
+    massaPorLad = new Map(); massaLad = q.map(([x, z], i) => { const id = chaveDe(x, z).join('_'); if (!massaPorLad.has(id)) massaPorLad.set(id, []); massaPorLad.get(id).push(i); return id; });
+    const M = new THREE.Matrix4(); q.forEach((_, i) => massaMesh.setMatrixAt(i, matrizMassa(i, M))); massaMesh.renderOrder = 1; massaMesh.frustumCulled = false; g.add(massaMesh); mats.push([m, .95]);
   }
   function assentarMassa() {
     if (!massaMesh) return;
-    const { q, C } = massaMesh.userData, M = new THREE.Matrix4(), Q = new THREE.Quaternion(), S = new THREE.Vector3(), Pp = new THREE.Vector3();
-    q.forEach(([x, z, h, cob], i) => { const lado = C * Math.sqrt(Math.max(.12, cob)) * .9; M.compose(Pp.set(x, alturaEm(x, z), z), Q, S.set(lado, Math.max(3, h) * 1.3, lado)); massaMesh.setMatrixAt(i, M); });
+    const M = new THREE.Matrix4(); massaMesh.userData.q.forEach((_, i) => massaMesh.setMatrixAt(i, matrizMassa(i, M)));
     massaMesh.instanceMatrix.needsUpdate = true;
   }
   function desligarMassa() { if (!massaMesh) return; g.remove(massaMesh); const i = mats.findIndex(([m]) => m === massaMesh.material); if (i >= 0) mats.splice(i, 1); massaMesh.geometry.dispose(); massaMesh.material.dispose(); massaMesh = null; }
@@ -222,24 +273,69 @@ export async function criar(T) {
     quadras.forEach(([, , h], i) => maquete.setColorAt(i, cor(h)));
     assentarMaquete(); maquete.userData.t0 = performance.now() / 1000; maquete.scale.y = .02; maquete.renderOrder = 2; g.add(maquete);
   }
+  // ---------- Pins: você (celular), casa, trabalho e o que ela marcar ----------
+  const PIN = { voce: ['Você', '#4fd1ff'], casa: ['Casa', '#3ddc84'], trabalho: ['Trabalho', '#ffb24d'], marca: ['', '#ff5fa2'] };
+  const gPins = new THREE.Group(); g.add(gPins);
+  let lugares = null, pins = [], lugaresEm = 0, voarPara = null;
+  const mostrarPin = { voce: true, casa: true, trabalho: true, marcas: true };
+  function fazerPins() {
+    for (const p of pins) { gPins.remove(p.g); p.g.traverse((o) => { o.geometry && o.geometry.dispose(); o.material && o.material.dispose(); }); }
+    pins = [];
+    if (!lugares) return;
+    const lista = [];
+    if (lugares.voce) lista.push(['voce', lugares.voce.x, lugares.voce.z, 'Você']);
+    for (const k of ['casa', 'trabalho']) if (lugares[k]) lista.push([k, lugares[k][0], lugares[k][1], PIN[k][0]]);
+    for (const m of lugares.marcas || []) lista.push(['marca', m.x, m.z, m.nome]);
+    for (const [tipo, x, z, nome] of lista) {
+      const cor = new THREE.Color(PIN[tipo][1]), mat = (op) => new THREE.MeshBasicMaterial({ color: cor, transparent: true, opacity: op, blending: THREE.AdditiveBlending, depthTest: false, depthWrite: false, side: THREE.DoubleSide });
+      const pg = new THREE.Group();
+      const feixe = new THREE.Mesh(new THREE.CylinderGeometry(.5, .5, 1, 8, 1, true).translate(0, .5, 0), mat(.8));
+      const anel = new THREE.Mesh(new THREE.RingGeometry(.75, 1, 48).rotateX(-Math.PI / 2), mat(.9));
+      const onda = new THREE.Mesh(new THREE.RingGeometry(.9, 1, 48).rotateX(-Math.PI / 2), mat(.6));
+      const miolo = new THREE.Mesh(new THREE.CircleGeometry(.35, 24).rotateX(-Math.PI / 2), mat(1));
+      for (const o of [feixe, anel, onda, miolo]) { o.renderOrder = 9; o.material.userData.op = o.material.opacity; pg.add(o); }
+      pg.userData = { tipo, x, z, nome, fase: Math.random() * 3 }; gPins.add(pg); pins.push({ g: pg, tipo, x, z, nome, feixe, anel, onda, miolo });
+    }
+    assentarPins();
+  }
+  const assentarPins = () => { for (const p of pins) p.g.position.set(p.x, alturaEm(p.x, p.z), p.z); };
+  async function lerLugares() {
+    lugaresEm = performance.now();
+    const r = await dados.obter('sexta/lugares').catch(() => null); if (!r) return;
+    const antes = JSON.stringify([!!(lugares && lugares.voce), (lugares && lugares.marcas || []).length]);
+    lugares = { ...r, marcas: [...(r.marcas || []), ...((lugares && lugares.marcas) || []).filter((m) => !(r.marcas || []).some((k) => k.nome === m.nome))] };
+    fazerPins();
+    if (antes !== JSON.stringify([!!lugares.voce, lugares.marcas.length])) document.dispatchEvent(new Event('sexta:filtros'));   // novas pílulas (Você, Marcas)
+  }
+  lerLugares();
   const aplicarModo = () => { gLent.visible = modo === 'completo' || modo === 'lentidao'; gPontos.visible = modo === 'completo' || modo === 'eventos'; };
   const cam = P.cam, look = v3(0, 0, 0), up = v3(0, 1, 0);
   let t0 = null;
   const self = { g, U, city: true, chao: alturaEm, finished: false, tag: `HOLO · <b>trânsito</b> · são paulo agora · TOMTOM`,
     get camadas() { return [['completo', 'Completo', modo === 'completo'], ['limpo', 'Limpo', modo === 'limpo'], ['lentidao', 'Só lentidão', modo === 'lentidao'],
       ['eventos', 'Interdições e eventos', modo === 'eventos'], ['|'], ['cidade3d', 'Cidade 3D', cidade3d], ['relevo', 'Relevo', comRelevo], ['|'],
-      ...Object.entries(NOMES_ZONA).map(([k, n]) => ['z:' + k, n, zona === k])]; },
+      ...Object.entries(NOMES_ZONA).map(([k, n]) => ['z:' + k, n, zona === k]), ['|'],
+      ...(lugares && lugares.voce ? [['p:voce', 'Você', mostrarPin.voce]] : []), ...(lugares && lugares.casa ? [['p:casa', 'Casa', mostrarPin.casa]] : []),
+      ...(lugares && lugares.trabalho ? [['p:trabalho', 'Trabalho', mostrarPin.trabalho]] : []), ...(lugares && lugares.marcas && lugares.marcas.length ? [['p:marcas', 'Marcas', mostrarPin.marcas]] : [])]; },
+    marcar(m) {   // ela marcou um lugar: pin e câmera lá (de perto, os ladrilhos sobem os prédios)
+      lugares ||= { marcas: [] };
+      lugares.marcas = [...(lugares.marcas || []).filter((k) => k.nome.toLowerCase() !== m.nome.toLowerCase()), m];
+      mostrarPin.marcas = true; zona = null; destacarZona(null); fazerPins();
+      voarPara = m;   // no próximo quadro (logo depois de criada, a câmera ainda é a da cena anterior)
+      document.dispatchEvent(new Event('sexta:filtros'));
+    },
     zonaAtual: () => zona,
     camada(id) {
       if (['completo', 'limpo', 'lentidao', 'eventos'].includes(id)) { modo = id; aplicarModo(); }
-      else if (id === '3d') { com3d = !com3d; ligar3d(); }
+      else if (id.startsWith('p:')) { const k = id.slice(2); mostrarPin[k] = !mostrarPin[k];
+        const p = pins.find((q) => (k === 'marcas' ? q.tipo === 'marca' : q.tipo === k)); if (mostrarPin[k] && p && P.voar) P.voar(p.x, p.z, 2400); }   // ligar leva a câmera até lá
       else if (id === 'relevo') { comRelevo = !comRelevo; if (comRelevo) ligarRelevo(); else assentar(); }
-      else if (id === 'cidade3d') { cidade3d = !cidade3d; if (cidade3d) ligarMassa(); else { desligarMassa(); com3d = false; ligar3d(); } }
+      else if (id === 'cidade3d') { cidade3d = !cidade3d; if (cidade3d) ligarMassa(); else { desligarMassa(); refazerLads(); } }
       else if (id.startsWith('z:')) { const n = id.slice(2);
         if (zona === n) { zona = null; destacarZona(null); return; }
         const [la, lo, larg] = ZONA_XY[n], [x, z] = xyDe(la, lo); zona = n; if (P.voar) P.voar(x, z, larg); destacarZona(n); }   // as zonas levam a câmera até lá
       else if (id.startsWith('zona-atualizar:')) { if (zona === id.slice(15)) ligarZona(zona, false); }
-      else if (id === '3d-atualizar') { if (com3d) ligar3d(); }
+      else if (id === '3d-atualizar') { for (const L of lads.values()) if (L.estado === 'baixando') L.estado = 'novo'; }   // chegaram ladrilhos novos
       else if (id === 'massa-atualizar') { if (cidade3d && !massaMesh) ligarMassa(); }
     },
     frame: (t, dt, h) => {
@@ -254,23 +350,23 @@ export async function criar(T) {
     const larg = Math.max(2, vista().d * .0042 * (P.celular ? 1.4 : 1));
     for (const m of fitas) { m.uniforms.uOpacity.value = vis * ease((tc - .8) / 1.2); m.uniforms.uWidth.value = larg; }
     PU.uOpacity.value = vis * ease((tc - 1.2) / 1.2); PU.uSize.value = P.celular ? 9 : 12;
-    if (predios) { const k = ease((t - predios.userData.t0) / 1.2); for (const o of predios.children) o.material.opacity = o.material.userData.op * k * vis; }
+    for (const L of lads.values()) if (L.g) { const k = ease((t - L.g.userData.t0) / .8); for (const o of L.g.children) o.material.opacity = o.material.userData.op * k * vis; }
+    if (fila.length && montarPedaco(fila[0])) fila.shift();   // um pedaço de ladrilho por quadro (sem travar a tela)
     if (maquete) maquete.scale.y = .02 + .98 * ease((t - maquete.userData.t0) / 1.8);
-    if (cidade3d && t - revisao > 1.2) {   // de perto (vista com menos de ~3 km), os prédios de verdade; de longe, só a maquete
-      const perto = vista().d < 3500;
-      if (perto !== com3d) { com3d = perto; revisao = t; ligar3d(); }
-    }
-    furo.value.set(predios && com3d ? predios.userData.cx : 0, predios && com3d ? predios.userData.cz : 0, predios && com3d && regiao ? regiao.raio * .97 : -1);
+    if (t - revisao > .4) { revisao = t; revisar(); }
+    if (voarPara && P.voar) { P.voar(voarPara.x, voarPara.z, 1600); voarPara = null; }
+    if (performance.now() - lugaresEm > 60000) lerLugares();   // a posição do celular muda
+    { const V = vista(), r = Math.max(14, V.d * .011);
+      for (const p of pins) { const on = mostrarPin[p.tipo === 'marca' ? 'marcas' : p.tipo]; p.g.visible = on; if (!on) continue;
+        const f = ((t + p.g.userData.fase) % 1.8) / 1.8;
+        p.feixe.scale.set(r * .08, r * 7, r * .08); p.anel.scale.setScalar(r); p.miolo.scale.setScalar(r); p.onda.scale.setScalar(r * (1 + f * 2.2));
+        for (const o of [p.feixe, p.anel, p.miolo]) o.material.opacity = o.material.userData.op * vis;
+        p.onda.material.opacity = .6 * (1 - f) * vis; } }
     if (massaMesh) massaMesh.scale.y = .02 + .98 * ease((t - massaMesh.userData.t0) / 2);
-    if (com3d && regiao && t - revisao > 1.2) {
-      revisao = t;
-      const V = vista(), d = V.d, r = Math.max(800, Math.min(4500, d * Math.tan(THREE.MathUtils.degToRad(P.cam.fov / 2)) * Math.max(1, P.cam.aspect)));
-      if (Math.hypot(V.x - regiao.cx, V.z - regiao.cz) > regiao.raio * .45 || Math.abs(r - regiao.raio) > regiao.raio * .5) ligar3d();
-    }
     if (tc > 14) self.finished = true;
   }, labels: (h) => {
     const c2 = P.fx, S = P.S, mono = getComputedStyle(document.documentElement).getPropertyValue('--mono'), usados = [];
-    const pr = (x, z) => { const v = v3(x, 12, z).project(cam); return v.z < 1 && Math.abs(v.x) < .96 && Math.abs(v.y) < .96 ? [S.x + (v.x + 1) / 2 * S.w, S.y + (1 - v.y) / 2 * S.h] : null; };
+    const pr = (x, z, y = 12) => { const v = v3(x, alturaEm(x, z) + y, z).project(cam); return v.z < 1 && Math.abs(v.x) < .96 && Math.abs(v.y) < .96 ? [S.x + (v.x + 1) / 2 * S.w, S.y + (1 - v.y) / 2 * S.h] : null; };
     const livre = (q) => usados.every(([u, w]) => Math.abs(u - q[0]) > 150 || Math.abs(w - q[1]) > 24);
     c2.save(); c2.textBaseline = 'middle'; c2.globalAlpha = h.vis * .5; c2.font = `500 9px ${mono}`; c2.fillStyle = '#c9ced8';
     for (const [nm, x, z] of (T.bairros || []).slice(0, 40)) { const q = pr(x, z); if (q && livre(q)) { usados.push(q); c2.fillText(nm.toUpperCase(), q[0], q[1]); } }
@@ -281,6 +377,15 @@ export async function criar(T) {
       c2.font = `700 11px ${mono}`; c2.fillStyle = '#ffffff'; c2.fillText((o.de || o.para || 'via').toUpperCase().slice(0, 34), q[0] + 8, q[1] - 6);
       c2.font = `500 10px ${mono}`; c2.fillStyle = '#ffc27a'; c2.fillText(`+${o.atraso_min} MIN · ${o.km.toString().replace('.', ',')} KM`, q[0] + 8, q[1] + 7);
     }
+    const alto = Math.max(14, vista().d * .011) * 7, caixas = [];
+    for (const p of pins) { if (!p.g.visible) continue; const q = pr(p.x, p.z, alto); if (!q) continue;
+      while (caixas.some(([u, w]) => Math.abs(u - q[0]) < 120 && Math.abs(w - q[1]) < 20)) q[1] -= 20;   // pins juntos (você em casa): as etiquetas empilham
+      caixas.push([q[0], q[1]]);
+      let txt = (p.nome || '').toUpperCase().slice(0, 30);
+      if (p.tipo === 'voce' && lugares.voce && lugares.voce.quando) { const min = Math.round((Date.now() / 1000 - lugares.voce.quando) / 60); txt += min < 2 ? ' · AGORA' : min < 60 ? ` · HÁ ${min} MIN` : ` · HÁ ${Math.round(min / 60)} H`; }
+      c2.globalAlpha = h.vis; c2.font = `700 11px ${mono}`; const w = c2.measureText(txt).width;
+      c2.fillStyle = 'rgba(8,9,13,.78)'; c2.fillRect(q[0] - w / 2 - 7, q[1] - 22, w + 14, 18);
+      c2.fillStyle = PIN[p.tipo][1]; c2.fillRect(q[0] - w / 2 - 7, q[1] - 22, 2, 18); c2.fillText(txt, q[0] - w / 2, q[1] - 13); }
     c2.globalAlpha = h.vis * .85; c2.font = `500 10px ${mono}`; c2.fillStyle = '#c9ced8';
     const r = T.resumo || {}, partes = ['lentidão', 'via interditada', 'acidente', 'obras', 'alagamento'].filter((k) => r[k]).map((k) => `${r[k]} ${k.toUpperCase()}`);
     c2.fillText(`SÃO PAULO · ${partes.join(' · ') || 'SEM OCORRÊNCIAS'} · ${T.medido}${T.mapa === 'baixando' ? ' · BAIXANDO O MAPA DA CIDADE…' : ''}${aviso3d ? ' · ' + aviso3d.toUpperCase() : ''}${avisoZona ? ' · ' + avisoZona.toUpperCase() : ''}${avisoMassa ? ' · ' + avisoMassa.toUpperCase() : ''}`, S.x + 12, S.y + S.h - 14);

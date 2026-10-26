@@ -360,11 +360,20 @@ async def sexta_materia(request: web.Request) -> web.Response:
     return web.json_response(await asyncio.to_thread(sexta.materia, request.query.get("url", "")))
 
 
-async def sexta_predios(request: web.Request) -> web.Response:
-    """Prédios em volta de um ponto do mapa da cidade (?x=&z= em metros da Sé), para o filtro 3D."""
+async def sexta_lugares(request: web.Request) -> web.Response:
+    """Casa, trabalho, onde ele está e as marcas dela, em metros da Sé, para os pins do mapa da cidade."""
     from . import sexta
-    q = request.query
-    return _grande(await asyncio.to_thread(sexta.predios_regiao, float(q.get("x", 0)), float(q.get("z", 0)), float(q.get("raio", 1500)), q.get("leve") == "1"))
+    return web.json_response(await asyncio.to_thread(sexta.lugares))
+
+
+async def sexta_ladrilho(request: web.Request) -> web.Response:
+    """Um ladrilho do mapa (~2 km, ?k=a_b) com prédios e ruas em metros da Sé, para o detalhe de perto do trânsito."""
+    from . import sexta
+    try:
+        a, b = (int(v) for v in request.query.get("k", "").split("_"))
+    except ValueError:
+        return web.json_response({"erro": "ladrilho inválido"}, status=400)
+    return _grande(await asyncio.to_thread(sexta.ladrilho, a, b, request.query.get("leve") == "1"))
 
 
 async def sexta_zona(request: web.Request) -> web.Response:
@@ -849,7 +858,8 @@ async def start(send_to_telegram=None) -> None:
     app.router.add_get("/orbit/sexta/mercado", sexta_mercado)
     app.router.add_get("/orbit/sexta/transito", sexta_transito)
     app.router.add_get("/orbit/sexta/materia", sexta_materia)
-    app.router.add_get("/orbit/sexta/predios", sexta_predios)
+    app.router.add_get("/orbit/sexta/lugares", sexta_lugares)
+    app.router.add_get("/orbit/sexta/ladrilho", sexta_ladrilho)
     app.router.add_get("/orbit/sexta/relevo", sexta_relevo)
     app.router.add_get("/orbit/sexta/zona", sexta_zona)
     app.router.add_get("/orbit/sexta/massa", sexta_massa)

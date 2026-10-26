@@ -5,9 +5,11 @@ Agenda e música a tela já pega das rotas que a ilha usa (/orbit/agenda e /orbi
 - trajeto: a rota real da TomTom (pontos e trechos lentos) em metros locais, no formato do tabuleiro do protótipo.
 E a dica de cena: quando a Friday usa uma ferramenta (agenda, trânsito, música), a tela troca para a cena dela.
 """
+import json
 import logging
 import math
 import re
+import threading
 import time
 from datetime import datetime
 
@@ -135,7 +137,52 @@ def registrar_saude(tipo: str, nome: str, valor: str, unidade: str = "", referen
     return f"Anotado em Saúde.md: {nome} {v} ({dia})."
 
 
-TOOLS = {"health_record": registrar_saude}
+# ---------- Lugares no mapa da cidade: você (celular), casa, trabalho e o que ela marcar ----------
+
+_marcas: list = []  # as últimas que ela marcou: {"nome", "x", "z", "quando"}
+
+
+def _xy(la: float, lo: float) -> list:
+    return [round((lo - SE[1]) * 111320 * math.cos(math.radians(SE[0]))), round(-(la - SE[0]) * 110540)]
+
+
+def _lugar_xy(nome: str) -> list | None:
+    try:
+        if nome not in _lugares:
+            _lugares[nome] = tuple(map(float, _ponto(nome).split(",")))
+        return _xy(*_lugares[nome])
+    except Exception:
+        return None
+
+
+def lugares() -> dict:
+    """Pontos fixos do mapa (metros da Sé): casa e trabalho (endereços salvos), onde ele está (OwnTracks/Atalho,
+    se chegou nas últimas 12 h) e as marcas que ela fez."""
+    d = local_atual(max_horas=12)
+    voce = None
+    if d:
+        x, z = _xy(d["lat"], d["lon"])
+        voce = {"x": x, "z": z, "quando": d.get("quando"), "precisao": d.get("precisao")}
+    return {"casa": _lugar_xy("casa"), "trabalho": _lugar_xy("trabalho"), "voce": voce, "marcas": _marcas}
+
+
+def marcar_no_mapa(lugar: str) -> str:
+    """Põe um pin no mapa 3D da cidade e leva a câmera até lá (de perto, os prédios de verdade sobem)."""
+    try:
+        la, lo = map(float, _ponto(lugar, perto=f"{SE[0]},{SE[1]}").split(","))
+    except Exception:
+        return f"Não achei '{lugar}' no mapa."
+    x, z = _xy(la, lo)
+    if math.hypot(x, z) > 60000:
+        return f"Achei '{lugar}', mas fica fora de São Paulo; o mapa 3D da tela é só da cidade."
+    m = {"nome": lugar.strip(), "x": x, "z": z, "quando": time.time()}
+    _marcas[:] = [k for k in _marcas if k["nome"].lower() != m["nome"].lower()][-5:] + [m]
+    from . import orbit
+    orbit.publish("sexta", cena="transito", marca=m)
+    return f"Marquei {lugar} no mapa da tela 3D (pin e câmera lá)."
+
+
+TOOLS = {"health_record": registrar_saude, "map_mark": marcar_no_mapa}
 SCHEMAS = [
     fn("health_record", "Anota um dado de saúde dele na nota Saúde.md do cofre (aparece no perfil da tela 3D). tipo:"
        " 'medida' (peso, altura, % de gordura: troca o valor atual), 'exame' (resultado de exame de sangue etc., um"
@@ -146,6 +193,11 @@ SCHEMAS = [
         "referencia": {"type": "string", "description": "Faixa de referência do laudo, se houver (ex.: 249–836)"},
         "data": {"type": "string", "description": "dd/mm/aaaa; vazio = hoje"},
     }, ["tipo", "nome", "valor"]),
+    fn("map_mark", "Marca um lugar no mapa 3D da cidade na tela 3D: põe um pin, leva a câmera até lá e os prédios"
+       " de verdade sobem. Use quando ele pedir para marcar, mostrar ou achar um lugar de São Paulo no mapa (ex.:"
+       " 'marca a Avenida Paulista', 'mostra o Ibirapuera no mapa').", {
+        "lugar": {"type": "string", "description": "Endereço ou nome do lugar (ex.: Avenida Paulista, Parque Ibirapuera, casa)"},
+    }, ["lugar"]),
 ]
 
 
@@ -276,27 +328,54 @@ def _de_metros(x: float, z: float) -> tuple[float, float]:
     return la0 - z / 110540, lo0 + x / (111320 * math.cos(math.radians(la0)))
 
 
-def predios_regiao(x: float, z: float, raio: float = 1500, leve: bool = False) -> dict:
-    raio = max(600, min(4500, raio))
-    """Prédios em volta de um ponto do mapa da cidade (metros a partir da Sé), para o filtro 3D do trânsito.
-    Usa os ladrilhos do cache; os que faltam são baixados em segundo plano (e a tela é avisada)."""
+_lads: dict = {}  # (a, b) -> ladrilho pronto em metros (depois de baixado, ele não muda)
+_pedidos: set = set()
+_trava_pedidos = threading.Lock()
+_soltar_em = None
+
+
+def _baixar_juntos(k: tuple) -> None:
+    """Junta os ladrilhos pedidos em ~1,5 s num download só (um por um, cada consulta à Overture leva quase o mesmo tempo)."""
+    global _soltar_em
     from . import mapa, orbit
-    la, lo = _de_metros(x, z)
-    ks = mapa.ladrilhos([(la, lo)], pontas_m=raio)
-    falta = mapa.faltando(ks)
-    if falta:
-        if not mapa.disponivel():
-            return {"mapa": "indisponivel", "predios": []}
+    def soltar():
+        global _soltar_em
+        with _trava_pedidos:
+            ks, _soltar_em = sorted(_pedidos), None
+            _pedidos.clear()
         mapa.baixar(ks, lambda: orbit.publish("sexta", cena="transito", mapa=True, predios=True))
-        if len(falta) == len(ks):
-            return {"mapa": "baixando", "predios": []}
-    feitos = [k for k in ks if k not in falta]
-    m = mapa.montar(feitos, *SE, [[round(x), round(z)]], [x - raio, z - raio, x + raio, z + raio], leve, todas_ruas=True)
-    # em círculo (o quadrado da busca virava um "bloquinho"); os mais perto do centro primeiro, até o limite
-    dentro = [b for b in m["predios"] if math.hypot(b["p"][0][0] - x, b["p"][0][1] - z) <= raio]
-    # as ruas da região (todas, até as pequenas): de perto, a lentidão aparece em cima da rua de verdade
-    ruas = [r for r in m["ruas"] if any(math.hypot(px - x, pz - z) <= raio for px, pz in r[1][::3] + r[1][-1:])]
-    return {"mapa": "baixando" if falta else "pronto", "predios": dentro, "ruas": ruas, "centro": [round(x), round(z)], "raio": raio}
+    with _trava_pedidos:
+        _pedidos.add(k)
+        if _soltar_em is None:
+            _soltar_em = threading.Timer(1.5, soltar)
+            _soltar_em.daemon = True
+            _soltar_em.start()
+
+
+def ladrilho(a: int, b: int, leve: bool = False) -> dict:
+    """Um ladrilho do cache do mapa (~2 km) em metros da Sé, para o detalhe de perto do trânsito: prédios
+    ([altura, x0, z0, x1, z1, ...]) e ruas ([nível, x0, z0, ...]). A tela pede só os que estão na vista; os que
+    faltam baixam em segundo plano e a tela é avisada quando chegam."""
+    from . import mapa
+    k = (a, b)
+    r = _lads.get(k)
+    if r is None:
+        if mapa.faltando([k]):
+            if not mapa.disponivel():
+                return {"k": [a, b], "mapa": "indisponivel"}
+            _baixar_juntos(k)
+            return {"k": [a, b], "mapa": "baixando"}
+        d = json.loads(mapa._arq(k).read_text(encoding="utf-8"))
+        kx, ky = 111320 * math.cos(math.radians(SE[0])), 110540
+        plano = lambda pts: [c for lo, la in pts for c in (round((lo - SE[1]) * kx), round(-(la - SE[0]) * ky))]
+        r = {"k": [a, b], "mapa": "pronto", "predios": [[p["h"], *plano(p["p"])] for p in d["predios"]],
+             "ruas": [[n, *plano(l)] for n, l in d["ruas"]]}
+        if len(_lads) >= 48:
+            _lads.pop(next(iter(_lads)))
+        _lads[k] = r
+    if leve and len(r["predios"]) > 5000:   # celular: os 5 mil mais altos
+        r = {**r, "predios": sorted(r["predios"], key=lambda p: -p[0])[:5000]}
+    return r
 
 
 # Zonas de SP (aproximadas, lat0, lon0, lat1, lon1): o 3D por região é uma maquete de quadras com a altura média
