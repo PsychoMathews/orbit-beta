@@ -291,10 +291,12 @@ def predios_regiao(x: float, z: float, raio: float = 1500, leve: bool = False) -
         if len(falta) == len(ks):
             return {"mapa": "baixando", "predios": []}
     feitos = [k for k in ks if k not in falta]
-    m = mapa.montar(feitos, *SE, [[round(x), round(z)]], [x - raio, z - raio, x + raio, z + raio], leve)
+    m = mapa.montar(feitos, *SE, [[round(x), round(z)]], [x - raio, z - raio, x + raio, z + raio], leve, todas_ruas=True)
     # em círculo (o quadrado da busca virava um "bloquinho"); os mais perto do centro primeiro, até o limite
     dentro = [b for b in m["predios"] if math.hypot(b["p"][0][0] - x, b["p"][0][1] - z) <= raio]
-    return {"mapa": "baixando" if falta else "pronto", "predios": dentro, "centro": [round(x), round(z)], "raio": raio}
+    # as ruas da região (todas, até as pequenas): de perto, a lentidão aparece em cima da rua de verdade
+    ruas = [r for r in m["ruas"] if any(math.hypot(px - x, pz - z) <= raio for px, pz in r[1][::3] + r[1][-1:])]
+    return {"mapa": "baixando" if falta else "pronto", "predios": dentro, "ruas": ruas, "centro": [round(x), round(z)], "raio": raio}
 
 
 # Zonas de SP (aproximadas, lat0, lon0, lat1, lon1): o 3D por região é uma maquete de quadras com a altura média

@@ -7,10 +7,12 @@ import * as dados from '../dados.js';
 
 const EXAG = 2.5;   // relevo: alturas do terreno exageradas (a cidade tem 48 km e o desnível é de ~900 m); mais que isso, os prédios parecem miniatura
 
-const FVERT = `attribute vec2 aN; attribute float aSide; uniform float uWidth; varying float vSide;
-  void main() { vec3 p = position + vec3(aN.x, 0.0, aN.y) * aSide * uWidth; vSide = aSide; gl_Position = projectionMatrix * modelViewMatrix * vec4(p, 1.0); }`;
-const FFRAG = `uniform vec3 uCor; uniform float uOpacity, uTime; varying float vSide;
-  void main() { float core = exp(-vSide * vSide * 6.0); gl_FragColor = vec4(uCor * (1.0 + core * .6), uOpacity * (.35 + core * .9)); }`;
+const FVERT = `attribute vec2 aN; attribute float aSide, aDist; uniform float uWidth; varying float vSide, vDist;
+  void main() { vec3 p = position + vec3(aN.x, 0.0, aN.y) * aSide * uWidth; vSide = aSide; vDist = aDist; gl_Position = projectionMatrix * modelViewMatrix * vec4(p, 1.0); }`;
+const FFRAG = `uniform vec3 uCor; uniform float uOpacity, uTime, uWidth, uVel; varying float vSide, vDist;
+  void main() { float core = exp(-vSide * vSide * 5.0), fluxo = fract(vDist / (uWidth * 9.0) - uTime * uVel);
+    float traco = .55 + .45 * smoothstep(.0, .15, fluxo) * smoothstep(.6, .35, fluxo);   // traços andando no sentido do trânsito
+    gl_FragColor = vec4(uCor * (1.0 + core * .5), uOpacity * min(1.0, .3 + core * 1.3) * traco); }`;
 const PVERT = `attribute vec3 aCor; attribute float aFase; uniform float uSize, uTime; varying vec3 vCor; varying float vPulso;
   void main() { vCor = aCor; vPulso = .55 + .45 * sin(uTime * 3.0 + aFase); vec4 mv = modelViewMatrix * vec4(position, 1.0);
     gl_Position = projectionMatrix * mv; gl_PointSize = clamp(uSize * (0.7 + 0.5 * vPulso), 3.0, 22.0); }`;
@@ -48,16 +50,18 @@ export async function criar(T) {
   // lentidão: faixas de luz por cima de tudo, cor pela gravidade
   const fitas = [];
   for (let gr = 0; gr <= 4; gr++) {
-    const pos = [], nrm = [], lado = [];
+    const pos = [], nrm = [], lado = [], dist = [];
     for (const o of T.ocorrencias) {
       if (o.linha.length < 2 || (o.tipo !== 'lentidão' && o.tipo !== 'via interditada') || Math.min(4, o.gravidade) !== gr || (o.tipo === 'via interditada' && o.km < .3)) continue;
-      for (let i = 1; i < o.linha.length; i++) { const [ax, az] = o.linha[i - 1], [bx, bz] = o.linha[i], dx = bx - ax, dz = bz - az, l = Math.hypot(dx, dz) || 1, nx = -dz / l, nz = dx / l;
-        for (const [px, pz, sd] of [[ax, az, -1], [bx, bz, -1], [bx, bz, 1], [ax, az, -1], [bx, bz, 1], [ax, az, 1]]) { pos.push(px, 0, pz); nrm.push(nx, nz); lado.push(sd); } }
+      let s = 0;
+      for (let i = 1; i < o.linha.length; i++) { const [ax, az] = o.linha[i - 1], [bx, bz] = o.linha[i], dx = bx - ax, dz = bz - az, l0 = Math.hypot(dx, dz); if (l0 < .5) continue; const l = l0, nx = -dz / l, nz = dx / l;
+        for (const [px, pz, sd, sa] of [[ax, az, -1, s], [bx, bz, -1, s + l], [bx, bz, 1, s + l], [ax, az, -1, s], [bx, bz, 1, s + l], [ax, az, 1, s]]) { pos.push(px, 0, pz); nrm.push(nx, nz); lado.push(sd); dist.push(sa); }
+        s += l; }
     }
     if (!pos.length) continue;
-    const gg = new THREE.BufferGeometry(); gg.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); gg.setAttribute('aN', new THREE.Float32BufferAttribute(nrm, 2)); gg.setAttribute('aSide', new THREE.Float32BufferAttribute(lado, 1));
+    const gg = new THREE.BufferGeometry(); gg.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); gg.setAttribute('aN', new THREE.Float32BufferAttribute(nrm, 2)); gg.setAttribute('aSide', new THREE.Float32BufferAttribute(lado, 1)); gg.setAttribute('aDist', new THREE.Float32BufferAttribute(dist, 1));
     const m = new THREE.ShaderMaterial({ vertexShader: FVERT, fragmentShader: FFRAG, transparent: true, depthWrite: false, depthTest: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide,
-      uniforms: { uCor: { value: new THREE.Color(GRAV[gr]) }, uOpacity: { value: 0 }, uTime: U.uTime, uWidth: { value: 20 } } });
+      uniforms: { uCor: { value: new THREE.Color(GRAV[gr]) }, uOpacity: { value: 0 }, uTime: U.uTime, uWidth: { value: 20 }, uVel: { value: [1.2, .9, .6, .35, .2][gr] } } });   // parado = traços quase sem andar
     const f = new THREE.Mesh(gg, m); f.position.y = 12; f.renderOrder = 5; gLent.add(f); fitas.push(m); planos.push(gg);
   }
   // pontos: interdições, obras, acidentes, alagamentos (no meio da ocorrência)
@@ -125,6 +129,16 @@ export async function criar(T) {
     const gt = new THREE.BufferGeometry(); gt.setAttribute('position', new THREE.Float32BufferAttribute(topoL, 3));
     predios = new THREE.Group(); predios.add(new THREE.Mesh(gp, new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, opacity: .95, side: THREE.DoubleSide })),
       new THREE.LineSegments(gt, new THREE.LineBasicMaterial({ color: ENERGY[3], transparent: true, opacity: .55, blending: THREE.AdditiveBlending, depthWrite: false })));
+    // as ruas de verdade da região (até as pequenas), no chão: de perto dá para ver em qual rua está a lentidão
+    for (const [peq, cor, op] of [[true, '#7c8494', .45], [false, '#e3d8c6', .7]]) {
+      const L = [];
+      for (const [nivel, l] of r.ruas || []) { if ((nivel < 2) !== peq) continue;
+        for (let i = 1; i < l.length; i++) { const [ax, az] = l[i - 1], [bx, bz] = l[i]; L.push(ax, alturaEm(ax, az) + 2, az, bx, alturaEm(bx, bz) + 2, bz); } }
+      if (!L.length) continue;
+      const gl = new THREE.BufferGeometry(); gl.setAttribute('position', new THREE.Float32BufferAttribute(L, 3));
+      const s = new THREE.LineSegments(gl, new THREE.LineBasicMaterial({ color: cor, transparent: true, opacity: op, blending: THREE.AdditiveBlending, depthWrite: false })); s.renderOrder = 2; predios.add(s);
+    }
+    predios.traverse((o) => { if (o.material) o.material.userData.op = o.material.opacity; });
     predios.userData = { cx, cz, t0: performance.now() / 1000 }; g.add(predios);   // já vêm apoiados no terreno (sem assentar: ele remontaria os prédios)
   }
   // ---------- 3D por zona: a maquete das quadras (200 m, altura média dos prédios) ----------
@@ -237,10 +251,10 @@ export async function criar(T) {
     cam.position.set(cx + Math.sin(az) * Math.cos(el) * d, Math.sin(el) * d, cz + Math.cos(az) * Math.cos(el) * d);
     up.set(-Math.sin(az), 0, -Math.cos(az)).lerp(v3(0, 1, 0), ease(tilt * 1.4)).normalize(); cam.up.copy(up); look.set(cx, 0, cz); cam.lookAt(look);
     for (const [m, op] of mats) m.opacity = vis * op;
-    const larg = Math.max(18, cam.position.distanceTo(look) * .0032);
+    const larg = Math.max(2, vista().d * .0042 * (P.celular ? 1.4 : 1));
     for (const m of fitas) { m.uniforms.uOpacity.value = vis * ease((tc - .8) / 1.2); m.uniforms.uWidth.value = larg; }
     PU.uOpacity.value = vis * ease((tc - 1.2) / 1.2); PU.uSize.value = P.celular ? 9 : 12;
-    if (predios) { const k = ease((t - predios.userData.t0) / 1.2); predios.children[0].material.opacity = .95 * k; predios.children[1].material.opacity = .55 * k; }
+    if (predios) { const k = ease((t - predios.userData.t0) / 1.2); for (const o of predios.children) o.material.opacity = o.material.userData.op * k * vis; }
     if (maquete) maquete.scale.y = .02 + .98 * ease((t - maquete.userData.t0) / 1.8);
     if (cidade3d && t - revisao > 1.2) {   // de perto (vista com menos de ~3 km), os prédios de verdade; de longe, só a maquete
       const perto = vista().d < 3500;
