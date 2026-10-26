@@ -15,7 +15,7 @@ export async function criar() {
     corpo.rotation.y = tc * .2;
     // a câmera olha para o corpo (o giro com o mouse fica em volta dele) e o quadro é deslocado para ele aparecer no
     // espaço livre à direita do painel (no PC); no celular o painel cobre quase tudo e ele fica no meio
-    const d = distanciaPara(quadro, 1.08), lado = innerWidth >= 900 ? .31 : 0;
+    const d = distanciaPara(quadro, 1.08), lado = innerWidth >= 900 ? .17 : 0;   // longe do cérebro do canto e da ficha de bioimpedância
     cam.position.set(0, altura * .55, d); cam.up.set(0, 1, 0); cam.lookAt(0, altura * .5, 0);
     if (lado) cam.setViewOffset(P.S.w, P.S.h, -P.S.w * lado, 0, P.S.w, P.S.h);
     if (!hh.out) U.uReveal.value = Math.min(1, ease(tc / 1.6));

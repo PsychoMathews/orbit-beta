@@ -141,7 +141,7 @@ SCHEMAS = [
        " 'medida' (peso, altura, % de gordura: troca o valor atual), 'exame' (resultado de exame de sangue etc., um"
        " por item, com a referência do laudo se houver) ou 'sono' (como dormiu). Use quando ele contar esses dados.", {
         "tipo": {"type": "string", "enum": ["medida", "exame", "sono"]},
-        "nome": {"type": "string", "description": "Ex.: Peso, Altura, Testosterona total, Glicose, Noite de sono"},
+        "nome": {"type": "string", "description": "Ex.: Peso, Altura, Massa muscular, Gordura (%), Gordura visceral, Água corporal, Massa óssea, Metabolismo basal, Idade metabólica (bioimpedância), Testosterona total, Glicose, Noite de sono"},
         "valor": {"type": "string"}, "unidade": {"type": "string", "description": "Ex.: kg, m, ng/dL, mg/dL, h"},
         "referencia": {"type": "string", "description": "Faixa de referência do laudo, se houver (ex.: 249–836)"},
         "data": {"type": "string", "description": "dd/mm/aaaa; vazio = hoje"},
@@ -249,6 +249,74 @@ def transito(leve: bool = False) -> dict:
     return out
 
 
+SE = (-23.5505, -46.6333)  # origem dos mapas da cidade (Praça da Sé): metros locais, z para o sul
+
+
+def _de_metros(x: float, z: float) -> tuple[float, float]:
+    la0, lo0 = SE
+    return la0 - z / 110540, lo0 + x / (111320 * math.cos(math.radians(la0)))
+
+
+def predios_regiao(x: float, z: float, raio: float = 1500, leve: bool = False) -> dict:
+    """Prédios em volta de um ponto do mapa da cidade (metros a partir da Sé), para o filtro 3D do trânsito.
+    Usa os ladrilhos do cache; os que faltam são baixados em segundo plano (e a tela é avisada)."""
+    from . import mapa, orbit
+    la, lo = _de_metros(x, z)
+    ks = mapa.ladrilhos([(la, lo)], pontas_m=raio)
+    falta = mapa.faltando(ks)
+    if falta:
+        if not mapa.disponivel():
+            return {"mapa": "indisponivel", "predios": []}
+        mapa.baixar(ks, lambda: orbit.publish("sexta", cena="transito", predios=True))
+        if len(falta) == len(ks):
+            return {"mapa": "baixando", "predios": []}
+    feitos = [k for k in ks if k not in falta]
+    m = mapa.montar(feitos, *SE, [[round(x), round(z)]], [x - raio, z - raio, x + raio, z + raio], leve)
+    return {"mapa": "baixando" if falta else "pronto", "predios": m["predios"], "centro": [round(x), round(z)], "raio": raio}
+
+
+def relevo(n: int = 96) -> dict:
+    """Altura do terreno de SP numa grade n×n (metros), dos ladrilhos de elevação abertos da AWS (Terrarium, zoom 10),
+    guardada em cache. Mesma área e coordenadas do mapa do trânsito."""
+    import io
+    import json
+    from PIL import Image
+    from . import mapa
+    arq = mapa.BASE / f"relevo_{n}.json"
+    try:
+        return json.loads(arq.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        pass
+    la0, lo0, la1, lo1 = mapa.CIDADE
+    z = 10
+    def tile(la, lo):
+        x = (lo + 180) / 360 * 2 ** z
+        y = (1 - math.log(math.tan(math.radians(la)) + 1 / math.cos(math.radians(la))) / math.pi) / 2 * 2 ** z
+        return x, y
+    imgs = {}
+    def altura(la, lo):
+        fx, fy = tile(la, lo)
+        k = (int(fx), int(fy))
+        if k not in imgs:
+            r = httpx.get(f"https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{k[0]}/{k[1]}.png", timeout=20)
+            r.raise_for_status()
+            imgs[k] = Image.open(io.BytesIO(r.content)).convert("RGB")
+        px = imgs[k].getpixel((min(255, int((fx - k[0]) * 256)), min(255, int((fy - k[1]) * 256))))
+        return px[0] * 256 + px[1] + px[2] / 256 - 32768
+    kx, ky = 111320 * math.cos(math.radians(SE[0])), 110540
+    x0, x1 = (lo0 - SE[1]) * kx, (lo1 - SE[1]) * kx
+    z0, z1 = -(la1 - SE[0]) * ky, -(la0 - SE[0]) * ky
+    alturas = []
+    for j in range(n):
+        for i in range(n):
+            x, zz = x0 + (x1 - x0) * i / (n - 1), z0 + (z1 - z0) * j / (n - 1)
+            alturas.append(round(altura(*_de_metros(x, zz)), 1))
+    out = {"n": n, "x0": round(x0), "z0": round(z0), "x1": round(x1), "z1": round(z1), "alturas": alturas, "min": min(alturas), "max": max(alturas)}
+    mapa.BASE.mkdir(parents=True, exist_ok=True)
+    arq.write_text(json.dumps(out, separators=(",", ":")), encoding="utf-8")
+    return out
+
+
 # ---------- Notícias ----------
 
 _noticias: dict = {}  # tema -> (quando, resposta)
@@ -309,7 +377,20 @@ def noticias(tema: str = "") -> dict:
     return out
 
 
+_materias: dict = {}  # link -> (quando, matéria)
+
+
 def materia(url: str) -> dict:
+    hit = _materias.get(url)
+    if hit and time.time() - hit[0] < 1800:
+        return hit[1]
+    out = _materia(url)
+    if "erro" not in out:
+        _materias[url] = (time.time(), out)
+    return out
+
+
+def _materia(url: str) -> dict:
     """A matéria para ler dentro do app (modo leitura): {titulo, paragrafos, imagem (data:), link, fonte}.
     Só sites públicos (mesma trava da leitura de páginas da Friday); o texto vem dos <p> do <article>."""
     import base64

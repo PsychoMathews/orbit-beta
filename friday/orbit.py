@@ -339,6 +339,22 @@ async def sexta_materia(request: web.Request) -> web.Response:
     return web.json_response(await asyncio.to_thread(sexta.materia, request.query.get("url", "")))
 
 
+async def sexta_predios(request: web.Request) -> web.Response:
+    """Prédios em volta de um ponto do mapa da cidade (?x=&z= em metros da Sé), para o filtro 3D."""
+    from . import sexta
+    q = request.query
+    return web.json_response(await asyncio.to_thread(sexta.predios_regiao, float(q.get("x", 0)), float(q.get("z", 0)), 1500, q.get("leve") == "1"))
+
+
+async def sexta_relevo(request: web.Request) -> web.Response:
+    """Grade de altura do terreno de SP (filtro de relevo do mapa)."""
+    from . import sexta
+    try:
+        return web.json_response(await asyncio.to_thread(sexta.relevo))
+    except Exception as e:
+        return web.json_response({"erro": str(e)}, status=502)
+
+
 async def sexta_musica(request: web.Request) -> web.Response:
     """O que toca agora para a tela 3D: Spotify (capa grande) se conectado, senão o player do Windows."""
     from . import sexta
@@ -789,6 +805,8 @@ async def start(send_to_telegram=None) -> None:
     app.router.add_get("/orbit/sexta/noticias", sexta_noticias)
     app.router.add_get("/orbit/sexta/transito", sexta_transito)
     app.router.add_get("/orbit/sexta/materia", sexta_materia)
+    app.router.add_get("/orbit/sexta/predios", sexta_predios)
+    app.router.add_get("/orbit/sexta/relevo", sexta_relevo)
     app.router.add_get("/orbit/reminders", reminders)
     app.router.add_get("/orbit/resolve", resolve_info)
     app.router.add_get("/orbit/timers", timers_get)

@@ -3,6 +3,9 @@
 // acidentes e alagamentos em pontos pulsando, e etiquetas nas piores lentidões. Começa de cima e inclina devagar.
 // Dados (/orbit/sexta/transito): metros locais com a Praça da Sé em 0,0 (z para o sul).
 import { THREE, P, TAU, ENERGY, ease, v3, holoUniforms, box } from '../holo.js';
+import * as dados from '../dados.js';
+
+const EXAG = 4;   // relevo: alturas do terreno exageradas (a cidade tem 48 km e o desnível é de ~900 m)
 
 const FVERT = `attribute vec2 aN; attribute float aSide; uniform float uWidth; varying float vSide;
   void main() { vec3 p = position + vec3(aN.x, 0.0, aN.y) * aSide * uWidth; vSide = aSide; gl_Position = projectionMatrix * modelViewMatrix * vec4(p, 1.0); }`;
@@ -26,8 +29,11 @@ export async function criar(T) {
   const cx = (a0 + a1) / 2, cz = (b0 + b1) / 2, half = Math.max(a1 - a0, b1 - b0) / 2 * 1.04, side = half * 2;
   const mx0 = cx - half, mx1 = cx + half, mz0 = cz - half, mz1 = cz + half, H = side * .012;
   const lineMat = (color, op) => { const m = new THREE.LineBasicMaterial({ color, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false }); mats.push([m, op]); return m; };
-  const linhas = (lista, color, op, y) => { const arr = []; for (const l of lista) for (let i = 1; i < l.length; i++) arr.push(l[i - 1][0], 0, l[i - 1][1], l[i][0], 0, l[i][1]);
-    if (!arr.length) return; const gg = new THREE.BufferGeometry(); gg.setAttribute('position', new THREE.Float32BufferAttribute(arr, 3)); const s = new THREE.LineSegments(gg, lineMat(color, op)); s.position.y = y; g.add(s); };
+  const planos = [];   // geometrias deitadas no chão: com o relevo ligado, cada vértice sobe até o terreno
+  const gCidade = new THREE.Group(), gLent = new THREE.Group(), gPontos = new THREE.Group(); g.add(gCidade, gLent, gPontos);
+  const linhas = (lista, color, op, y, grupo = gCidade) => { const arr = []; for (const l of lista) for (let i = 1; i < l.length; i++) arr.push(l[i - 1][0], 0, l[i - 1][1], l[i][0], 0, l[i][1]);
+    if (!arr.length) return; const gg = new THREE.BufferGeometry(); gg.setAttribute('position', new THREE.Float32BufferAttribute(arr, 3)); planos.push(gg);
+    const s = new THREE.LineSegments(gg, lineMat(color, op)); s.position.y = y; grupo.add(s); };
   // tabuleiro escuro, borda acesa e grade leve
   const top = new THREE.Mesh(new THREE.PlaneGeometry(side, side).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0x06070b, transparent: true, opacity: 0, depthWrite: false }));
   top.position.set(cx, -5, cz); g.add(top); mats.push([top.material, .94]);
@@ -52,7 +58,7 @@ export async function criar(T) {
     const gg = new THREE.BufferGeometry(); gg.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); gg.setAttribute('aN', new THREE.Float32BufferAttribute(nrm, 2)); gg.setAttribute('aSide', new THREE.Float32BufferAttribute(lado, 1));
     const m = new THREE.ShaderMaterial({ vertexShader: FVERT, fragmentShader: FFRAG, transparent: true, depthWrite: false, depthTest: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide,
       uniforms: { uCor: { value: new THREE.Color(GRAV[gr]) }, uOpacity: { value: 0 }, uTime: U.uTime, uWidth: { value: 20 } } });
-    const f = new THREE.Mesh(gg, m); f.position.y = 12; f.renderOrder = 5; g.add(f); fitas.push(m);
+    const f = new THREE.Mesh(gg, m); f.position.y = 12; f.renderOrder = 5; gLent.add(f); fitas.push(m); planos.push(gg);
   }
   // pontos: interdições, obras, acidentes, alagamentos (no meio da ocorrência)
   const pp = [], pc = [], pf = [], cor = new THREE.Color();
@@ -61,11 +67,71 @@ export async function criar(T) {
   const PU = { uSize: { value: 9 }, uTime: U.uTime, uOpacity: { value: 0 } };
   if (pp.length) { const gg = new THREE.BufferGeometry(); gg.setAttribute('position', new THREE.Float32BufferAttribute(pp, 3)); gg.setAttribute('aCor', new THREE.Float32BufferAttribute(pc, 3)); gg.setAttribute('aFase', new THREE.Float32BufferAttribute(pf, 1));
     const pts = new THREE.Points(gg, new THREE.ShaderMaterial({ vertexShader: PVERT, fragmentShader: PFRAG, uniforms: PU, transparent: true, depthWrite: false, depthTest: false, blending: THREE.AdditiveBlending }));
-    pts.position.y = 16; pts.renderOrder = 6; g.add(pts); }
+    pts.position.y = 16; pts.renderOrder = 6; gPontos.add(pts); planos.push(gg); }
   const piores = T.ocorrencias.filter((o) => o.tipo === 'lentidão' && o.linha.length).slice(0, 7);
+  for (const gg of planos) gg.userData.y0 = Float32Array.from(gg.attributes.position.array);
+
+  // ---------- Camadas: completo / limpo / só lentidão / interdições e eventos; prédios 3D e relevo ----------
+  let modo = 'completo', com3d = false, comRelevo = false, rel = null, terreno = null, predios = null, aviso3d = '';
+  const alturaEm = (x, z) => {   // altura do terreno (já exagerada) num ponto, por interpolação na grade
+    if (!rel || !comRelevo) return 0;
+    const n = rel.n, fx = (x - rel.x0) / (rel.x1 - rel.x0) * (n - 1), fz = (z - rel.z0) / (rel.z1 - rel.z0) * (n - 1);
+    const i = Math.max(0, Math.min(n - 2, Math.floor(fx))), j = Math.max(0, Math.min(n - 2, Math.floor(fz))), u = Math.min(1, Math.max(0, fx - i)), w = Math.min(1, Math.max(0, fz - j));
+    const H = (a, b) => (rel.alturas[b * n + a] - rel.min) * EXAG;
+    return (H(i, j) * (1 - u) + H(i + 1, j) * u) * (1 - w) + (H(i, j + 1) * (1 - u) + H(i + 1, j + 1) * u) * w;
+  };
+  const assentar = () => {   // sobe (ou desce) tudo que é plano até o terreno
+    for (const gg of planos) { const p = gg.attributes.position.array, o = gg.userData.y0;
+      for (let k = 0; k < p.length; k += 3) p[k + 1] = o[k + 1] + alturaEm(o[k], o[k + 2]); gg.attributes.position.needsUpdate = true; }
+    if (predios) predios.position.y = alturaEm(predios.userData.cx, predios.userData.cz);
+    top.visible = !comRelevo; if (terreno) terreno.visible = comRelevo;
+  };
+  async function ligarRelevo() {
+    if (!rel) { rel = await dados.obter('sexta/relevo'); if (!rel || rel.erro) { rel = null; comRelevo = false; return; } }
+    if (!terreno) {   // malha do terreno em vidro escuro com as curvas da grade acesas
+      const n = rel.n, gg = new THREE.PlaneGeometry(rel.x1 - rel.x0, rel.z1 - rel.z0, n - 1, n - 1).rotateX(-Math.PI / 2), p = gg.attributes.position.array;
+      for (let k = 0, v = 0; k < p.length; k += 3, v++) { p[k] += (rel.x0 + rel.x1) / 2; p[k + 2] += (rel.z0 + rel.z1) / 2; p[k + 1] = (rel.alturas[v] - rel.min) * EXAG - 4; }
+      gg.computeVertexNormals();
+      const fundo = new THREE.Mesh(gg, new THREE.MeshBasicMaterial({ color: 0x0a0806, transparent: true, opacity: 0, depthWrite: false, side: THREE.DoubleSide })); mats.push([fundo.material, .9]);
+      const grade = new THREE.LineSegments(new THREE.WireframeGeometry(gg), lineMat(ENERGY[2], .1));
+      terreno = new THREE.Group(); terreno.add(fundo, grade); terreno.renderOrder = -1; g.add(terreno);
+    }
+    assentar();
+  }
+  async function ligar3d() {   // prédios em volta do ponto que está no centro da vista (dá zoom e arrasta com o botão direito antes)
+    if (predios) { g.remove(predios); predios.traverse((o) => { o.geometry && o.geometry.dispose(); }); predios = null; }
+    if (!com3d) { aviso3d = ''; return; }
+    const cx = Math.round(P.alvo.x), cz = Math.round(P.alvo.z);
+    aviso3d = 'subindo os prédios…';
+    const r = await dados.obter('sexta/predios', { x: cx, z: cz, ...(P.celular ? { leve: '1' } : {}) }).catch(() => null);
+    if (!com3d || !r) return;
+    if (r.mapa === 'baixando' && !r.predios.length) { aviso3d = 'baixando os prédios desta região (alguns minutos, só da primeira vez)…'; setTimeout(() => com3d && ligar3d(), 45000); return; }
+    aviso3d = r.mapa === 'baixando' ? 'parte da região ainda baixando…' : '';
+    const pos = [], col = [], c0 = new THREE.Color(0x0b0a09), c1 = new THREE.Color(0x3a2a1c), cr = new THREE.Color(0x5a3a1e), topoL = [];
+    for (const b of r.predios) {
+      const p = b.p, h = b.h || 9, m = p.length;
+      for (let i = 0; i < m; i++) { const [x0, z0] = p[i], [x1, z1] = p[(i + 1) % m];
+        pos.push(x0, 0, z0, x1, 0, z1, x1, h, z1, x0, 0, z0, x1, h, z1, x0, h, z0); for (const c of [c0, c0, c1, c0, c1, c1]) col.push(c.r, c.g, c.b); topoL.push(x0, h, z0, x1, h, z1); }
+      for (const t of THREE.ShapeUtils.triangulateShape(p.map(([x, z]) => new THREE.Vector2(x, z)), [])) for (const v of t) { pos.push(p[v][0], h, p[v][1]); col.push(cr.r, cr.g, cr.b); }
+    }
+    const gp = new THREE.BufferGeometry(); gp.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); gp.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+    const gt = new THREE.BufferGeometry(); gt.setAttribute('position', new THREE.Float32BufferAttribute(topoL, 3));
+    predios = new THREE.Group(); predios.add(new THREE.Mesh(gp, new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, opacity: .95, side: THREE.DoubleSide })),
+      new THREE.LineSegments(gt, new THREE.LineBasicMaterial({ color: ENERGY[3], transparent: true, opacity: .55, blending: THREE.AdditiveBlending, depthWrite: false })));
+    predios.userData = { cx, cz, t0: performance.now() / 1000 }; predios.scale.y = .02; g.add(predios); assentar();
+  }
+  const aplicarModo = () => { gLent.visible = modo === 'completo' || modo === 'lentidao'; gPontos.visible = modo === 'completo' || modo === 'eventos'; };
   const cam = P.cam, look = v3(0, 0, 0), up = v3(0, 1, 0);
   let t0 = null;
-  const self = { g, U, city: true, finished: false, tag: `HOLO · <b>trânsito</b> · são paulo agora · TOMTOM`, frame: (t, dt, h) => {
+  const self = { g, U, city: true, finished: false, tag: `HOLO · <b>trânsito</b> · são paulo agora · TOMTOM`,
+    get camadas() { return [['completo', 'Completo', modo === 'completo'], ['limpo', 'Limpo', modo === 'limpo'], ['lentidao', 'Só lentidão', modo === 'lentidao'],
+      ['eventos', 'Interdições e eventos', modo === 'eventos'], ['|'], ['3d', 'Prédios 3D', com3d], ['relevo', 'Relevo', comRelevo]]; },
+    camada(id) {
+      if (['completo', 'limpo', 'lentidao', 'eventos'].includes(id)) { modo = id; aplicarModo(); }
+      else if (id === '3d') { com3d = !com3d; ligar3d(); }
+      else if (id === 'relevo') { comRelevo = !comRelevo; if (comRelevo) ligarRelevo(); else assentar(); }
+    },
+    frame: (t, dt, h) => {
     if (t0 === null) t0 = t; const tc = t - t0, vis = h.vis;
     // de cima (a cidade inteira no quadro) -> inclina na diagonal e gira devagar
     const fovK = 2 * Math.tan(THREE.MathUtils.degToRad(cam.fov / 2)), dTopo = side / fovK / Math.min(1, cam.aspect) * 1.02;
@@ -77,6 +143,7 @@ export async function criar(T) {
     const larg = Math.max(18, cam.position.distanceTo(look) * .0032);
     for (const m of fitas) { m.uniforms.uOpacity.value = vis * ease((tc - .8) / 1.2); m.uniforms.uWidth.value = larg; }
     PU.uOpacity.value = vis * ease((tc - 1.2) / 1.2); PU.uSize.value = P.celular ? 9 : 12;
+    if (predios) predios.scale.y = .02 + .98 * ease((t - predios.userData.t0) / 1.6);
     if (tc > 14) self.finished = true;
   }, labels: (h) => {
     const c2 = P.fx, S = P.S, mono = getComputedStyle(document.documentElement).getPropertyValue('--mono'), usados = [];
@@ -93,7 +160,7 @@ export async function criar(T) {
     }
     c2.globalAlpha = h.vis * .85; c2.font = `500 10px ${mono}`; c2.fillStyle = '#c9ced8';
     const r = T.resumo || {}, partes = ['lentidão', 'via interditada', 'acidente', 'obras', 'alagamento'].filter((k) => r[k]).map((k) => `${r[k]} ${k.toUpperCase()}`);
-    c2.fillText(`SÃO PAULO · ${partes.join(' · ') || 'SEM OCORRÊNCIAS'} · ${T.medido}${T.mapa === 'baixando' ? ' · BAIXANDO O MAPA DA CIDADE…' : ''}`, S.x + 12, S.y + S.h - 14);
+    c2.fillText(`SÃO PAULO · ${partes.join(' · ') || 'SEM OCORRÊNCIAS'} · ${T.medido}${T.mapa === 'baixando' ? ' · BAIXANDO O MAPA DA CIDADE…' : ''}${aviso3d ? ' · ' + aviso3d.toUpperCase() : ''}`, S.x + 12, S.y + S.h - 14);
     c2.restore();
   } };
   return self;

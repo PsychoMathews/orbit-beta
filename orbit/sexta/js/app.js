@@ -60,8 +60,8 @@ export async function mostrar(nome, extra = null) {
   ultimos.push([new Date().toTimeString().slice(0, 8), 'mostrar', nome]);
   cenaPedida = nome;
   document.querySelectorAll('#dock button').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.cena === nome)));
-  if (nome !== 'eu') $('#eu').hidden = true;
-  $('#leitor').hidden = true;   // o painel fecha quando ela (ou você) troca de assunto
+  if (nome !== 'eu') { $('#eu').hidden = true; $('#bio').hidden = true; }
+  $('#leitor').hidden = true; $('#filtros').hidden = true;   // o painel fecha quando ela (ou você) troca de assunto
   if (nome === 'orbe' || !CENAS[nome]) { if (atual) atual.out = true; acender(null); return; }
   const meu = ++pedido;
   $('#holoTag').innerHTML = `HOLO · <b>${nome}</b> · carregando…`; $('#holoTag').style.opacity = .9;
@@ -77,6 +77,8 @@ export async function mostrar(nome, extra = null) {
     if (atual) atual.out = true;
     P.scene.add(h.g); atual = h; zerarGiro();
     $('#credito').textContent = h.credito || '';
+    mostrarFiltros(nome, d, extra);
+    if (nome === 'noticias') preBuscar(d);
   } catch (e) {
     if (meu !== pedido) return;
     console.error('cena', nome, e);
@@ -127,15 +129,21 @@ function desenharHolo(t, dt) {
 // ---------- Palco interativo (como no Blender) ----------
 // Arrastar gira em volta do que a cena está olhando; roda do mouse ou pinça dá zoom; dois cliques voltam ao normal.
 // A cena continua animando e enquadrando; o giro do usuário é somado por cima, depois de cada quadro dela.
-const giro = { yaw: 0, pitch: 0, zoom: 1, y: 0, p: 0, z: 1 }, toques = new Map();
-function zerarGiro() { giro.yaw = giro.pitch = 0; giro.zoom = 1; }
+const giro = { yaw: 0, pitch: 0, zoom: 1, y: 0, p: 0, z: 1, px: 0, pz: 0, ax: 0, az: 0 }, toques = new Map();
+function zerarGiro() { giro.yaw = giro.pitch = 0; giro.zoom = 1; giro.px = giro.pz = 0; }
 const palco = $('#stage');
 palco.style.touchAction = 'none';
 const doPainel = (e) => e.target.closest && e.target.closest('#aviso, #eu, #leitor');   // painel e avisos rolam e clicam normalmente
-palco.addEventListener('pointerdown', (e) => { if (doPainel(e)) return; toques.set(e.pointerId, { x: e.clientX, y: e.clientY }); palco.setPointerCapture(e.pointerId); palco.style.cursor = 'grabbing'; });
+palco.addEventListener('contextmenu', (e) => e.preventDefault());
+palco.addEventListener('pointerdown', (e) => { if (doPainel(e)) return; toques.set(e.pointerId, { x: e.clientX, y: e.clientY, mover: e.button === 2 || e.shiftKey }); palco.setPointerCapture(e.pointerId); palco.style.cursor = 'grabbing'; });
 palco.addEventListener('pointermove', (e) => {
   const t = toques.get(e.pointerId); if (!t) return;
-  if (toques.size === 1) { giro.yaw -= (e.clientX - t.x) * .008; giro.pitch -= (e.clientY - t.y) * .006; }
+  if (toques.size === 1 && t.mover) {   // mover o mapa (botão direito ou Shift): desloca o ponto de giro no chão
+    const cam = P.cam, d = cam.position.distanceTo(P.alvo) * giro.z, k = d * 2 * Math.tan(THREE.MathUtils.degToRad(cam.fov / 2)) / Math.max(1, P.S.h);
+    const dir = new THREE.Vector3(); cam.getWorldDirection(dir); dir.y = 0; if (dir.lengthSq() < 1e-6) dir.copy(cam.up).setY(0); dir.normalize();
+    const lado = new THREE.Vector3(-dir.z, 0, dir.x);
+    giro.px -= (lado.x * (e.clientX - t.x) - dir.x * (e.clientY - t.y)) * k; giro.pz -= (lado.z * (e.clientX - t.x) - dir.z * (e.clientY - t.y)) * k;
+  } else if (toques.size === 1) { giro.yaw -= (e.clientX - t.x) * .008; giro.pitch -= (e.clientY - t.y) * .006; }
   else if (toques.size === 2) { const [a, b] = [...toques.values()], antes = Math.hypot(a.x - b.x, a.y - b.y);
     t.x = e.clientX; t.y = e.clientY; const [c, d] = [...toques.values()]; giro.zoom *= antes / Math.max(1, Math.hypot(c.x - d.x, c.y - d.y)); }
   t.x = e.clientX; t.y = e.clientY;
@@ -155,8 +163,10 @@ palco.addEventListener('wheel', (e) => { if (doPainel(e)) return; e.preventDefau
 palco.addEventListener('dblclick', (e) => { if (!doPainel(e)) zerarGiro(); });
 function aplicarGiro() {
   giro.y += (giro.yaw - giro.y) * .2; giro.p += (giro.pitch - giro.p) * .2; giro.z += (giro.zoom - giro.z) * .2;
-  if (Math.abs(giro.y) < 1e-4 && Math.abs(giro.p) < 1e-4 && Math.abs(giro.z - 1) < 1e-4) return;
+  giro.ax += (giro.px - giro.ax) * .2; giro.az += (giro.pz - giro.az) * .2;
+  if (Math.abs(giro.y) < 1e-4 && Math.abs(giro.p) < 1e-4 && Math.abs(giro.z - 1) < 1e-4 && Math.abs(giro.ax) < 1e-3 && Math.abs(giro.az) < 1e-3) return;
   const cam = P.cam, alvo = P.alvo.clone(), off = cam.position.clone().sub(alvo), cima = new THREE.Vector3(0, 1, 0);
+  alvo.x += giro.ax; alvo.z += giro.az;
   off.applyAxisAngle(cima, giro.y);
   const lado = off.clone().cross(cima); const elev = Math.asin(Math.max(-1, Math.min(1, off.y / off.length())));
   const p = Math.max(-1.45 - elev, Math.min(1.45 - elev, giro.p));   // não passa do topo nem de baixo
@@ -323,6 +333,20 @@ function saudeHtml(s, peca) {
   const exames = s.exames.slice().reverse().map((e) => `<div class="ficha"><small>${esc(e.nome)}</small><strong>${esc(e.valor)}</strong><span class="vazio">${esc(e.data)}${e.ref ? ' · ref. ' + esc(e.ref) : ''}</span></div>`);
   return `<div class="fichas">${medidas.join('')}${exames.join('')}</div>` + (s.sono.length ? `<ul style="margin-top:8px">${s.sono.map((t) => `<li><span>${esc(t)}</span></li>`).join('')}</ul>` : '');
 }
+// Ficha de bioimpedância (no palco, ao lado do corpo): as medidas que ela anotou no Saúde.md; o que falta fica "—"
+const BIO = [['Altura', /altura/i], ['Peso', /^peso/i], ['IMC', /imc/i], ['Gordura', /gordura(?! visceral)|% ?de gordura/i], ['Massa muscular', /massa muscular|músculo/i],
+  ['Gordura visceral', /visceral/i], ['Água corporal', /água|agua/i], ['Massa óssea', /óssea|ossea/i], ['Metabolismo basal', /metabolismo|tmb/i], ['Idade metabólica', /idade metab/i]];
+function fichaBio(s) {
+  const med = (s && s.medidas) || [], valor = (re) => { const m = med.find((x) => re.test(x.nome)); return m ? m.valor.replace(/\s*\([^)]*\)$/, '') : ''; };
+  const num = (t) => parseFloat(String(t).replace(',', '.'));
+  const vals = BIO.map(([nome, re]) => [nome, valor(re)]);
+  const alt = num(vals[0][1]), peso = num(vals[1][1]);
+  if (!vals[2][1] && alt > 0 && peso > 0) { const m = alt > 3 ? alt / 100 : alt; vals[2][1] = (peso / (m * m)).toFixed(1).replace('.', ','); }   // IMC calculado
+  const datas = med.map((x) => (x.valor.match(/\(([^)]*)\)$/) || [])[1]).filter(Boolean);
+  $('#bioData').textContent = datas.length ? 'atualizado ' + datas[datas.length - 1] : 'aguardando a bioimpedância';
+  $('#bioFichas').innerHTML = vals.map(([n, v]) => `<div class="ficha"><small>${n}</small><b${v ? '' : ' class="vazio"'}>${v ? esc(v) : '—'}</b></div>`).join('');
+  $('#bio').hidden = false;
+}
 function painelEu(d) {
   const lista = (itens, vazio) => itens && itens.length ? `<ul>${itens.join('')}</ul>` : `<div class="vazio">${vazio}</div>`;
   const li = (t, b = '') => `<li>${b ? `<b>${esc(b)}</b>` : ''}<span>${esc(t)}</span></li>`;
@@ -345,18 +369,43 @@ function painelEu(d) {
     bloco(`O que ${esc(d.assistente || 'ela')} sabe de você`, fichas([...d.quem, ...d.observacoes]) || '<div class="vazio">ainda nada</div>', '', true),
   ].join('');
   $('#eu').hidden = false;
+  fichaBio(d.saude);
 }
 $('#euFechar').addEventListener('click', (e) => { e.stopPropagation(); mostrar('orbe'); });
 
+// ---------- Filtros da cena (chips no topo do palco) ----------
+const CATEGORIAS = [['', 'Principais'], ['tecnologia inteligência artificial', 'Tecnologia e IA'], ['política Brasil', 'Política'], ['economia', 'Economia'], ['entretenimento', 'Entretenimento']];
+function mostrarFiltros(nome, d, extra) {
+  const nav = $('#filtros'); let html = '';
+  if (nome === 'noticias') {
+    const tema = (extra && extra.tema) || '';
+    html = CATEGORIAS.map(([t, r]) => `<button type="button" data-tema="${esc(t)}" class="${t === tema ? 'on' : ''}">${r}</button>`).join('');
+    if (tema && !CATEGORIAS.some(([t]) => t === tema)) html = `<button type="button" class="on" data-tema="${esc(tema)}">${esc(tema)}</button>` + html;
+  } else if (nome === 'transito' && atual && atual.camadas) {
+    html = atual.camadas.map(([id, r, on]) => id === '|' ? '<span class="sep"></span>' : `<button type="button" data-camada="${id}" class="${on ? 'on' : ''}">${r}</button>`).join('')
+      + '<span class="sep"></span><button type="button" data-rota="casa>trabalho">Casa → trabalho</button><button type="button" data-rota="trabalho>casa">Trabalho → casa</button>';
+  }
+  nav.innerHTML = html; nav.hidden = !html;
+}
+$('#filtros').addEventListener('click', (e) => {
+  const b = e.target.closest('button'); if (!b) return; e.stopPropagation();
+  if (b.dataset.tema !== undefined) mostrar('noticias', { tema: b.dataset.tema });
+  else if (b.dataset.camada && atual && atual.camada) { atual.camada(b.dataset.camada); mostrarFiltros('transito'); }
+  else if (b.dataset.rota) { const [o, d] = b.dataset.rota.split('>'); mostrar('rota', { origem: o, destino: d }); }
+});
+
 // ---------- Leitor de notícia (lê dentro do app; "Abrir no site" leva ao original) ----------
 let leitura = 0;
+const materias = new Map();   // link -> Promise da matéria (buscadas em segundo plano assim que os cards aparecem)
+const buscarMateria = (link) => { if (!materias.has(link)) materias.set(link, dados.obter('sexta/materia', { url: link }).catch(() => ({}))); return materias.get(link); };
+function preBuscar(d) { (d.itens || []).slice(0, 6).forEach((n, i) => setTimeout(() => buscarMateria(n.link), 400 + i * 350)); }
 async function abrirLeitor(n) {
   const meu = ++leitura, corpo = $('#leitorCorpo');
   $('#leitorSite').href = n.link; $('#leitor').hidden = false;
   const topo = `${n.imagem ? `<img src="${n.imagem}" alt="">` : ''}<small>${esc(n.fonte)}${n.quando ? ' · ' + esc(n.quando) : ''}</small><h2>${esc(n.titulo)}</h2>`;
-  corpo.innerHTML = topo + `<p>${esc(n.resumo)}</p><div class="vazio">carregando a matéria…</div>`;
+  corpo.innerHTML = topo + `<p>${esc(n.resumo)}</p>` + '<div class="esqueleto"></div>'.repeat(3) + '<div class="esqueleto" style="width:70%"></div>';
   try {
-    const m = await dados.obter('sexta/materia', { url: n.link }); if (meu !== leitura) return;
+    const m = await buscarMateria(n.link); if (meu !== leitura) return;
     const ps = (m.paragrafos || []).filter(Boolean);
     corpo.innerHTML = (m.imagem ? `<img src="${m.imagem}" alt="">` : n.imagem ? `<img src="${n.imagem}" alt="">` : '') + `<small>${esc(n.fonte)}${n.quando ? ' · ' + esc(n.quando) : ''}</small><h2>${esc(n.titulo)}</h2>`
       + (ps.length ? ps.map((p) => `<p>${esc(p)}</p>`).join('') : `<p>${esc(n.resumo)}</p><div class="vazio">Este site monta a matéria só no navegador: para ler inteira, abra no site.</div>`);
