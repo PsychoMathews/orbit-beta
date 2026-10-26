@@ -384,6 +384,7 @@ def musica() -> dict:
 # ---------- Trajeto ----------
 
 _rotas: dict = {}  # (origem, destino) -> (quando, resposta)
+_tabuleiros: dict = {}  # (origem, destino, leve) -> (quando, prédios/ruas/água/bairros)
 
 
 def _ponto(lugar: str, perto: str = "") -> str:
@@ -415,8 +416,12 @@ def rota(destino: str, origem: str, leve: bool = False) -> dict:
     ks, origem0 = out.pop("_ladrilhos"), out.pop("_origem")
     if out["tipo"] != "cidade":   # viagem longa: a mesa é o estado, sem prédios
         return out
-    if not mapa.faltando(ks):
-        return {**out, **mapa.montar(ks, *origem0, out["rota"], out["mesa"], leve), "mapa": "pronto"}
+    if not mapa.faltando(ks):   # o tabuleiro montado fica guardado 15 min (montar lê dezenas de MB do disco)
+        chave = (origem.strip().lower(), destino.strip().lower(), leve)
+        hit = _tabuleiros.get(chave)
+        if not hit or time.time() - hit[0] > 900:
+            hit = _tabuleiros[chave] = (time.time(), mapa.montar(ks, *origem0, out["rota"], out["mesa"], leve))
+        return {**out, **hit[1], "mapa": "pronto"}
     if not mapa.disponivel():
         return {**out, "mapa": "indisponivel"}
     mapa.baixar(ks, lambda: orbit.publish("sexta", cena="rota", mapa=True, destino=destino, origem=origem))   # se já está baixando, só segue

@@ -205,9 +205,21 @@ def montar(ks: list, lat0: float, lon0: float, rota_xy: list, mesa: list, leve: 
     xy = lambda lo, la: (round((lo - lon0) * kx), round(-(la - lat0) * ky))
     x0, z0, x1, z1 = mesa
     dentro = lambda x, z: x0 <= x <= x1 and z0 <= z <= z1
-    amostra = rota_xy[::max(1, len(rota_xy) // 150)] + [rota_xy[-1]]
-    def perto(x, z):   # distância (aproximada) até a rota, em metros
-        return min(abs(x - a) + abs(z - b) for a, b in amostra)
+    # distância até a rota por uma grade de células de 800 m: cada prédio só confere os pontos da rota da vizinhança
+    # (medir contra a rota toda, com 400 mil prédios no caminho casa-trabalho, levava ~30 s)
+    C = 800
+    grade: dict = {}
+    for a, b in rota_xy:
+        grade.setdefault((a // C, b // C), []).append((a, b))
+    def perto(x, z):
+        cx, cz, melhor = x // C, z // C, 1e9
+        for i in (-1, 0, 1):
+            for j in (-1, 0, 1):
+                for a, b in grade.get((cx + i, cz + j), ()):
+                    d = abs(x - a) + abs(z - b)
+                    if d < melhor:
+                        melhor = d
+        return melhor
     predios, ruas, agua, bairros = [], [], [], []
     for k in ks:
         try:
