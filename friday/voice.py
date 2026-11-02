@@ -19,7 +19,7 @@ import httpx
 import numpy as np
 
 from . import config, speech
-from .paths import APP_DIR, MODELS as PATHS_MODELS
+from .paths import APP_DIR, MEMORIA, MODELS as PATHS_MODELS
 from . import assistente
 
 log = logging.getLogger("friday.voice")
@@ -153,9 +153,17 @@ def preload_propria() -> None:
         _propria = p = subprocess.Popen(
             [config.VOZ_PROPRIA_PYTHON, "-m", "friday.tts_worker", str(PROPRIA_DIR / "referencia.wav"),
              str(PROPRIA_DIR / "referencia.txt"), config.VOZ_PROPRIA_MODELO],
-            cwd=str(APP_DIR), stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+            cwd=str(APP_DIR), stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+            stderr=open(MEMORIA / "voz.log", "ab"),  # o erro do processo aparece aqui (antes ia para o lixo)
             creationflags=subprocess.CREATE_NO_WINDOW)
     threading.Thread(target=_propria_carregando, args=(p,), daemon=True, name="voz-propria").start()
+
+
+def _preload_logado() -> None:
+    try:
+        preload_propria()
+    except Exception:  # em segundo plano no pythonw, o erro sumia sem deixar rastro
+        log.exception("Voz própria não subiu")
 
 
 def _tirar_ollama() -> None:
@@ -210,7 +218,7 @@ def _propria_tts(text: str):
         unload_propria()
         raise RuntimeError("modo jogo")
     if p is None or p.poll() is not None or not _propria_pronta.is_set():
-        threading.Thread(target=preload_propria, daemon=True).start()
+        threading.Thread(target=_preload_logado, daemon=True).start()
         raise RuntimeError("ainda carregando" if p is not None and p.poll() is None else "fora da placa")
     with _propria_fala:
         _propria_usada = time.time()

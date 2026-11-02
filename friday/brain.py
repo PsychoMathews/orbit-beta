@@ -549,7 +549,7 @@ TOOL_GROUPS = {
                r"\bquilos?\b|\bkg\b|\bpeito\b|\bcostas\b|\bb[ií]ceps|\btr[ií]ceps|\bperna|\bombro|\bgl[uú]teo|\bpanturrilha",
                ["workout_log"]),
 }
-ALWAYS = ["remember", "search_memory"]
+ALWAYS = ["remember", "search_memory", "read_text_file", "save_vault_note", "look_at_image"]
 
 
 def _select_schemas(text: str, with_google: bool, required: str | None) -> list:
@@ -660,7 +660,8 @@ async def ask(chat_id: int, text: str, heavy: bool = False, spoken: bool = False
                                      f" ferramenta {required} agora e responda só com o que ela retornar."})
                     continue
                 # Recibo só depois de escrever: se ela disse "anotado" sem ter chamado remember, manda fazer de verdade.
-                if not nudged and "remember" not in used_tools and CLAIMS_SAVED.search(msg.get("content", "")):
+                if (not nudged and not {"remember", "save_vault_note"} & set(used_tools)
+                        and CLAIMS_SAVED.search(msg.get("content", ""))):
                     nudged = True
                     messages.append(msg)
                     messages.append({"role": "user", "content": "[sistema] Você disse que anotou, mas não chamou"

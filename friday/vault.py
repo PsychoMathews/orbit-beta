@@ -185,8 +185,59 @@ def vault_review(day: str = "") -> str:
     return "Estou revisando as conversas e atualizando o cofre; te aviso quando terminar (leva uns minutos)."
 
 
-TOOLS = {"vault_review": vault_review}
+TEXTO = {".md", ".txt", ".csv", ".json", ".log", ".yaml", ".yml"}
+LEITURA = 12000  # caracteres por leitura; o resto vem com start
+
+
+def read_text_file(path: str, start: int = 0) -> str:
+    """Lê um arquivo de texto da pasta do usuário, sem botão (só lê). Arquivo grande vem em partes."""
+    p = Path(os.path.expandvars(path)).expanduser()
+    if not p.is_file():
+        return f"Não achei o arquivo {p}."
+    if p.suffix.lower() not in TEXTO or not p.resolve().is_relative_to(Path.home()):
+        return "Só leio arquivos de texto (.md, .txt, .csv, .json) dentro da pasta do usuário."
+    texto = p.read_text(encoding="utf-8", errors="replace")
+    parte = texto[start:start + LEITURA]
+    resto = len(texto) - start - len(parte)
+    return parte + (f"\n\n[faltam {resto} caracteres: leia de novo com start={start + len(parte)}]" if resto > 0 else "\n\n[fim do arquivo]")
+
+
+def save_vault_note(title: str, folder: str = "Projetos", content: str = "", source_path: str = "") -> str:
+    """Grava uma nota no cofre. Com source_path, copia o arquivo inteiro (nada se perde resumindo)."""
+    folder = folder if folder in FOLDERS else "Projetos"
+    nome = "".join(c for c in title if c not in '\\/:*?"<>|').strip() or "Sem título"
+    dest = VAULT / folder / f"{nome}.md"
+    if source_path:
+        src = Path(os.path.expandvars(source_path)).expanduser()
+        if not src.is_file():
+            return f"NÃO SALVEI: não achei {src}."
+        content = src.read_text(encoding="utf-8", errors="replace") + (f"\n\n{content}" if content else "")
+    if not content.strip():
+        return "NÃO SALVEI: a nota estava vazia."
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    existia = dest.exists()
+    dest.write_text(content, encoding="utf-8")
+    if dest.read_text(encoding="utf-8") != content:  # só diz que salvou depois de conferir no disco
+        return f"NÃO SALVEI direito: {dest} ficou diferente do que mandei gravar."
+    log.info("Nota gravada no cofre: %s", dest)
+    return f"Salvo e conferido no cofre: {folder}/{dest.name} ({len(content)} caracteres{', substituiu a anterior' if existia else ''})."
+
+
+TOOLS = {"vault_review": vault_review, "read_text_file": read_text_file, "save_vault_note": save_vault_note}
 SCHEMAS = [
+    fn("read_text_file", "Lê um arquivo de texto (.md, .txt, .csv, .json) do PC, sem precisar de botão. Use isto"
+       " para ler documentos, nunca run_command. Arquivo grande vem em partes: continue com start.", {
+           "path": {"type": "string", "description": "Caminho completo do arquivo"},
+           "start": {"type": "integer", "description": "Caractere onde começar (0 = início)"},
+       }, ["path"]),
+    fn("save_vault_note", "Grava uma nota no cofre do Obsidian (Projetos, Ideias, Links ou Diário). Para guardar um"
+       " arquivo .md que ele mandou, passe source_path: copia inteiro. Só diga que salvou se o retorno disser"
+       " 'Salvo e conferido'.", {
+           "title": {"type": "string", "description": "Nome da nota, sem .md (ex.: Consultoria Restaurantes MT)"},
+           "folder": {"type": "string", "enum": list(FOLDERS)},
+           "content": {"type": "string", "description": "Texto em Markdown (ou um acréscimo, se usar source_path)"},
+           "source_path": {"type": "string", "description": "Arquivo a copiar para o cofre (opcional)"},
+       }, ["title"]),
     fn("vault_review", "Revisa as conversas de hoje e atualiza o cofre do Obsidian (o que aprendeu sobre o usuário,"
        " projetos, diário). Roda sozinha toda noite; use quando ele pedir para atualizar/organizar a memória agora.", {
            "day": {"type": "string", "description": "Dia AAAA-MM-DD; vazio = hoje"},

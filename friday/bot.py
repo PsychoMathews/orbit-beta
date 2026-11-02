@@ -89,8 +89,12 @@ async def handle_voice(update: Update, context: ContextTypes.DEFAULT_TYPE) -> No
     await _respond(update, context, text, reply_with_voice=True, heard=text)
 
 
+ESPERA_ARQUIVO = 15 * 60  # depois disso, a próxima mensagem não é mais sobre o arquivo
+
+
 async def handle_file(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
-    """Foto, print ou arquivo mandado no Telegram: salva no PC (Downloads\\Do celular) e, com legenda, atende o pedido."""
+    """Foto, print ou arquivo mandado no Telegram: com legenda, atende o pedido; sem legenda, pergunta o que fazer.
+    Só vai para Downloads\\Do celular se ele pedir (antes ia sempre, mesmo quando era só para analisar)."""
     if not _allowed(update):
         return
     msg = update.message
@@ -105,21 +109,73 @@ async def handle_file(update: Update, context: ContextTypes.DEFAULT_TYPE) -> Non
     await context.bot.send_chat_action(update.effective_chat.id, ChatAction.UPLOAD_DOCUMENT)
     try:
         data = bytes(await (await tg.get_file()).download_as_bytearray())
-        dest = mobile.save_upload(name, data)
+        mobile.RECEBIDOS.mkdir(parents=True, exist_ok=True)
+        dest = mobile.RECEBIDOS / f"{datetime.now():%Y%m%d-%H%M%S} {Path(name).name.replace(':', '_')}"
+        dest.write_bytes(data)
     except Exception as e:
-        log.exception("Arquivo do Telegram não salvou")
-        await msg.reply_text(f"Não consegui salvar o arquivo no PC: {e}")
+        log.exception("Arquivo do Telegram não chegou")
+        await msg.reply_text(f"Não consegui receber o arquivo: {e}")
+        return
+    if msg.caption and mobile.ver_foto(dest, msg.caption):
+        await context.bot.send_chat_action(update.effective_chat.id, ChatAction.TYPING)
+        await msg.reply_text((await mobile.olhar(dest, msg.caption, update.effective_chat.id))[:4000])
         return
     if msg.caption:
-        await _respond(update, context, f"{msg.caption}\n\n(Arquivo que ele mandou agora, já salvo no PC em: {dest})", reply_with_voice=False)
+        await _respond(update, context, msg.caption + mobile.sobre_arquivo(dest), reply_with_voice=False)
+        return
+    context.chat_data["arquivo"] = (str(dest), time.time())
+    botoes = [InlineKeyboardButton("🔎 Analisar", callback_data="arq:analisar"),
+              InlineKeyboardButton("💾 Salvar no PC", callback_data="arq:pc")]
+    if dest.suffix.lower() in vault.TEXTO:
+        botoes.insert(0, InlineKeyboardButton("📓 Guardar no Obsidian", callback_data="arq:obsidian"))
+    await msg.reply_text("Recebi. O que eu faço com ele? Escolha abaixo ou me diga com suas palavras.",
+                         reply_markup=InlineKeyboardMarkup([botoes[:2], botoes[2:]] if len(botoes) > 2 else [botoes]))
+
+
+async def handle_file_choice(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    query = update.callback_query
+    if not _allowed(update):
+        return
+    try:
+        await query.answer()
+    except Exception:
+        pass
+    chat_id, escolha = update.effective_chat.id, query.data.split(":", 1)[1]
+    path, _ = context.chat_data.pop("arquivo", (None, 0))
+    if not path or not Path(path).exists():
+        await query.edit_message_text("Esse arquivo já foi tratado ou expirou. Mande de novo.")
+        return
+    dest = Path(path)
+    if escolha == "obsidian":
+        result = await asyncio.to_thread(vault.save_vault_note, mobile.titulo(dest), "Projetos", "", str(dest))
+        brain.record(chat_id, f"[pedi para guardar no Obsidian o arquivo {dest.name}]", result)
+        await query.edit_message_text(f"📓 {result}")
+    elif escolha == "pc":
+        final = await asyncio.to_thread(mobile.keep_received_file, str(dest))
+        brain.record(chat_id, f"[pedi para salvar no PC o arquivo {dest.name}]", final)
+        await query.edit_message_text(f"💾 {final}")
     else:
-        await msg.reply_text(f"Salvei no PC: Downloads\\Do celular\\{dest.name}")
+        await query.edit_message_text("🔎 Analisando...")
+        await context.bot.send_chat_action(chat_id, ChatAction.TYPING)
+        if mobile.ver_foto(dest):
+            await context.bot.send_message(chat_id, (await mobile.olhar(dest, "", chat_id))[:4000])
+            return
+        reply, pending_ids = await brain.ask(chat_id, "Analise este arquivo e me diga o que achou." + mobile.sobre_arquivo(dest))
+        await context.bot.send_message(chat_id, (reply or "Não consegui analisar.")[:4000])
+        await _ask_confirmations(context.bot, chat_id, pending_ids)
 
 
 async def _respond(update, context, text, reply_with_voice, heard=None, heavy=False):
     chat_id = update.effective_chat.id
     if await _voice_decision(update, text):
         return
+    path, quando = context.chat_data.pop("arquivo", (None, 0))
+    if path and time.time() - quando < ESPERA_ARQUIVO:  # resposta ao "o que eu faço com ele?"
+        if mobile.ver_foto(Path(path), text):
+            await context.bot.send_chat_action(chat_id, ChatAction.TYPING)
+            await update.message.reply_text((await mobile.olhar(Path(path), text, chat_id))[:4000])
+            return
+        text += mobile.sobre_arquivo(Path(path))
     await context.bot.send_chat_action(chat_id, ChatAction.TYPING)
     try:
         reply, pending_ids = await brain.ask(chat_id, text, heavy=heavy, spoken=reply_with_voice)
@@ -170,6 +226,20 @@ async def _decide(chat_id: int, action_id: str, ok: bool) -> str:
     return f"{summary}\n\n✅ {result}"
 
 
+async def _continue_after_ok(bot, chat_id: int) -> None:
+    """Depois do botão, ela volta ao pedido e termina o que faltava (antes parava no resultado do comando)."""
+    try:
+        reply, pending_ids = await brain.ask(
+            chat_id, "[sistema] A ação confirmada já rodou; o resultado está na mensagem anterior. Termine o meu pedido"
+            " original até o fim. Se alguma parte não foi feita, diga qual.")
+    except Exception:
+        log.exception("Erro ao continuar depois do botão")
+        return
+    if reply:
+        await bot.send_message(chat_id, reply[:4000])
+    await _ask_confirmations(bot, chat_id, pending_ids)
+
+
 async def handle_confirmation(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     query = update.callback_query
     if not _allowed(update):
@@ -187,6 +257,8 @@ async def handle_confirmation(update: Update, context: ContextTypes.DEFAULT_TYPE
         await query.edit_message_text(text[:4000])
     except Exception:
         await query.message.reply_text(text[:4000])
+    if decision == "ok":
+        await _continue_after_ok(context.bot, update.effective_chat.id)
 
 
 # Plano B para o botão: responder "confirma"/"pode"/"cancela" (texto ou áudio) decide a última ação pendente.
@@ -203,6 +275,8 @@ async def _voice_decision(update, text: str) -> bool:
     action_id = recent[-1]
     result = await _decide(update.effective_chat.id, action_id, bool(_YES.match(text)))
     await update.message.reply_text(result[:4000])
+    if _YES.match(text):
+        await _continue_after_ok(update.get_bot(), update.effective_chat.id)
     return True
 
 
@@ -339,7 +413,8 @@ def main() -> None:
     app.add_handler(CommandHandler("start", start))
     app.add_handler(CommandHandler("reset", reset))
     app.add_handler(CommandHandler("pesado", heavy))
-    app.add_handler(CallbackQueryHandler(handle_confirmation))
+    app.add_handler(CallbackQueryHandler(handle_file_choice, pattern=r"^arq:"))
+    app.add_handler(CallbackQueryHandler(handle_confirmation, pattern=r"^(ok|no):"))
     app.add_handler(MessageHandler(filters.VOICE | filters.AUDIO, handle_voice))
     app.add_handler(MessageHandler(filters.PHOTO | filters.Document.ALL | filters.VIDEO, handle_file))
     app.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND, handle_text))

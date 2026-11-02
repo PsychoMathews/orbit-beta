@@ -90,6 +90,7 @@ view({
   mount(el) {
     el.innerHTML = `<div id="chat"></div>
       <div id="composer">
+        <label class="btn round" id="attach" title="Anexar arquivo" aria-label="Anexar arquivo">${icon('attach', 20)}<input type="file" hidden id="attach-in"></label>
         <input class="input" id="say" placeholder="Fale com %nome%…" enterkeyhint="send" autocomplete="off">
         <button class="btn round" id="send">${icon('send', 20)}</button>
         <button class="btn round tint" id="mic">${icon('mic', 22)}</button>
@@ -99,6 +100,7 @@ view({
     $('#say').onkeydown = (e) => { if (e.key === 'Enter') this.send(); };
     $('#send').onclick = () => this.send();
     $('#mic').onclick = () => this.mic();
+    $('#attach-in').onchange = (e) => { const f = e.target.files[0]; e.target.value = ''; if (f) this.attach(f); };
     this.render();
   },
   show() { this.scroll(); },
@@ -109,10 +111,14 @@ view({
   render() {
     const chat = $('#chat'); if (!chat) return;
     chat.innerHTML = this.log.length ? this.log.map((m, i) => `<div class="msg ${m.who}${m.wait ? ' wait' : ''}">${esc(m.text)}${
+      (m.file ? `<div class="acts">${m.file.texto ? `<button class="btn primary" data-file="obsidian" data-i="${i}">Guardar no Obsidian</button>` : ''}
+        <button class="btn" data-file="analisar" data-i="${i}">Analisar</button><button class="btn" data-file="pc" data-i="${i}">Salvar no PC</button></div>` : '') +
       (m.pending || []).map((p) => `<div class="faint" style="margin-top:8px">${esc(p.summary)}</div><div class="acts">
         <button class="btn primary" data-ok="${p.id}" data-i="${i}">Confirmar</button><button class="btn" data-no="${p.id}" data-i="${i}">Cancelar</button></div>`).join('')}</div>`).join('')
       : `<div class="empty">Fale ou escreva para ${esc(nome())}.<br>Ela responde aqui, com a mesma memória do PC.</div>`;
     chat.onclick = async (e) => {
+      const f = e.target.closest('[data-file]');
+      if (f) { const m = this.log[+f.dataset.i], file = m.file; m.file = null; this.file = null; return this.fileDo(file, f.dataset.file, f.textContent); }
       const b = e.target.closest('[data-ok],[data-no]'); if (!b) return;
       const ok = !!b.dataset.ok, id = b.dataset.ok || b.dataset.no;
       const r = await post('/confirm', { id, ok }).catch(() => ({ msg: 'Falhou.' }));
@@ -125,7 +131,30 @@ view({
     const inp = $('#say'), text = inp.value.trim(); if (!text) return;
     inp.value = ''; inp.blur();
     this.add({ who: 'me', text });
+    // Logo depois de anexar, o que ele escreve é sobre o arquivo ("resume isso", "guarda no Obsidian").
+    if (this.file) { const file = this.file; this.file = null; this.log.forEach((m) => { if (m.file === file) m.file = null; }); return this.fileDo(file, 'texto', null, text); }
     await this.ask(() => post('/ask', { text }));
+  },
+  // Anexo: vai para a espera no PC e ela pergunta o que fazer (como no Telegram). Nada cai nos Downloads sem ele pedir.
+  attach(f) {
+    const fd = new FormData(); fd.append('file', f, f.name);
+    const xhr = new XMLHttpRequest();
+    this.add({ who: 'me', text: `📎 ${f.name}` });
+    this.add({ who: 'ai', text: 'Recebendo…', wait: true });
+    xhr.open('POST', '/api/attach'); xhr.withCredentials = true;
+    xhr.onload = () => {
+      this.log = this.log.filter((m) => !m.wait);
+      let r = {}; try { r = JSON.parse(xhr.responseText); } catch {}
+      if (!r.ok) return this.add({ who: 'ai', text: 'Não consegui receber o arquivo.' });
+      this.file = { path: r.path, name: r.name, texto: r.texto };
+      this.add({ who: 'ai', text: 'Recebi. O que eu faço com ele? Escolha abaixo ou escreva.', file: this.file });
+    };
+    xhr.onerror = () => { this.log = this.log.filter((m) => !m.wait); this.add({ who: 'ai', text: 'Falhou o envio. O PC está ligado?' }); };
+    xhr.send(fd);
+  },
+  async fileDo(file, acao, label, text) {
+    if (label) this.add({ who: 'me', text: label });
+    await this.ask(() => post('/attach/do', { path: file.path, acao, text }));
   },
   async ask(fn) {
     this.add({ who: 'ai', text: 'Pensando…', wait: true }); island.set('thinking');

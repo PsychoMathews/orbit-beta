@@ -313,8 +313,48 @@ def email_me(subject: str, body: str, attachment: str = "") -> str:
     return "Mandei para o seu e-mail" + (f" com o anexo {Path(attachment).name}." if attachment else ".")
 
 
-TOOLS = {"download_video": download_video, "analyze_link": analyze_link, "email_me": email_me}
+IMAGENS = {".jpg", ".jpeg", ".png", ".webp", ".gif", ".heic", ".heif", ".bmp"}
+
+
+def look_at_image(path: str, question: str = "") -> str:
+    """Olhos dela: o Claude abre a foto (Read) e responde. O cérebro local e o plano não enxergam imagem."""
+    p = Path(path)
+    if not p.is_file() or p.suffix.lower() not in IMAGENS:
+        return f"Não achei a imagem {p.name}."
+    if p.suffix.lower() in (".heic", ".heif"):  # foto do iPhone: o Read não abre HEIC
+        jpg = Path(tempfile.gettempdir()) / f"{p.stem}.jpg"
+        subprocess.run([_ffmpeg(), "-v", "quiet", "-y", "-i", str(p), "-vf", "scale='min(2048,iw)':-2", str(jpg)],
+                       creationflags=subprocess.CREATE_NO_WINDOW)
+        p = jpg if jpg.exists() else p
+    task = (f"Abra esta imagem com a ferramenta Read e olhe com atenção: {p}\n\n"
+            f"Pergunta do usuário: {question or 'O que é isto? Descreva e analise.'}\n\n"
+            "Responda em português, direto, como quem está vendo a foto. Se for um objeto, diga o que é, para que serve"
+            " e como reconhecer; se tiver texto, leia; se for print ou documento, resuma o conteúdo. Se não tiver"
+            " certeza, diga o mais provável e o que confirmaria (pesquise na internet se ajudar). Nunca invente o que"
+            " não dá para ver.")
+    r = subprocess.run([claude_agent.CLAUDE, "-p", task, "--model", claude_agent.MODEL, "--output-format", "json",
+                        "--allowedTools", "Read,WebSearch,WebFetch", "--disallowedTools", claude_agent.DENIED,
+                        "--add-dir", str(p.parent)],
+                       cwd=claude_agent.ROOT, env=claude_agent.PLAN_ENV, capture_output=True, text=True, encoding="utf-8",
+                       timeout=claude_agent.TIMEOUT, creationflags=subprocess.CREATE_NO_WINDOW)
+    try:
+        answer = (json.loads(r.stdout or "{}").get("result") or "").strip()
+    except json.JSONDecodeError:
+        answer = ""
+    if not answer:
+        log.warning("Ver imagem falhou: %s", (r.stderr or r.stdout)[-500:])
+        return "NÃO CONSEGUI VER a imagem agora (o Claude não respondeu). Não descreva nada; diga isso ao usuário."
+    return answer
+
+
+TOOLS = {"download_video": download_video, "analyze_link": analyze_link, "email_me": email_me, "look_at_image": look_at_image}
 SCHEMAS = [
+    fn("look_at_image", "Olha uma foto ou print e responde sobre ela (o que é o objeto, o que está escrito, o que"
+       " mostra). Você NÃO enxerga imagens sem esta ferramenta: qualquer pergunta sobre uma foto passa por aqui, e"
+       " a resposta é o que você diz ao usuário.", {
+           "path": {"type": "string", "description": "Caminho da imagem no PC"},
+           "question": {"type": "string", "description": "O que ele perguntou sobre a imagem (ex.: o que é isso?)"},
+       }, ["path"]),
     fn("download_video", "Baixa o vídeo (ou só o áudio) de um link (Instagram, YouTube, TikTok, X...) para a pasta"
        " Downloads do PC. Faça direto, sem perguntar.", {
            "url": {"type": "string"}, "audio_only": {"type": "boolean", "description": "true = só o áudio em mp3"},

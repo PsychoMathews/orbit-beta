@@ -283,8 +283,22 @@ def phone_pair() -> str:
             "inicial e digite o código.")
 
 
-TOOLS = {"phone_pair": phone_pair, "open_waze": open_waze, "open_phone_app": open_phone_app}
-SCHEMAS = [fn("phone_pair", "Gera o código para parear (conectar) o app Orbit do celular com a assistente.", {}, []),
+def keep_received_file(path: str) -> str:
+    """Tira da espera (memoria/recebidos) um arquivo mandado no Telegram e guarda em Downloads\\Do celular."""
+    src = Path(path)
+    if not src.is_file():
+        return f"Não achei {src.name}; ele pode já ter sido salvo."
+    dest = save_upload(src.name.split(" ", 1)[-1], src.read_bytes())
+    src.unlink()
+    return f"Salvo no PC: Downloads\\Do celular\\{dest.name}"
+
+
+TOOLS = {"phone_pair": phone_pair, "open_waze": open_waze, "open_phone_app": open_phone_app,
+         "keep_received_file": keep_received_file}
+SCHEMAS = [fn("keep_received_file", "Salva no PC (Downloads\\Do celular) um arquivo que ele mandou no Telegram e"
+              " que está esperando em memoria/recebidos. Só quando ele pedir para salvar/guardar no PC.", {
+                  "path": {"type": "string", "description": "Caminho do arquivo recebido"},
+              }, ["path"]),fn("phone_pair", "Gera o código para parear (conectar) o app Orbit do celular com a assistente.", {}, []),
            fn("open_waze", "Abre o Waze no CELULAR com a rota para um endereço ou lugar ('me leva pra casa da minha mãe', "
               "'abre o Waze na Av. Paulista 1000'). Use quando ele está fora do PC ou dirigindo.",
               {"destino": {"type": "string", "description": "endereço ou nome do lugar"}}, ["destino"]),
@@ -1018,6 +1032,91 @@ async def upload(request: web.Request) -> web.Response:
     return web.json_response({"ok": True, "saved": saved})
 
 
+RECEBIDOS = MEMORIA / "recebidos"  # anexo do Telegram ou do chat do Orbit espera aqui até ele dizer o que fazer
+
+
+def sobre_arquivo(dest: Path) -> str:
+    return (f"\n\n(Arquivo que ele mandou agora, guardado temporariamente em: {dest}. Ainda NÃO está nos Downloads:"
+            f" só use keep_received_file se ele pedir para salvar no PC."
+            + (" É uma imagem: você só a enxerga com look_at_image.)" if ver_foto(dest) else ")"))
+
+
+SALVAR = re.compile(r"\b(salv|guard|baix|download|obsidian|anot|memoriz|apag|exclu)", re.I)
+
+
+def ver_foto(dest: Path, text: str = "") -> bool:
+    """Foto com pergunta ("o que é isso?") ou "analisar": vai direto para os olhos, sem depender do modelo lembrar."""
+    from . import links
+    return dest.suffix.lower() in links.IMAGENS and not SALVAR.search(text or "")
+
+
+async def olhar(dest: Path, text: str, owner: int) -> str:
+    from . import brain, links
+    answer = await asyncio.to_thread(links.look_at_image, str(dest), text)
+    brain.record(owner, f"[mandei uma foto ({dest.name}) e perguntei: {text or 'analisa'}]", answer)
+    return answer
+
+
+def titulo(dest: Path) -> str:
+    """Nome da nota no cofre: o title: do cabeçalho do .md, ou o nome do arquivo."""
+    nome = dest.stem.split(" ", 1)[-1]
+    try:
+        m = re.search(r"^title:\s*(.+)$", dest.read_text(encoding="utf-8", errors="replace")[:1500], re.M)
+        return m.group(1).strip().strip('"') if m else nome
+    except Exception:
+        return nome
+
+
+def _recebido(path: str) -> Path | None:
+    p = Path(path)
+    return p if p.is_file() and p.resolve().parent == RECEBIDOS.resolve() else None
+
+
+async def attach(request: web.Request) -> web.Response:
+    """Anexo do chat do app: fica em espera; o app pergunta o que fazer (ou manda junto com o texto)."""
+    RECEBIDOS.mkdir(parents=True, exist_ok=True)
+    reader = await request.multipart()
+    while (part := await reader.next()) is not None:
+        if not part.filename:
+            continue
+        dest = RECEBIDOS / f"{datetime.now():%Y%m%d-%H%M%S} {Path(part.filename).name.replace(':', '_') or 'arquivo'}"
+        size = 0
+        with dest.open("wb") as f:
+            while chunk := await part.read_chunk(1 << 16):
+                size += len(chunk)
+                if size > 500 * 1024 * 1024:
+                    break
+                f.write(chunk)
+        from . import vault
+        return web.json_response({"ok": True, "path": str(dest), "name": part.filename,
+                                  "texto": dest.suffix.lower() in vault.TEXTO})
+    return web.json_response({"ok": False}, status=400)
+
+
+async def attach_do(request: web.Request) -> web.Response:
+    """O que fazer com o anexo: obsidian e pc direto (sem depender do modelo); analisar ou texto livre vão para ela."""
+    from . import brain, config, vault, voice
+    b = await request.json()
+    dest = _recebido(str(b.get("path") or ""))
+    if not dest:
+        return web.json_response({"ok": False, "erro": "Esse anexo já foi tratado ou sumiu. Mande de novo."})
+    acao, text = b.get("acao"), str(b.get("text") or "").strip()[:2000]
+    if acao == "obsidian":
+        reply = await asyncio.to_thread(vault.save_vault_note, titulo(dest), "Projetos", "", str(dest))
+        brain.record(config.OWNER_ID, f"[pedi pelo app para guardar no Obsidian o arquivo {dest.name}]", reply)
+        return web.json_response({"ok": True, "reply": reply})
+    if acao == "pc":
+        reply = await asyncio.to_thread(keep_received_file, str(dest))
+        brain.record(config.OWNER_ID, f"[pedi pelo app para salvar no PC o arquivo {dest.name}]", reply)
+        return web.json_response({"ok": True, "reply": reply})
+    if ver_foto(dest, text):
+        return web.json_response({"ok": True, "reply": await olhar(dest, text, config.OWNER_ID)})
+    pedido = text or "Analise este arquivo e me diga o que achou."
+    out = await _answer(pedido + sobre_arquivo(dest), bool(b.get("voice")), brain, config, voice)
+    out["heard"] = None  # o app já mostrou o que ele escreveu
+    return web.json_response(out)
+
+
 async def push_key(request: web.Request) -> web.Response:
     return web.json_response({"key": await asyncio.to_thread(public_key)})
 
@@ -1093,6 +1192,8 @@ async def start() -> None:
     r.add_get("/api/me", me)
     r.add_get("/api/events", orbit.events)
     r.add_post("/api/ask", ask)
+    r.add_post("/api/attach", attach)
+    r.add_post("/api/attach/do", attach_do)
     r.add_post("/api/siri", siri)
     r.add_post("/api/local", local_post)
     r.add_get("/api/siri", siri_get)
