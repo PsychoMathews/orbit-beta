@@ -12,6 +12,7 @@
     { id: 'sistema', name: 'Sistema', icon: 'cpu', desc: 'CPU, GPU, memória, temperatura e disco com gráficos.' },
     { id: 'windows', soWindows: true, name: 'Windows', icon: 'bolt', desc: 'Energia (manter acordado, quando dormir, desligar depois do render), faxina de espaço e alertas do sistema.' },
     { id: 'davinci', name: 'DaVinci', icon: 'film', desc: 'Projeto aberto e fila de render do DaVinci Resolve.' },
+    { id: 'equipe', name: 'Equipe', icon: 'users', desc: 'O que o DaVinci de cada pessoa da equipe está fazendo agora: projeto, página e render. Cada Orbit publica o seu numa pasta do servidor (sigla em Configurações › Equipe).' },
     { id: 'pastas', name: 'Pastas', icon: 'folderPlus', desc: 'Cria a estrutura padrão de pastas de um projeto novo no servidor, num SSD ou em outra pasta, com prévia do que vai nascer.' },
     { id: 'ia', name: 'Uso de IA', icon: 'gauge', desc: 'Cota do Claude em tempo real, aviso quando uma tarefa longa termina, tokens, valor em API e projetos.' },
     { id: 'arquivos', name: 'Arquivos', icon: 'folder', desc: 'Downloads em andamento e recentes, e a Prateleira: arraste arquivos para a ilha e solte em outro lugar depois.' },
@@ -29,6 +30,7 @@
       orbMode: 'grad', orbC1: '#2f7bff', orbC2: '#9b5cff', orbC3: '#ff6fb5',
     },
     friday: { speakTyped: false, wakeWord: false, claudeDone: true, resolveLicense: true, mic: '' },
+    team: { id: '', name: '', folder: '', share: true }, // sigla e nome na equipe, pasta compartilhada (vazio = padrão) e se publica o status
     clipboard: { max: 30 },
   };
 

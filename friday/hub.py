@@ -629,6 +629,8 @@ async def run(notify) -> None:
     asyncio.create_task(claude_watch.run(notify))
     from . import resolve_license
     asyncio.create_task(resolve_license.run(notify))
+    from . import equipe
+    asyncio.create_task(equipe.run())  # status do DaVinci compartilhado com a equipe (só com a sigla preenchida)
 
 
 TOOLS = {

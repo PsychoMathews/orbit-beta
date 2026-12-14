@@ -44,6 +44,7 @@ def _project():
 
 _SNAP = ("import json; from friday import resolve as r; p = r._project(); t = p and p.GetCurrentTimeline(); "
          "print(json.dumps({'running': True, 'project': p.GetName(), 'timeline': t.GetName() if t else '', "
+         "'page': (r._resolve().GetCurrentPage() or '') if p else '', "
          "'rendering': bool(p.IsRenderingInProgress()), 'jobs': r.render_jobs(), "
          "'cache': p.GetSetting('perfCacheClipsLocation') or ''} if p else {'running': False, 'jobs': []}))")
 

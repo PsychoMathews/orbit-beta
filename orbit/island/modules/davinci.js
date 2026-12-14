@@ -40,8 +40,19 @@ Orbit.register({
       <div style="flex:1;min-width:0"><div class="title" style="color:var(--bad)">Seu DaVinci Resolve está sem licença</div>
       <div class="faint">Feche o Resolve, abra de novo e reative a licença antes de exportar.${m ? ` Caiu em ${m[3]}/${m[2]} às ${m[4]}.` : ''}</div></div></div>`;
   },
+  PAGES: { media: 'Media', cut: 'Cut', edit: 'Edit', fusion: 'Fusion', color: 'Color', fairlight: 'Fairlight', deliver: 'Deliver' },
+  // Quem aparece para a equipe vê isso escrito aqui, onde o status nasce.
+  teamNote() {
+    const t = this.data && this.data.team;
+    if (!t || !t.compartilhando) return '';
+    return `<div class="faint row" style="gap:6px;margin-top:10px;justify-content:center">${icon('users', 13)}<span>Seu projeto, página e render aparecem para a equipe como <b>${esc(t.id)}</b>.</span></div>`;
+  },
   render() {
     if (!this.view) return;
+    this.paint();
+    if (this.data) this.view.insertAdjacentHTML('beforeend', this.teamNote());
+  },
+  paint() {
     const d = this.data, lic = this.licCard();
     // O script do DaVinci leva alguns segundos: esqueleto do layout em vez de tela vazia.
     if (!d) { this.view.innerHTML = lic + (this.failed ? failNote('o DaVinci') : `<div class="card hero row" style="margin-bottom:8px"><span class="mark"><i class="spin" style="width:20px;height:20px"></i></span>
@@ -63,7 +74,7 @@ Orbit.register({
       <div class="card hero row" style="margin-bottom:8px">
         <span class="mark">${icon('film', 22)}</span>
         <div style="flex:1;min-width:0"><div class="title ellipsis">${esc(d.project)}${this.loading ? ' <i class="spin" title="Atualizando"></i>' : ''}</div>
-        <div class="faint ellipsis">${d.timeline ? 'Timeline: ' + esc(d.timeline) : 'Sem timeline aberta'}</div></div>
+        <div class="faint ellipsis">${this.PAGES[d.page] ? 'Página ' + this.PAGES[d.page] + ' · ' : ''}${d.timeline ? 'Timeline: ' + esc(d.timeline) : 'Sem timeline aberta'}</div></div>
         <span class="chip" style="color:${d.rendering ? 'var(--warn)' : d.playing ? 'var(--ok)' : 'var(--dim)'}">${d.rendering ? 'Renderizando' : d.playing ? '▶ Tocando' : d.busy ? 'Ocupado' : 'Aberto'}</span>
       </div>
       <div class="list">${jobs || '<div class="empty" style="padding:16px 0">Fila de render vazia.</div>'}</div>`;

@@ -12,6 +12,7 @@ Todas as rotas exigem o cabeçalho X-Orbit: 1 e nenhum Origin, o que impede site
 - GET  /orbit/reminders       lembretes pendentes.
 - GET  /orbit/resolve         projeto aberto, fila de render e licença do DaVinci.
 - GET  /orbit/mics            microfones ligados, o padrão do sistema e o escolhido.
+- GET  /orbit/equipe          status do DaVinci de cada pessoa da equipe (pasta compartilhada no servidor).
 - POST /orbit/pastas/{acao}   aba Pastas (listar, indice, templates, nova, previa, criar, caminho, escolha).
 - GET/POST /orbit/windows, GET /orbit/cleanup: energia, limpeza e alertas (winsys.py).
 - GET/POST /orbit/audio (volume por programa), /orbit/gamemode (modo jogo), /orbit/theme (claro/escuro).
@@ -194,7 +195,7 @@ async def wake(request: web.Request) -> web.Response:
 
 async def prefs(request: web.Request) -> web.Response:
     """Preferências de Configurações que valem no bot: {"wake": bool, "claudeDone": bool, "resolveLicense": bool,
-    "mic": nome do microfone ou ""}. A ilha manda ao conectar e a cada mudança."""
+    "mic": nome do microfone ou "", "equipe": {id, nome, pasta, compartilhar}}. A ilha manda ao conectar e a cada mudança."""
     from . import claude_watch, resolve_license, wake as _wake
     body = await request.json() if request.can_read_body else {}
     if "wake" in body:
@@ -206,6 +207,9 @@ async def prefs(request: web.Request) -> web.Response:
     if "mic" in body:
         from . import desktop
         desktop.set_mic(str(body["mic"] or ""))
+    if isinstance(body.get("equipe"), dict):
+        from . import equipe
+        equipe.configurar(body["equipe"])
     return web.json_response({"ok": True, "wake": _wake.is_on(), "claudeDone": claude_watch.NOTIFY,
                               "resolveLicense": resolve_license.NOTIFY})
 
@@ -363,7 +367,12 @@ _resolve_task = None
 
 
 async def resolve_info(request: web.Request) -> web.Response:
-    """Projeto, timeline e fila de render do DaVinci para a aba do Orbit.
+    """Projeto, timeline, página e fila de render do DaVinci para a aba do Orbit."""
+    return web.json_response(await resolve_data())
+
+
+async def resolve_data(playing: bool = True) -> dict:
+    """Estado do DaVinci agora. Usado pela aba DaVinci e pelo status da equipe (`equipe.py`, sem `playing`).
 
     Tocando a timeline, o script do Resolve fica sem responder por vários segundos. Então:
     - a leitura roda em segundo plano (uma por vez); a rota responde na hora com o último estado;
@@ -405,14 +414,16 @@ async def resolve_info(request: web.Request) -> web.Response:
             stuck = True
     data = dict(_resolve_cache[1] or {"running": False, "jobs": []})
     if data.get("running"):
-        try:
-            data["playing"] = await asyncio.wait_for(asyncio.to_thread(audio.app_peak, "resolve"), 2) > 0.002
-        except Exception:
-            data["playing"] = False
+        if playing:
+            try:
+                data["playing"] = await asyncio.wait_for(asyncio.to_thread(audio.app_peak, "resolve"), 2) > 0.002
+            except Exception:
+                data["playing"] = False
         data["busy"] = stuck
-    from . import resolve_license
+    from . import equipe, resolve_license
     data["license"] = resolve_license.info()  # licença do Studio: lida do log, vale mesmo com o Resolve fechado
-    return web.json_response(data)
+    data["team"] = equipe.resumo()  # a aba mostra, à vista, se este status está sendo compartilhado com a equipe
+    return data
 
 
 # ---------- Dados compartilhados (hub): timers, listas, notas, cota do Claude ----------
@@ -641,6 +652,16 @@ async def pastas_post(request):
         return web.json_response({"erro": f"Não consegui concluir: {e}"})
 
 
+async def equipe_get(request):
+    """Aba Equipe: o que o DaVinci de cada pessoa está fazendo, lido da pasta compartilhada no servidor."""
+    from . import equipe
+    try:
+        return web.json_response(await asyncio.wait_for(asyncio.to_thread(equipe.info), 8))
+    except Exception:
+        log.debug("Status da equipe indisponível", exc_info=True)
+        return web.json_response({**equipe.resumo(), "pastaOk": False, "erro": "O servidor não respondeu.", "pessoas": []})
+
+
 async def mics_get(request):
     """Microfones ligados agora, o padrão do sistema e o escolhido para falar com a assistente."""
     from . import mics
@@ -835,6 +856,7 @@ async def start(send_to_telegram=None) -> None:
     app.router.add_post("/orbit/audio", audio_post)
     app.router.add_get("/orbit/audio/outputs", audio_outputs_get)
     app.router.add_get("/orbit/mics", mics_get)
+    app.router.add_get("/orbit/equipe", equipe_get)
     app.router.add_post("/orbit/pastas/{acao}", pastas_post)
     app.router.add_post("/orbit/audio/output", audio_output_post)
     app.router.add_post("/orbit/beat", beat_post)

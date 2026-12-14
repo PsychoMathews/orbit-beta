@@ -57,11 +57,11 @@ function loadConfig() {
 
 let config = loadConfig();
 
-// Manda para a página e para os quadros dentro dela (as Configurações ficam num quadro do painel da ilha).
+// Manda para a página. Os quadros dentro dela (Configurações, Pastas) ouvem pela ponte da própria página
+// (shared/embed.js), então basta a moldura principal: mandar a um quadro sem preload só gera erro no log.
 function sendAll(win, channel, data) {
   if (!win || win.isDestroyed()) return;
-  try { for (const f of win.webContents.mainFrame.framesInSubtree) f.send(channel, data); }
-  catch { win.webContents.send(channel, data); }
+  win.webContents.send(channel, data);
 }
 
 function saveConfig(next) {
@@ -261,7 +261,9 @@ const status = { online: false, state: 'idle', muted: false, game: false };
 // Preferências que valem no bot (palavra de ativação, aviso de tarefa do Claude Code): vão ao conectar e a cada mudança.
 function syncWake() {
   const f = config.friday || {};
-  if (status.online) bridgePost('/orbit/prefs', { wake: !!f.wakeWord, claudeDone: f.claudeDone !== false, resolveLicense: f.resolveLicense !== false, mic: f.mic || '' });
+  const t = config.team || {};
+  if (status.online) bridgePost('/orbit/prefs', { wake: !!f.wakeWord, claudeDone: f.claudeDone !== false, resolveLicense: f.resolveLicense !== false, mic: f.mic || '',
+    equipe: { id: t.id || '', nome: t.name || '', pasta: t.folder || '', compartilhar: t.share !== false } });
 }
 
 function toIsland(ev) { if (island && !island.isDestroyed()) island.webContents.send('orbit-event', ev); }

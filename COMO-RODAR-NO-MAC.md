@@ -70,6 +70,22 @@ Com a licença ativa não aparece nada. Não fala com o Resolve: lê o log dele 
 então vale mesmo com o scripting desligado. Desliga em Configurações, na página da assistente: "Aviso de licença do
 DaVinci Resolve". Instalação fora do padrão: `RESOLVE_LOG_DIR` e `RESOLVE_LICENSE_DIR` no `.env`.
 
+## Equipe (status do DaVinci)
+Cada Orbit grava o que o DaVinci está fazendo num arquivo do servidor e a aba **Equipe** mostra todo mundo:
+projeto, timeline, página do Resolve (Edit, Color, Fairlight…), render com progresso e licença caída.
+- **Configurações › Equipe**: a **sigla** (SFO, JFK…) e o nome de cada pessoa. Sem sigla o Orbit não publica nada.
+  Dá para desligar o compartilhamento e continuar vendo os outros. A linha "Situação" diz o que está valendo.
+- **Pasta**: `Public/Geral/Orbit/equipe` no servidor (no Mac, `/Volumes/Public/Geral/Orbit/equipe`; no Windows o
+  padrão é `\\Servidor\Public\Geral\Orbit\equipe`, ainda não testado). Troca-se em Configurações › Equipe ou pela
+  variável `ORBIT_EQUIPE_DIR`. Dentro dela, `status/<SIGLA>.json`, um por pessoa, regravado a cada 20 s.
+- **À vista**: quem aparece para a equipe vê isso escrito na aba DaVinci e no topo da aba Equipe. Só vai o DaVinci:
+  nada de telas, teclas ou tempo parado.
+- São dois recursos separados em Configurações › Recursos: quem edita usa **DaVinci**; quem só acompanha liga
+  **Equipe**. Publicar não depende de nenhuma das duas abas estar ligada, só da sigla.
+- Quem fica mais de 75 s sem gravar aparece como fora do ar (Orbit fechado ou fora do servidor). A página do Resolve
+  precisa do scripting ligado (Preferências › Sistema › Geral › External scripting using: Local).
+- Regras em `friday/equipe.py`, testes em `tests/test_equipe.py`.
+
 ## Pastas (Gerador de Pastas)
 A aba **Pastas** cria a estrutura padrão de um projeto novo, com a tela do app Gerador de Pastas:
 - **Destino**: o servidor (acha sozinho o volume que tem a pasta `CLIENTES` e trabalha em `CLIENTES/<ano>`), um SSD

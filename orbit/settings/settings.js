@@ -133,11 +133,22 @@ const ASSIST_OPTS = [
   toggle('friday', 'wakeWord', 'Atender quando eu chamar pelo nome', 'Fale o nome dela e o pedido, sem apertar nada. O microfone fica aberto o tempo todo (fechado no mudo); só o que começa com o nome é usado.'),
 ];
 
+function text(section, key, title, desc, extra) {
+  return { section, key, title, desc, kind: 'text', ...extra };
+}
+const TEAM_OPTS = [
+  text('team', 'id', 'Sua sigla', 'Como você aparece para a equipe, por exemplo SFO. Sem sigla o seu Orbit não publica nada.', { placeholder: 'SFO', max: 12, upper: true, width: 110 }),
+  text('team', 'name', 'Seu nome', 'Aparece ao lado da sigla.', { placeholder: 'Nome', max: 40, width: 200 }),
+  toggle('team', 'share', 'Compartilhar meu status do DaVinci', 'A equipe vê seu projeto aberto, a página do Resolve (Edit, Color, Fairlight…), se está renderizando e se a licença caiu. Desligado, você continua vendo os outros, mas não aparece.'),
+  text('team', 'folder', 'Pasta da equipe', 'A pasta no servidor que todos os Orbits usam. Em branco vale a padrão.', { placeholder: 'Padrão', max: 300, width: 260 }),
+  { section: 'team', kind: 'teamStatus' },
+];
+
 function renderOpts(boxId, opts) {
   const box = document.getElementById(boxId);
   box.innerHTML = '';
   for (const o of opts) {
-    const v = cfg[o.section][o.key];
+    const v = (cfg[o.section] || {})[o.key];
     const row = document.createElement('div');
     row.className = 'opt';
     if (o.kind === 'colors') {
@@ -176,6 +187,27 @@ function renderOpts(boxId, opts) {
       sel.onmousedown = () => { if (Date.now() - (sel.at || 0) > 3000) { sel.at = Date.now(); fill(); } }; // ligou um microfone agora: aparece ao abrir a lista
       sel.at = Date.now();
       fill();
+    } else if (o.kind === 'text') {
+      row.innerHTML = `<div><b>${o.title}</b><span>${o.desc}</span></div><input type="text" class="field" spellcheck="false" autocomplete="off" maxlength="${o.max}" placeholder="${o.placeholder || ''}" style="width:${o.width}px${o.upper ? ';text-transform:uppercase;letter-spacing:.06em' : ''}">`;
+      const input = row.querySelector('input');
+      input.value = v || '';
+      // Grava ao sair do campo ou no Enter: salvar a cada tecla redesenharia a página e tiraria o cursor.
+      input.onchange = () => save({ [o.section]: { [o.key]: o.upper ? input.value.trim().toUpperCase() : input.value.trim() } });
+      input.onkeydown = (e) => { if (e.key === 'Enter') input.blur(); };
+    } else if (o.kind === 'teamStatus') {
+      // O que o bot está fazendo de fato com essas opções: publica como quem, em qual pasta, ou por que não.
+      row.innerHTML = '<div><b>Situação</b><span data-team-note>Conferindo…</span></div>';
+      const note = row.querySelector('[data-team-note]');
+      const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+      setTimeout(async () => { // dá tempo de a opção recém-salva chegar ao bot
+        const r = await window.orbit.get('/orbit/equipe').catch(() => null);
+        if (!note.isConnected) return;
+        if (!r) { note.textContent = 'O assistente está fora do ar.'; return; }
+        const onde = `<br>Pasta: ${esc(r.pasta)}`;
+        if (r.erro) { note.innerHTML = esc(r.erro) + onde; note.style.color = 'var(--warn, #ffb020)'; }
+        else if (r.compartilhando) note.innerHTML = `Publicando o seu status como ${esc(r.id)}. ${r.pessoas.filter((p) => p.online).length} no ar agora.` + onde;
+        else note.innerHTML = (r.id ? 'Compartilhamento desligado: você não aparece para a equipe.' : 'Sem sigla: você não aparece para a equipe.') + onde;
+      }, 700);
     } else if (o.kind === 'toggle') {
       row.innerHTML = `<div><b>${o.title}</b><span>${o.desc}</span></div><label class="switch"><input type="checkbox" ${v ? 'checked' : ''}><i></i></label>`;
       row.querySelector('input').onchange = (e) => save({ [o.section]: { [o.key]: e.target.checked } });
@@ -199,10 +231,10 @@ function render() {
   rs.setProperty('--orb1', c.orbC1);
   rs.setProperty('--accent', c.orbC1); // chaves, abas e destaques na cor da assistente
   rs.setProperty('--orb-ring', c.orbMode === 'solid' ? c.orbC1 : `conic-gradient(${c.orbC1}, ${c.orbC2}, ${c.orbC3}, ${c.orbC1})`);
-  renderFeatures(); renderOpts('island-opts', ISLAND); renderOpts('friday-opts', ASSIST_OPTS); renderPerms(); }
+  renderFeatures(); renderOpts('island-opts', ISLAND); renderOpts('friday-opts', ASSIST_OPTS); renderOpts('team-opts', TEAM_OPTS); renderPerms(); }
 
 document.getElementById('reset').onclick = () => window.orbit.configReset();
-window.orbit.onConfig((c) => { cfg = c; if (!document.activeElement || !['range', 'color'].includes(document.activeElement.type)) render(); });
+window.orbit.onConfig((c) => { cfg = c; if (!document.activeElement || !['range', 'color', 'text'].includes(document.activeElement.type)) render(); });
 window.orbit.configGet().then(({ config }) => { cfg = config; render(); });
 window.orbit.status().then((st) => { if (st && st.assistente) window.ORBIT_SET_ASSIST(st.assistente); });
 
