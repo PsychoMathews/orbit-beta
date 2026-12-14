@@ -119,7 +119,6 @@ function freezePanel(w, h) {
 }
 function unfreezePanel() {
   Object.assign($panel.style, { width: '', height: '', left: '', right: '', marginLeft: '' });
-  $panel.style.removeProperty('--close-s');
 }
 function setMode(mode) {
   if (Orbit.mode === mode) return;
@@ -137,19 +136,17 @@ function setMode(mode) {
     return;
   }
   if (prev === 'expanded') {
-    // Fechando: o painel congela no tamanho de aberto e encolhe por escala, na mesma proporção e curva da moldura
-    // (CSS #island.closing): parece um objeto só diminuindo até virar a pílula. O conteúdo só é desmontado no fim.
+    // Fechando: a entrada ao contrário. O painel congela no tamanho de aberto, o conteúdo esmaece rápido e a moldura
+    // encolhe por cima até virar a pílula (CSS #island.closing). O conteúdo só é desmontado no fim.
     api.focus(false);
-    const w = $island.offsetWidth || 1, h = $island.offsetHeight || 1;
-    freezePanel(w, h);
-    layout(); // aplica o tamanho da pílula: a moldura começa a encolher
-    $panel.style.setProperty('--close-s', Math.min(1, parseFloat($island.style.width) / w).toFixed(3));
+    freezePanel($island.offsetWidth || 1, $island.offsetHeight || 1);
     $island.classList.add('closing');
+    layout(); // aplica o tamanho da pílula: a moldura começa a encolher
     closeTimer = setTimeout(() => {
       $island.classList.remove('closing');
       unfreezePanel();
       if (Orbit.mode !== 'expanded') hideViews();
-    }, 560);
+    }, 500);
     return;
   }
   layout();
