@@ -110,13 +110,20 @@ function layout() {
   if (Orbit.game.on && Orbit.mode === 'compact') $island.style.opacity = hovering ? 0.6 : 0;
 }
 
+let closeTimer = null;
 function setMode(mode) {
   if (Orbit.mode === mode) return;
   const prev = Orbit.mode;
   Orbit.mode = mode;
   api.expanded(mode === 'expanded');
-  if (mode === 'expanded') { showTab(Orbit.tab || Orbit.order()[0]); }
-  else if (prev === 'expanded') { hideViews(); api.focus(false); }
+  clearTimeout(closeTimer);
+  if (mode === 'expanded') { $island.classList.remove('closing'); showTab(Orbit.tab || Orbit.order()[0]); }
+  else if (prev === 'expanded') {
+    // O conteúdo some junto com o painel (esmaecendo) e só é desmontado no fim; antes sumia de uma vez no começo.
+    api.focus(false);
+    $island.classList.add('closing');
+    closeTimer = setTimeout(() => { $island.classList.remove('closing'); if (Orbit.mode !== 'expanded') hideViews(); }, 450);
+  }
   layout();
 }
 

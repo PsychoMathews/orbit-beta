@@ -24,8 +24,9 @@ const WIN_W = 1240, WIN_H = 480; // largura máxima do painel aberto (ele cresce
 if (!app.requestSingleInstanceLock()) { app.quit(); return; }
 // Depuração: ORBIT_DEBUG=1 abre a ilha para inspeção em 127.0.0.1:9229 (DevTools).
 if (process.env.ORBIT_DEBUG) app.commandLine.appendSwitch('remote-debugging-port', '9229');
-// Sem isso, em algumas placas NVIDIA a área transparente vira um bloco preto.
-app.disableHardwareAcceleration();
+// Sem isso, em algumas placas NVIDIA a área transparente vira um bloco preto. No Mac não há esse problema, e sem a
+// placa de vídeo as animações da ilha (abrir e fechar o painel) ficavam travadas.
+if (!MAC) app.disableHardwareAcceleration();
 
 let island, settingsWin, tray;
 
@@ -759,7 +760,12 @@ async function dragIcon(file) {
 
 // Arrastar um arquivo para a pílula: a janela ignora o mouse, então o processo principal liga o mouse
 // quando o cursor está em cima da pílula (senão o "soltar" atravessaria a ilha).
-let islandRect = null;
+let islandRect = null, dodging = false, expandedNow = false;
+function setDodge(on) {
+  dodging = on;
+  if (on) island.setIgnoreMouseEvents(true, { forward: true });
+  island.webContents.send('dodge', on);
+}
 function watchCursor() {
   let inside = false, wasIdle = 0;
   setInterval(() => {
@@ -770,6 +776,12 @@ function watchCursor() {
     wasIdle = idle;
     const p = screen.getCursorScreenPoint(), b = island.getBounds();
     const x = p.x - b.x, y = p.y - b.y, r = islandRect;
+    // Sair da frente: o mouse encostado no topo da tela, em cima da pílula (a faixa acima dela), quer clicar no que está
+    // atrás (menu da barra, abas do navegador). A pílula sobe e deixa o clique passar enquanto o mouse fica por ali.
+    const column = x >= r.x - 6 && x <= r.x + r.w + 6;
+    if (!dodging && column && y < Math.max(2, r.y - 1) && !expandedNow) setDodge(true);
+    else if (dodging && !(column && y <= r.y + r.h + 40)) setDodge(false);
+    if (dodging) { inside = false; return; }
     const now = x >= r.x - 6 && x <= r.x + r.w + 6 && y >= r.y - 6 && y <= r.y + r.h + 6;
     // Dentro da pílula: reafirma a cada volta que quer o clique (o Windows pode ter "esquecido" depois da tela apagar).
     if (now) island.setIgnoreMouseEvents(false);
@@ -839,6 +851,7 @@ ipcMain.on('focus', (_e, on) => {
 // A ilha não pega o foco (para não atrapalhar o que você está usando), então o Esc só chega
 // por um atalho global, ligado apenas enquanto ela está aberta.
 ipcMain.on('expanded', (_e, open) => {
+  expandedNow = !!open;
   if (open && !globalShortcut.isRegistered('Escape')) {
     globalShortcut.register('Escape', () => island && island.webContents.send('escape'));
   } else if (!open && globalShortcut.isRegistered('Escape')) {

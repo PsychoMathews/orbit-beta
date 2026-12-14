@@ -22,6 +22,15 @@ button { font: inherit; color: inherit; background: none; border: 0; padding: 0;
   width: 200px; height: 34px; background: var(--bg); border-radius: 22px; overflow: hidden;
   box-shadow: 0 10px 34px rgba(0,0,0,.45), inset 0 0 0 1px var(--line);
   transition: width .55s var(--spring), height .55s var(--spring), border-radius .5s var(--spring), opacity .3s; }
+/* Fechando (painel -> pílula): curva sem "quique". Com o quique o painel passava do tamanho da pílula e voltava. */
+#island.closing { transition: width .42s cubic-bezier(.32, .72, 0, 1), height .42s cubic-bezier(.32, .72, 0, 1),
+  border-radius .42s cubic-bezier(.32, .72, 0, 1), opacity .3s; }
+#island.closing #panel { transition: opacity .16s ease-out, transform .3s cubic-bezier(.32, .72, 0, 1); transition-delay: 0s; }
+#island.closing #compact { transition-delay: .14s; }
+/* Saindo da frente: sobe para fora da tela (o transform não briga com as transições de tamanho) */
+#island { transition-property: width, height, border-radius, opacity, transform; }
+#island.dodge { transform: translate(-50%, calc(-100% - 20px)); opacity: 0; pointer-events: none;
+  transition: transform .28s cubic-bezier(.32, .72, 0, 1), opacity .2s; }
 #island.muted { box-shadow: 0 10px 34px rgba(0,0,0,.45), inset 0 0 0 1.5px var(--bad); }
 
 #compact, #banner, #panel { position: absolute; left: 0; right: 0; top: 0; transition: opacity .25s, transform .4s var(--spring); }

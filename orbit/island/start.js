@@ -130,7 +130,9 @@ function setHover(on) {
   else api.interactive(on);
   const c = Orbit.cfg.island;
   if (on) {
-    if (c.expandOnHover && !Orbit.game.on) hoverTimer = setTimeout(() => setMode('expanded'), c.hoverDelay);
+    // Em cima de um aviso, ele fica parado para ler e clicar nos botões (Abrir, Mostrar na pasta, Confirmar).
+    // Antes o painel abria por cima e os botões sumiam. Clicar no texto do aviso abre o painel.
+    if (c.expandOnHover && !Orbit.game.on && Orbit.mode !== 'banner') hoverTimer = setTimeout(() => setMode('expanded'), c.hoverDelay);
   } else {
     leaveTimer = setTimeout(collapseIfIdle, c.collapseDelay);
   }
@@ -145,9 +147,15 @@ function collapseIfIdle() {
 }
 
 // Com setIgnoreMouseEvents(forward) o movimento chega mesmo quando o clique atravessa a janela.
-document.addEventListener('mousemove', (e) => setHover(!!e.target.closest('#island')));
+document.addEventListener('mousemove', (e) => setHover(!Orbit.dodging && !!e.target.closest('#island')));
 document.addEventListener('mouseleave', () => setHover(false));
 api.onCursorOut(() => setHover(false)); // o processo principal viu o cursor sair (plano B do mouseleave)
+// Mouse no topo da tela em cima da pílula: ela sobe para fora da tela e deixa clicar no que está atrás (main.js).
+api.onDodge((on) => {
+  Orbit.dodging = on;
+  if (on) setHover(false);
+  $island.classList.toggle('dodge', on);
+});
 window.addEventListener('blur', () => setTimeout(collapseIfIdle, 50));
 
 document.getElementById('compact').addEventListener('click', () => {
