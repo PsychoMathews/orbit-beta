@@ -328,7 +328,7 @@ class _Seg:
         self.text, self.no_speech_prob, self.avg_logprob = d["text"], d["no_speech_prob"], d["avg_logprob"]
 
 
-def _worker_transcribe(samples) -> list:
+def _worker_transcribe(samples, plain: bool = False) -> list:
     import json, struct
     for attempt in (1, 2):  # se o processo morreu, sobe de novo uma vez
         preload_whisper()
@@ -340,7 +340,7 @@ def _worker_transcribe(samples) -> list:
                     raise RuntimeError("worker do whisper saiu ao carregar")
                 p.ready = b"ready" in line
             data = np.asarray(samples, np.float32).tobytes()
-            p.stdin.write(struct.pack("<I", len(data)) + data); p.stdin.flush()
+            p.stdin.write(struct.pack("<I", len(data) | (0x80000000 if plain else 0)) + data); p.stdin.flush()
             line = p.stdout.readline()
             if not line:
                 raise RuntimeError("worker do whisper saiu ao transcrever")

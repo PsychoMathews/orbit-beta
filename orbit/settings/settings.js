@@ -117,6 +117,7 @@ const ISLAND = [
 ];
 const ASSIST_OPTS = [
   toggle('friday', 'speakTyped', 'Responder em voz o que eu digitar', 'Perguntas digitadas na ilha também são respondidas pelas caixas de som.'),
+  toggle('friday', 'wakeWord', 'Atender quando eu chamar pelo nome', 'Fale o nome dela e o pedido, sem apertar nada. O microfone fica aberto o tempo todo (fechado no mudo); só o que começa com o nome é usado.'),
 ];
 
 function renderOpts(boxId, opts) {

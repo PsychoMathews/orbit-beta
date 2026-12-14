@@ -181,6 +181,15 @@ async def mute(request: web.Request) -> web.Response:
     return web.json_response({"ok": True, "muted": _state["muted"]})
 
 
+async def wake(request: web.Request) -> web.Response:
+    """Liga/desliga a palavra de ativação (a ilha manda o que está em Configurações)."""
+    from . import wake as _wake
+    body = await request.json() if request.can_read_body else {}
+    if "on" in body:
+        _wake.set_on(bool(body["on"]))
+    return web.json_response({"ok": True, "on": _wake.is_on()})
+
+
 async def ask(request: web.Request) -> web.Response:
     from . import brain, config, desktop, voice
     body = await request.json()
@@ -873,6 +882,7 @@ async def start(send_to_telegram=None) -> None:
     app.router.add_post("/orbit/trigger", trigger)
     app.router.add_post("/orbit/mute", mute)
     app.router.add_post("/orbit/ask", ask)
+    app.router.add_post("/orbit/wake", wake)
     app.router.add_post("/orbit/tool", tool)
     app.router.add_get("/orbit/media", media_get)
     app.router.add_post("/orbit/media/{action}", media_post)

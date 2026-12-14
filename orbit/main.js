@@ -64,6 +64,7 @@ function saveConfig(next) {
   fs.mkdirSync(path.dirname(CONFIG_FILE), { recursive: true });
   fs.writeFileSync(CONFIG_FILE, JSON.stringify(config, null, 2));
   for (const w of [island, settingsWin]) if (w && !w.isDestroyed()) w.webContents.send('config', config);
+  syncWake();
   place();
   applyTheme();
 }
@@ -257,6 +258,10 @@ let muted = false;
 // Último estado conhecido, para a ilha pedir quando (re)carrega.
 const status = { online: false, state: 'idle', muted: false, game: false };
 
+// Palavra de ativação: quem guarda a escolha é a ilha (Configurações); o bot só obedece. Reenviado sempre que o bot
+// volta ao ar, porque ele sobe com a escuta desligada.
+function syncWake() { if (status.online) bridgePost('/orbit/wake', { on: !!(config.friday && config.friday.wakeWord) }); }
+
 function toIsland(ev) { if (island && !island.isDestroyed()) island.webContents.send('orbit-event', ev); }
 
 function connect() {
@@ -264,6 +269,7 @@ function connect() {
     if (res.statusCode !== 200) { res.resume(); return retry(); }
     status.online = true;
     toIsland({ type: 'online' });
+    syncWake();
     let buf = '';
     res.setEncoding('utf8');
     res.on('data', (chunk) => {
