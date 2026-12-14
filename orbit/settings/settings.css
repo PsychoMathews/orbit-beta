@@ -74,3 +74,7 @@ input[type=range] { width: 180px; accent-color: var(--accent); }
 .embed h1 { display: none; }
 .embed .lead { margin: 2px 0 12px; font-size: 12.5px; }
 .embed .opt { padding: 11px 14px; gap: 14px; }
+select.pick { max-width: 260px; height: 32px; padding: 0 30px 0 12px; border: 0; border-radius: 16px; background: var(--card2); color: inherit; font: inherit; font-size: 13px; font-weight: 600;
+  appearance: none; -webkit-appearance: none; text-overflow: ellipsis; cursor: pointer;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%23999' stroke-width='3' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E"); background-repeat: no-repeat; background-position: right 11px center; }
+select.pick:disabled { opacity: .6; cursor: default; }

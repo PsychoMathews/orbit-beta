@@ -196,15 +196,61 @@ def _conversation(loop, send_to_telegram, first_text: str = "") -> None:
         orbit.state("idle")
 
 
+_mic_choice: str | None = None  # escolhido nas Configurações do Orbit; None = o Orbit ainda não disse (vale o .env)
+mic_version = 0                 # sobe a cada troca: a escuta do nome reabre o microfone quando muda
+_mic_rescan = 0.0
+
+
+def mic_name() -> str:
+    """Microfone que deve ser usado: o escolhido no Orbit, senão MIC_DEVICE do .env; vazio = padrão do sistema."""
+    return _mic_choice or config.MIC_DEVICE
+
+
+def set_mic(name: str) -> None:
+    global _mic_choice, mic_version
+    name = (name or "").strip()
+    if name != (_mic_choice or ""):
+        log.info("Microfone: %s", name or "padrão do sistema")
+        mic_version += 1
+    _mic_choice = name
+
+
+def _find_mic(name: str) -> int | None:
+    devs = [(i, d["name"]) for i, d in enumerate(sd.query_devices()) if d["max_input_channels"] > 0]
+    low = name.lower()
+    exact = next((i for i, n in devs if n.lower() == low), None)
+    return exact if exact is not None else next((i for i, n in devs if low in n.lower()), None)
+
+
+def _mic_plugged(name: str) -> bool:
+    """O sistema enxerga esse microfone agora? No Mac pergunta ao Core Audio; no Windows não há como saber sem reler."""
+    if sys.platform != "darwin":
+        return True
+    try:
+        from . import mics
+        return any(name.lower() in n.lower() for n in mics._system()[0])
+    except Exception:
+        return False
+
+
 def _mic_index() -> int | None:
-    """Microfone escolhido no .env (MIC_DEVICE, parte do nome); vazio = padrão do Windows."""
-    if not config.MIC_DEVICE:
+    """Índice do microfone escolhido (nome inteiro ou parte dele); None = padrão do sistema."""
+    global _mic_rescan
+    name = mic_name()
+    if not name:
         return None
-    for i, d in enumerate(sd.query_devices()):
-        if d["max_input_channels"] > 0 and config.MIC_DEVICE.lower() in d["name"].lower():
-            return i
-    log.warning("Microfone '%s' não encontrado; usando o padrão do Windows", config.MIC_DEVICE)
-    return None
+    i = _find_mic(name)
+    wait = 30 if sys.platform == "darwin" else 300
+    if i is None and time.time() - _mic_rescan > wait and _mic_plugged(name):
+        # Ligado depois que o programa abriu: a lista do PortAudio é de quando ele iniciou. Reler derruba qualquer som
+        # que esteja tocando por ele, então só relê se o sistema diz que o microfone está aí, e com intervalo.
+        _mic_rescan = time.time()
+        sd._terminate()
+        sd._initialize()
+        i = _find_mic(name)
+    if i is None:
+        log.warning("Microfone '%s' não encontrado; usando o padrão do sistema", name)
+    return i
 
 
 def _didnt_hear(reason: str) -> None:

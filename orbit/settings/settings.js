@@ -126,6 +126,7 @@ const ISLAND = [
   toggle('island', 'compactPanel', 'Painel compacto', 'Ilha aberta mais baixa e abas só com ícone.'),
 ];
 const ASSIST_OPTS = [
+  { section: 'friday', key: 'mic', kind: 'mic', title: 'Microfone', desc: 'Por onde %a% te ouve: no botão de falar, no atalho e quando você chama pelo nome.' },
   toggle('friday', 'speakTyped', 'Responder em voz o que eu digitar', 'Perguntas digitadas na ilha também são respondidas pelas caixas de som.'),
   toggle('friday', 'claudeDone', 'Avisos de tarefas do Claude Code', 'Mostra na pílula quando o Claude Code está trabalhando e avisa (ilha, voz e Telegram) quando uma tarefa longa termina. Desligado, fica só na aba Uso de IA.'),
   toggle('friday', 'resolveLicense', 'Aviso de licença do DaVinci Resolve', 'Quando a licença do Resolve Studio cai, a pílula mostra um alerta até você reativar e eu aviso na hora (ilha, voz e Telegram). Com a licença ativa não aparece nada.'),
@@ -153,6 +154,28 @@ function renderOpts(boxId, opts) {
       row.innerHTML = `<div><b>${o.title}</b><span>${o.desc}</span></div><div class="presets" style="margin:0">${o.options.map(([v, l]) =>
         `<button data-v="${v}" style="${v === cfg[o.section][o.key] ? 'background:var(--accent);color:#000' : ''}">${l}</button>`).join('')}</div>`;
       row.querySelectorAll('[data-v]').forEach((b) => { b.onclick = () => save({ [o.section]: { [o.key]: b.dataset.v } }); });
+    } else if (o.kind === 'mic') {
+      // A lista vem do bot (o que está ligado agora). Escolher "padrão" segue o microfone do sistema.
+      const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+      row.innerHTML = `<div><b>${o.title}</b><span data-mic-note>${o.desc}</span></div><select class="pick" disabled><option>Carregando…</option></select>`;
+      const sel = row.querySelector('select'), note = row.querySelector('[data-mic-note]');
+      const fill = async () => {
+        const r = await window.orbit.get('/orbit/mics').catch(() => null);
+        const chosen = cfg.friday.mic || '';
+        if (!r) { sel.innerHTML = `<option>${esc(chosen || 'Padrão do sistema')}</option>`; note.textContent = 'Lista de microfones indisponível: o assistente está fora do ar.'; return; }
+        const gone = chosen && !r.devices.some((n) => n.toLowerCase().includes(chosen.toLowerCase()));
+        sel.innerHTML = `<option value="">Padrão do sistema${r.default ? ' (' + esc(r.default) + ')' : ''}</option>`
+          + r.devices.map((n) => `<option value="${esc(n)}">${esc(n)}</option>`).join('')
+          + (gone ? `<option value="${esc(chosen)}">${esc(chosen)} (desligado)</option>` : '');
+        sel.value = gone ? chosen : (r.devices.find((n) => chosen && n.toLowerCase().includes(chosen.toLowerCase())) || '');
+        sel.disabled = false;
+        note.textContent = gone ? `"${chosen}" não está ligado agora; enquanto isso uso o padrão do sistema.` : o.desc;
+        note.style.color = gone ? 'var(--warn, #ffb020)' : '';
+      };
+      sel.onchange = () => save({ friday: { mic: sel.value } });
+      sel.onmousedown = () => { if (Date.now() - (sel.at || 0) > 3000) { sel.at = Date.now(); fill(); } }; // ligou um microfone agora: aparece ao abrir a lista
+      sel.at = Date.now();
+      fill();
     } else if (o.kind === 'toggle') {
       row.innerHTML = `<div><b>${o.title}</b><span>${o.desc}</span></div><label class="switch"><input type="checkbox" ${v ? 'checked' : ''}><i></i></label>`;
       row.querySelector('input').onchange = (e) => save({ [o.section]: { [o.key]: e.target.checked } });

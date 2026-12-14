@@ -80,6 +80,9 @@ DaVinci Resolve". Instalação fora do padrão: `RESOLVE_LOG_DIR` e `RESOLVE_LIC
 ## Painel
 - **Configurações** abrem dentro do painel (engrenagem), não mais numa janela à parte.
 - **Layout do painel** (Configurações > Ilha): abas em cima ou menu lateral com os recursos em lista.
+- **Microfone** (Configurações, na página da assistente): escolhe por qual microfone ela te ouve (botão de falar,
+  atalho e chamar pelo nome). "Padrão do sistema" segue o microfone do macOS. A troca vale na hora; se o escolhido
+  estiver desligado, ela usa o padrão e a tela avisa. `MIC_DEVICE` no `.env` continua valendo quando nada foi escolhido.
 
 ## Ainda falta
 - App instalável (.dmg) para a produtora, com Python embutido e assinatura da Apple.

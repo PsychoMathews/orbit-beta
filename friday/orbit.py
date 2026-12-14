@@ -11,6 +11,7 @@ Todas as rotas exigem o cabeçalho X-Orbit: 1 e nenhum Origin, o que impede site
 - GET  /orbit/agenda          próximos eventos da agenda Google.
 - GET  /orbit/reminders       lembretes pendentes.
 - GET  /orbit/resolve         projeto aberto, fila de render e licença do DaVinci.
+- GET  /orbit/mics            microfones ligados, o padrão do sistema e o escolhido.
 - GET/POST /orbit/windows, GET /orbit/cleanup: energia, limpeza e alertas (winsys.py).
 - GET/POST /orbit/audio (volume por programa), /orbit/gamemode (modo jogo), /orbit/theme (claro/escuro).
 - GET/POST /orbit/timers, /orbit/lists, /orbit/notes, GET /orbit/claude: dados do hub.py (a assistente é a dona deles).
@@ -191,8 +192,8 @@ async def wake(request: web.Request) -> web.Response:
 
 
 async def prefs(request: web.Request) -> web.Response:
-    """Preferências de Configurações que valem no bot: {"wake": bool, "claudeDone": bool, "resolveLicense": bool}.
-    A ilha manda ao conectar e a cada mudança."""
+    """Preferências de Configurações que valem no bot: {"wake": bool, "claudeDone": bool, "resolveLicense": bool,
+    "mic": nome do microfone ou ""}. A ilha manda ao conectar e a cada mudança."""
     from . import claude_watch, resolve_license, wake as _wake
     body = await request.json() if request.can_read_body else {}
     if "wake" in body:
@@ -201,6 +202,9 @@ async def prefs(request: web.Request) -> web.Response:
         claude_watch.NOTIFY = bool(body["claudeDone"])
     if "resolveLicense" in body:
         resolve_license.NOTIFY = bool(body["resolveLicense"])
+    if "mic" in body:
+        from . import desktop
+        desktop.set_mic(str(body["mic"] or ""))
     return web.json_response({"ok": True, "wake": _wake.is_on(), "claudeDone": claude_watch.NOTIFY,
                               "resolveLicense": resolve_license.NOTIFY})
 
@@ -598,6 +602,16 @@ async def audio_post(request):
 _audio_lock = asyncio.Lock()
 
 
+async def mics_get(request):
+    """Microfones ligados agora, o padrão do sistema e o escolhido para falar com a assistente."""
+    from . import mics
+    try:
+        return web.json_response(await asyncio.wait_for(asyncio.to_thread(mics.info), 4))
+    except Exception:
+        log.debug("Lista de microfones indisponível", exc_info=True)
+        return web.json_response({"devices": [], "default": "", "chosen": "", "missing": False})
+
+
 async def audio_outputs_get(request):
     from . import audio_route
     try:
@@ -781,6 +795,7 @@ async def start(send_to_telegram=None) -> None:
     app.router.add_get("/orbit/audio", audio_get)
     app.router.add_post("/orbit/audio", audio_post)
     app.router.add_get("/orbit/audio/outputs", audio_outputs_get)
+    app.router.add_get("/orbit/mics", mics_get)
     app.router.add_post("/orbit/audio/output", audio_output_post)
     app.router.add_post("/orbit/beat", beat_post)
     app.router.add_post("/orbit/confirm", confirm_post)

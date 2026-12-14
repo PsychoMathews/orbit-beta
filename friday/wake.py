@@ -143,8 +143,9 @@ def _listen() -> None:
     pre = deque(maxlen=PRE_ROLL)
     seg: list[np.ndarray] = []
     loud_run = quiet = 0
+    mic = desktop.mic_version
     with desktop._open_mic() as stream:
-        while not _blocked():
+        while not _blocked() and mic == desktop.mic_version:  # trocaram o microfone: sai e reabre no novo
             block, _ = stream.read(BLOCK)
             mono = block[:, 0].copy()
             rms = float(np.sqrt(np.mean(mono ** 2)))
