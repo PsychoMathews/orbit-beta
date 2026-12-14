@@ -121,8 +121,13 @@ function setMode(mode) {
   else if (prev === 'expanded') {
     // O conteúdo some junto com o painel (esmaecendo) e só é desmontado no fim; antes sumia de uma vez no começo.
     api.focus(false);
+    const from = $island.offsetWidth || 1;
+    layout(); // já aplica o tamanho da pílula: a moldura começa a encolher
+    // O painel encolhe na mesma proporção que a moldura (mesma curva e tempo no CSS): parece um só objeto diminuindo.
+    document.getElementById('panel').style.setProperty('--close-s', Math.min(1, parseFloat($island.style.width) / from).toFixed(3));
     $island.classList.add('closing');
-    closeTimer = setTimeout(() => { $island.classList.remove('closing'); if (Orbit.mode !== 'expanded') hideViews(); }, 450);
+    closeTimer = setTimeout(() => { $island.classList.remove('closing'); if (Orbit.mode !== 'expanded') hideViews(); }, 560);
+    return;
   }
   layout();
 }

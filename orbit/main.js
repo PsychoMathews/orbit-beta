@@ -788,6 +788,9 @@ function watchCursor() {
     // Plano B do "mouse saiu": a página às vezes não recebe o mouseleave (saída rápida, modo leve, outra janela
     // por cima) e a ilha fica aberta. O processo principal vê o cursor de verdade e avisa.
     if (!now && inside) island.webContents.send('cursor-out');
+    // Plano B do "mouse entrou": no Mac os movimentos encaminhados à janela às vezes param de chegar até um clique,
+    // e a ilha não abria só passando o mouse. Quem vê o cursor de verdade avisa a página.
+    if (now && !inside) island.webContents.send('cursor-in');
     inside = now;
   }, 120);
 }

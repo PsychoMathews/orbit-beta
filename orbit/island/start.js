@@ -150,6 +150,7 @@ function collapseIfIdle() {
 document.addEventListener('mousemove', (e) => setHover(!Orbit.dodging && !!e.target.closest('#island')));
 document.addEventListener('mouseleave', () => setHover(false));
 api.onCursorOut(() => setHover(false)); // o processo principal viu o cursor sair (plano B do mouseleave)
+api.onCursorIn(() => { if (!Orbit.dodging) setHover(true); }); // e entrar (plano B do mousemove)
 // Mouse no topo da tela em cima da pílula: ela sobe para fora da tela e deixa clicar no que está atrás (main.js).
 api.onDodge((on) => {
   Orbit.dodging = on;
