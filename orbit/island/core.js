@@ -110,23 +110,46 @@ function layout() {
   if (Orbit.game.on && Orbit.mode === 'compact') $island.style.opacity = hovering ? 0.6 : 0;
 }
 
-let closeTimer = null;
+let closeTimer = null, openTimer = null;
+const $panel = document.getElementById('panel');
+// Durante a animação o painel fica com tamanho fixo (o de aberto), centralizado: só a moldura muda de tamanho.
+// Sem isso ele acompanhava a moldura e o conteúdo se rearranjava a cada quadro (textos quebrando, caixas pulando).
+function freezePanel(w, h) {
+  Object.assign($panel.style, { width: w + 'px', height: h + 'px', left: '50%', right: 'auto', marginLeft: -w / 2 + 'px' });
+}
+function unfreezePanel() {
+  Object.assign($panel.style, { width: '', height: '', left: '', right: '', marginLeft: '' });
+  $panel.style.removeProperty('--close-s');
+}
 function setMode(mode) {
   if (Orbit.mode === mode) return;
   const prev = Orbit.mode;
   Orbit.mode = mode;
   api.expanded(mode === 'expanded');
-  clearTimeout(closeTimer);
-  if (mode === 'expanded') { $island.classList.remove('closing'); showTab(Orbit.tab || Orbit.order()[0]); }
-  else if (prev === 'expanded') {
-    // O conteúdo some junto com o painel (esmaecendo) e só é desmontado no fim; antes sumia de uma vez no começo.
+  clearTimeout(closeTimer); clearTimeout(openTimer);
+  if (mode === 'expanded') {
+    $island.classList.remove('closing');
+    unfreezePanel();
+    showTab(Orbit.tab || Orbit.order()[0]); // chama layout(): a moldura começa a crescer até o tamanho de aberto
+    // Abrindo: o painel já nasce no tamanho final e a moldura vai revelando (nada se rearranja no caminho).
+    freezePanel(parseFloat($island.style.width), parseFloat($island.style.height));
+    openTimer = setTimeout(() => { if (Orbit.mode === 'expanded') unfreezePanel(); }, 650);
+    return;
+  }
+  if (prev === 'expanded') {
+    // Fechando: o painel congela no tamanho de aberto e encolhe por escala, na mesma proporção e curva da moldura
+    // (CSS #island.closing): parece um objeto só diminuindo até virar a pílula. O conteúdo só é desmontado no fim.
     api.focus(false);
-    const from = $island.offsetWidth || 1;
-    layout(); // já aplica o tamanho da pílula: a moldura começa a encolher
-    // O painel encolhe na mesma proporção que a moldura (mesma curva e tempo no CSS): parece um só objeto diminuindo.
-    document.getElementById('panel').style.setProperty('--close-s', Math.min(1, parseFloat($island.style.width) / from).toFixed(3));
+    const w = $island.offsetWidth || 1, h = $island.offsetHeight || 1;
+    freezePanel(w, h);
+    layout(); // aplica o tamanho da pílula: a moldura começa a encolher
+    $panel.style.setProperty('--close-s', Math.min(1, parseFloat($island.style.width) / w).toFixed(3));
     $island.classList.add('closing');
-    closeTimer = setTimeout(() => { $island.classList.remove('closing'); if (Orbit.mode !== 'expanded') hideViews(); }, 560);
+    closeTimer = setTimeout(() => {
+      $island.classList.remove('closing');
+      unfreezePanel();
+      if (Orbit.mode !== 'expanded') hideViews();
+    }, 560);
     return;
   }
   layout();
