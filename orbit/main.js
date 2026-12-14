@@ -849,7 +849,11 @@ ipcMain.on('interactive', (_e, on) => island && island.setIgnoreMouseEvents(!on,
 ipcMain.on('focus', (_e, on) => {
   if (!island) return;
   island.setFocusable(!!on);
-  if (on) island.focus(); else island.blur();
+  if (on) island.focus();
+  // No macOS, blur() tira a janela da tela (orderOut) e põe de volta: a ilha inteira apagava bem na hora da animação
+  // de fechar. Lá só soltamos o foco se ela realmente estiver com o teclado, e mostramos de novo em seguida.
+  else if (!MAC) island.blur();
+  else if (island.isFocused()) { island.blur(); island.showInactive(); }
 });
 // A ilha não pega o foco (para não atrapalhar o que você está usando), então o Esc só chega
 // por um atalho global, ligado apenas enquanto ela está aberta.
