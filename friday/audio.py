@@ -205,3 +205,8 @@ def app_peak(app: str) -> float:
         return float(out.stdout.strip() or 0)
     except Exception:
         return 0.0
+
+
+import sys  # noqa: E402
+if sys.platform == "darwin":  # Mac: Core Audio do macOS (sem volume por programa) no lugar do mixer do Windows
+    from .mac_audio import app_peak, beat_watch, sessions, set_app, set_master  # noqa: E402,F401,F811

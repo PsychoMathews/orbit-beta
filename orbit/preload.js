@@ -15,6 +15,7 @@ contextBridge.exposeInMainWorld('orbit', {
   onCursorIn: (fn) => ipcRenderer.on('cursor-in', () => fn()),
   onDodge: (fn) => ipcRenderer.on('dodge', (_e, on) => fn(on)),
   openSettings: (page) => ipcRenderer.send('open-settings', page),
+  onOpenConfig: (fn) => ipcRenderer.on('open-config', (_e, page) => fn(page)),
   openSexta: () => ipcRenderer.send('open-sexta'),
   openUrl: (url) => ipcRenderer.send('open-url', url),
   get: (p) => ipcRenderer.invoke('bridge', 'GET', p),

@@ -1,4 +1,4 @@
-// Som: volume geral e por programa (mixer do Windows), pela ponte do bot (audio.py).
+// Som: volume geral e por programa (mixer do Windows; no Mac, volume geral, saídas e quem está tocando), pela ponte do bot.
 Orbit.register({
   id: 'som',
   data: null,
@@ -67,6 +67,10 @@ Orbit.register({
   show() { this.refresh(); this.loadOut(); this.timer = setInterval(() => { if (!this.busy && !this.view.querySelector('input:active')) this.refresh(); }, 3000); },
   hide() { clearInterval(this.timer); },
   row(id, name, vol, muted, sub) {
+    // Mac: o sistema não tem volume por programa. A linha mostra só quem está tocando.
+    if (vol == null) return `<div class="item" style="gap:12px;padding:8px 12px">
+      <span class="btn round" style="width:32px;height:32px;pointer-events:none;color:var(--tint)">${icon('volUp', 15)}</span>
+      <div style="flex:1;min-width:0"><div class="ellipsis">${esc(name)}</div></div><span class="faint">${esc(sub || '')}</span></div>`;
     return `<div class="item" style="gap:12px;padding:8px 12px">
       <button class="btn round" style="width:32px;height:32px;${muted ? 'background:var(--bad);color:#fff' : ''}" data-mute="${esc(id)}" data-muted="${muted ? 1 : 0}" title="${muted ? 'Tirar do mudo' : 'Mudo'}">${icon(muted ? 'micOff' : 'volUp', 15)}</button>
       <div style="width:150px;min-width:0"><div class="ellipsis">${esc(name)}</div>${sub ? `<div class="faint ellipsis">${esc(sub)}</div>` : ''}</div>
@@ -84,13 +88,15 @@ Orbit.register({
       <span class="faint" style="margin-right:2px">Saída</span>
       ${o.outputs.map((x) => `<button class="ptab${x.id === o.default ? ' on' : ''}" data-out="${esc(x.id)}" title="${esc(x.name)}">${icon(/fone|headset|head|earphone/i.test(x.name) ? 'headset' : 'volUp', 13)} ${esc(this.short(x.name))}</button>`).join('')}
       <span style="flex:1"></span>
-      ${o.mic ? `<button class="ptab${o.micMuted ? ' on' : ''}" data-mic title="${esc(o.mic)} · Ctrl+Alt+M" style="${o.micMuted ? 'color:var(--bad)' : ''}">${icon(o.micMuted ? 'micOff' : 'mic', 13)} ${o.micMuted ? 'Mic mudo' : 'Mic ligado'}</button>` : ''}
+      ${o.mic ? `<button class="ptab${o.micMuted ? ' on' : ''}" data-mic title="${esc(o.mic)}${window.MAC_UI ? '' : ' · Ctrl+Alt+M'}" style="${o.micMuted ? 'color:var(--bad)' : ''}">${icon(o.micMuted ? 'micOff' : 'mic', 13)} ${o.micMuted ? 'Mic mudo' : 'Mic ligado'}</button>` : ''}
     </div>` : '';
     this.view.innerHTML = outs + `<div class="list">
-      ${this.row('master', 'Volume geral', d.master, d.masterMuted, d.device)}
-      <div class="faint" style="margin:6px 4px 0">Programas com som</div>
-      ${d.apps.map((a) => this.row(a.id, a.name, a.volume, a.muted, a.active ? 'tocando agora' : '')).join('') || '<div class="empty">Nenhum programa com áudio aberto.</div>'}
+      ${this.row('master', 'Volume geral', d.master, d.masterMuted, d.masterFixed ? d.device + ' · volume no aparelho' : d.device)}
+      <div class="faint" style="margin:6px 4px 0">${d.perApp === false ? 'Tocando agora' : 'Programas com som'}</div>
+      ${d.apps.map((a) => this.row(a.id, a.name, a.volume, a.muted, a.active ? 'tocando agora' : '')).join('') || `<div class="empty">${d.perApp === false ? 'Nenhum programa tocando som agora.' : 'Nenhum programa com áudio aberto.'}</div>`}
     </div>
-    <div class="faint" style="text-align:center;margin-top:10px">Também por voz: “%nome%, Spotify a 30%”, “joga o Discord no fone”, “muta o microfone”.</div>`;
+    <div class="faint" style="text-align:center;margin-top:10px">${d.perApp === false
+      ? 'O macOS não tem volume por programa. Por voz: “%nome%, volume a 30%”, “troca a saída para a caixa”, “muta o microfone”.'
+      : 'Também por voz: “%nome%, Spotify a 30%”, “joga o Discord no fone”, “muta o microfone”.'}</div>`;
   },
 });

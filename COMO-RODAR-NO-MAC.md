@@ -64,6 +64,17 @@ tools/instalar-zonos-mac.sh
 A aba DaVinci (projeto, timeline, fila de render e o aviso de render pronto) funciona com o Resolve Studio aberto e
 Preferências > Sistema > Geral > "External scripting using" em Local. Testado com o Resolve Studio 21.2.
 
+## Música e Som
+- **Música**: mostra o que está tocando em qualquer player (Spotify, Música, YouTube no navegador) e controla
+  tocar/pausar, pular e avançar. Vem do "Tocando agora" do macOS, lido pelo `osascript` (desde o macOS 15.4 só
+  programas da Apple podem ler). O macOS informa um player por vez e a capa não vem por esse caminho.
+- **Som**: volume geral, mudo, troca da saída (fone, caixa, monitor), microfone e a lista de quem está tocando.
+  O macOS não tem volume por programa, então a lista não tem controle individual.
+
+## Painel
+- **Configurações** abrem dentro do painel (engrenagem), não mais numa janela à parte.
+- **Layout do painel** (Configurações > Ilha): abas em cima ou menu lateral com os recursos em lista.
+
 ## Ainda falta
 - App instalável (.dmg) para a produtora, com Python embutido e assinatura da Apple.
-- Música tocando, volume por app e controle de mídia no Mac.
+- Volume por programa no Mac (precisaria de um ajudante nativo de áudio) e a capa da música.

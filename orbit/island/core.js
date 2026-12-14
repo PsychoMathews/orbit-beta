@@ -80,8 +80,13 @@ let bannerTimer = null, bannerUntil = 0, hovering = false;
 
 // Largura que as abas pedem (a aba aberta mostra o nome): o painel cresce para nenhuma ficar espremida.
 function tabsWidth() {
-  const tabs = [...$tabs.children].filter((x) => !x.classList.contains('spacer'));
+  const tabs = [...$tabs.children].filter((x) => x.classList.contains('tab'));
   return tabs.reduce((sum, t) => sum + t.offsetWidth, 0) + 2 * tabs.length + 4 + 24 + 24;
+}
+
+// Altura que o menu lateral pede para mostrar todos os itens sem rolar.
+function sideHeight() {
+  return [...$tabs.children].reduce((sum, t) => sum + (t.classList.contains('spacer') ? 6 : t.offsetHeight + 2), 0);
 }
 
 function layout() {
@@ -90,7 +95,15 @@ function layout() {
   $island.classList.toggle('muted', Orbit.friday.muted);
   $island.className = $island.className.replace(/\b(compact|banner|expanded)\b/g, '').trim() + ' ' + Orbit.mode;
   let w, h, r;
-  if (Orbit.mode === 'expanded') { w = Math.min(window.innerWidth - 16, Math.max(c.panelWidth, tabsWidth())); h = c.compactPanel ? 330 : 390; r = 30; }
+  const vert = c.layout === 'vertical', config = Orbit.tab === 'config';
+  const $state = document.getElementById('side-state');
+  if ($state) $state.textContent = !Orbit.friday.online ? 'Fora do ar' : Orbit.friday.muted ? 'No mudo'
+    : ({ listening: 'Ouvindo', thinking: 'Pensando', speaking: 'Falando' })[Orbit.friday.state] || 'Pronta';
+  if (Orbit.mode === 'expanded' && vert) {
+    // Menu lateral: a largura é a do conteúdo mais o menu; a altura acompanha o número de itens (até o teto da janela).
+    w = Math.min(window.innerWidth - 16, Math.max(c.panelWidth, config ? 640 : 560) + 190);
+    h = Math.max(config ? 460 : c.compactPanel ? 330 : 390, Math.min(window.innerHeight - c.offsetY - 12, sideHeight() + 28)); r = 30;
+  } else if (Orbit.mode === 'expanded') { w = Math.min(window.innerWidth - 16, Math.max(c.panelWidth, tabsWidth(), config ? 800 : 0)); h = config ? 460 : c.compactPanel ? 330 : 390; r = 30; }
   else if (Orbit.mode === 'banner') {
     w = 480; r = 26;
     $banner.style.width = w + 'px';
@@ -147,6 +160,8 @@ function setMode(mode) {
       unfreezePanel();
       if (Orbit.mode !== 'expanded') hideViews();
     }, 500);
+    // Fechou nas Configurações: da próxima vez o painel abre na aba em que estava antes delas.
+    if (Orbit.tab === 'config') { Orbit.tab = Orbit.prevTab || null; Orbit.autoPinned = false; }
     return;
   }
   layout();
@@ -273,6 +288,8 @@ const mounted = {};
 
 function buildTabs() {
   $tabs.innerHTML = '';
+  // Cabeçalho do menu lateral (só aparece no layout vertical): orbe, nome da assistente e o que ela está fazendo.
+  $tabs.appendChild(el('<div class="side-head"><span class="side-orb"></span><div><b>%nome%</b><span id="side-state"></span></div></div>'));
   for (const id of Orbit.order()) {
     const meta = Orbit.catalog.find((m) => m.id === id);
     const b = el(`<button class="tab" data-id="${id}" title="${esc(meta.name)}">${icon(meta.icon, 17)}<span class="lbl">${esc(meta.name)}</span></button>`);
@@ -280,13 +297,13 @@ function buildTabs() {
     $tabs.appendChild(b);
   }
   $tabs.appendChild(el('<span class="spacer"></span>'));
-  const pin = el(`<button class="tab" id="pin-btn" title="Fixar aberta">${icon('pin', 16)}</button>`);
-  pin.onclick = () => setPinned(!Orbit.pinned);
-  const gear = el(`<button class="tab" title="Configurações">${icon('gear', 16)}</button>`);
-  gear.onclick = () => api.openSettings();
+  const pin = el(`<button class="tab" id="pin-btn" title="Fixar aberta">${icon('pin', 16)}<span class="lbl">Fixar aberta</span></button>`);
+  pin.onclick = () => { Orbit.autoPinned = false; setPinned(!Orbit.pinned); };
+  const gear = el(`<button class="tab" data-id="config" title="Configurações">${icon('gear', 16)}<span class="lbl">Configurações</span></button>`);
+  gear.onclick = () => Orbit.openConfig();
   $tabs.append(pin, gear);
   setPinned(Orbit.pinned);
-  if (Orbit.mode === 'expanded') showTab(Orbit.order().includes(Orbit.tab) ? Orbit.tab : Orbit.order()[0]);
+  if (Orbit.mode === 'expanded') showTab(Orbit.tab === 'config' || Orbit.order().includes(Orbit.tab) ? Orbit.tab : Orbit.order()[0]);
 }
 
 // O ícone do alfinete sempre mostra o estado real (o Esc também solta).
@@ -299,6 +316,8 @@ function setPinned(on) {
 function showTab(id) {
   if (!id) return;
   for (const [mid, m] of Object.entries(mounted)) if (mid !== id && m.visible) { m.visible = false; m.view.classList.remove('on'); Orbit.modules[mid].hide?.(); }
+  // Saiu das Configurações: solta o alfinete que elas tinham posto.
+  if (id !== 'config' && Orbit.autoPinned) { Orbit.autoPinned = false; setPinned(false); }
   Orbit.tab = id;
   for (const b of $tabs.querySelectorAll('.tab[data-id]')) b.classList.toggle('on', b.dataset.id === id);
   if (!mounted[id]) {

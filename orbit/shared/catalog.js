@@ -4,8 +4,8 @@
     : typeof navigator !== 'undefined' && /Mac/.test(navigator.userAgent);
   const MODULES = [
     { id: 'sexta', name: '%nome%', icon: 'spark', desc: 'Fale ou digite para a IA. Mostra quando ela ouve, pensa e fala.' },
-    { id: 'midia', soWindows: true, name: 'Música', icon: 'music', desc: 'O que está tocando em qualquer player (Spotify, YouTube, navegador), com controles.' },
-    { id: 'som', soWindows: true, name: 'Som', icon: 'volUp', desc: 'Volume geral e por programa (Spotify baixo, chamada alta), com mudo por app.' },
+    { id: 'midia', name: 'Música', icon: 'music', desc: 'O que está tocando em qualquer player (Spotify, YouTube, navegador), com controles.' },
+    { id: 'som', name: 'Som', icon: 'volUp', desc: MAC ? 'Volume geral, saída de som, microfone e quais programas estão tocando.' : 'Volume geral e por programa (Spotify baixo, chamada alta), com mudo por app.' },
     { id: 'agenda', name: 'Agenda', icon: 'calendar', desc: 'Próximos eventos e o mês inteiro da sua agenda Google.' },
     { id: 'lembretes', name: 'Lembretes', icon: 'bell', desc: 'Lembretes pendentes que você pediu para %a%.' },
     { id: 'timer', name: 'Timer', icon: 'timer', desc: 'Timers e pomodoro. %A% também cria timers por voz.' },
@@ -24,7 +24,7 @@
     modules: { order: MODULES.map((m) => m.id), enabled: Object.fromEntries(MODULES.map((m) => [m.id, true])) },
     island: {
       expandOnHover: true, hoverDelay: 180, collapseDelay: 450, idleOpacity: 0.9,
-      panelWidth: 660, offsetY: 8, liveMusic: true, liveTimer: true, sounds: true, theme: 'escuro', lite: false, compactPanel: false,
+      panelWidth: 660, offsetY: 8, liveMusic: true, liveTimer: true, sounds: true, theme: 'escuro', lite: false, compactPanel: false, layout: 'horizontal',
       orbMode: 'grad', orbC1: '#2f7bff', orbC2: '#9b5cff', orbC3: '#ff6fb5',
     },
     friday: { speakTyped: false, wakeWord: false, claudeDone: true },

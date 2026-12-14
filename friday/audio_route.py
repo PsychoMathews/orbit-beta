@@ -217,3 +217,8 @@ def audio_output(device: str = "", app: str = "") -> str:
         return set_app_output(app, d["id"]) if app else set_default(d["id"])
     except OSError as e:
         return str(e)
+
+
+import sys  # noqa: E402
+if sys.platform == "darwin":  # Mac: saídas e microfone pelo Core Audio do macOS
+    from .mac_audio import app_outputs, mic_mute, outputs, set_app_output, set_default  # noqa: E402,F401,F811

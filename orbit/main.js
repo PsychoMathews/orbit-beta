@@ -19,7 +19,7 @@ if (beta.ON) app.setPath('userData', path.join(app.getPath('appData'), 'Orbit Be
 else app.setPath('userData', path.join(app.getPath('appData'), 'orbit'));
 const PORT = Number(process.env.ORBIT_PORT || (beta.ON ? beta.PORT : 8788));
 // A janela é maior que a ilha; o que sobra é transparente e deixa o clique passar.
-const WIN_W = 1240, WIN_H = 480; // largura máxima do painel aberto (ele cresce com o número de abas)
+const WIN_W = 1240, WIN_H = 680; // largura máxima do painel aberto (ele cresce com o número de abas)
 
 if (!app.requestSingleInstanceLock()) { app.quit(); return; }
 // Depuração: ORBIT_DEBUG=1 abre a ilha para inspeção em 127.0.0.1:9229 (DevTools).
@@ -59,11 +59,18 @@ function loadConfig() {
 
 let config = loadConfig();
 
+// Manda para a página e para os quadros dentro dela (as Configurações ficam num quadro do painel da ilha).
+function sendAll(win, channel, data) {
+  if (!win || win.isDestroyed()) return;
+  try { for (const f of win.webContents.mainFrame.framesInSubtree) f.send(channel, data); }
+  catch { win.webContents.send(channel, data); }
+}
+
 function saveConfig(next) {
   config = merge(config, next);
   fs.mkdirSync(path.dirname(CONFIG_FILE), { recursive: true });
   fs.writeFileSync(CONFIG_FILE, JSON.stringify(config, null, 2));
-  for (const w of [island, settingsWin]) if (w && !w.isDestroyed()) w.webContents.send('config', config);
+  for (const w of [island, settingsWin]) sendAll(w, 'config', config);
   syncWake();
   place();
   applyTheme();
@@ -76,7 +83,7 @@ function effectiveTheme() {
 }
 function applyTheme() {
   const t = effectiveTheme();
-  for (const w of [island, settingsWin]) if (w && !w.isDestroyed()) w.webContents.send('theme', t);
+  for (const w of [island, settingsWin]) sendAll(w, 'theme', t);
   if (settingsWin && !settingsWin.isDestroyed()) {
     const bg = t === 'claro' ? '#f4f4f6' : '#0d0d0f';
     settingsWin.setBackgroundColor(bg);
@@ -159,7 +166,8 @@ function createIsland() {
     alwaysOnTop: true, hasShadow: false, show: false, backgroundColor: '#00000000', thickFrame: false,
     // Mac: painel flutuante (não rouba o foco nem aparece no Cmd+Tab) e pode ficar sobre a barra de menus.
     ...(MAC ? { type: 'panel', enableLargerThanScreen: true, roundedCorners: false } : {}),
-    webPreferences: { preload: path.join(__dirname, 'preload.js'), backgroundThrottling: false, autoplayPolicy: 'no-user-gesture-required' },
+    // nodeIntegrationInSubFrames: o preload também roda no quadro das Configurações, que agora abrem dentro do painel.
+    webPreferences: { preload: path.join(__dirname, 'preload.js'), backgroundThrottling: false, autoplayPolicy: 'no-user-gesture-required', nodeIntegrationInSubFrames: true },
   });
   island.setAlwaysOnTop(true, 'screen-saver');
   // Mac: a ilha aparece em todas as mesas (Spaces) e por cima de apps em tela cheia.
@@ -189,6 +197,8 @@ function openSexta() {
 }
 
 function openSettings(page) {
+  // As Configurações abrem dentro do painel da ilha (aba da engrenagem). A janela à parte fica só de reserva.
+  if (island && !island.isDestroyed()) { island.webContents.send('open-config', page || ''); return; }
   if (settingsWin && !settingsWin.isDestroyed()) {
     settingsWin.show(); settingsWin.focus();
     if (page) settingsWin.webContents.send('goto', page);
@@ -950,13 +960,13 @@ ipcMain.on('config-set', (_e, next) => {
 });
 // Exportar/importar: só as opções do Orbit (nada de conversas, notas ou contas), para levar a outro PC ou passar a um amigo.
 ipcMain.handle('config-export', async () => {
-  const r = await dialog.showSaveDialog(settingsWin, { title: 'Exportar configurações do Orbit', defaultPath: 'orbit-configuracoes.json', filters: [{ name: 'JSON', extensions: ['json'] }] });
+  const r = await dialog.showSaveDialog(settingsWin || island, { title: 'Exportar configurações do Orbit', defaultPath: 'orbit-configuracoes.json', filters: [{ name: 'JSON', extensions: ['json'] }] });
   if (r.canceled || !r.filePath) return null;
   fs.writeFileSync(r.filePath, JSON.stringify({ orbit: 1, exported: new Date().toISOString(), config }, null, 2));
   return r.filePath;
 });
 ipcMain.handle('config-import', async () => {
-  const r = await dialog.showOpenDialog(settingsWin, { title: 'Importar configurações do Orbit', properties: ['openFile'], filters: [{ name: 'JSON', extensions: ['json'] }] });
+  const r = await dialog.showOpenDialog(settingsWin || island, { title: 'Importar configurações do Orbit', properties: ['openFile'], filters: [{ name: 'JSON', extensions: ['json'] }] });
   if (r.canceled || !r.filePaths[0]) return null;
   try {
     const j = JSON.parse(fs.readFileSync(r.filePaths[0], 'utf8'));

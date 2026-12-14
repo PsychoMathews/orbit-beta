@@ -62,3 +62,15 @@ input[type=range] { width: 180px; accent-color: var(--accent); }
 /* Mac: espaço para os três botões da janela (vermelho, amarelo, verde) e a fonte do sistema */
 .mac header { padding-left: 84px; }
 .mac, .mac body { font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, sans-serif; }
+
+/* ---------- Dentro do painel da ilha (?embed=1): sem barra de título, páginas em fila no topo, fundo do próprio painel ---------- */
+.embed, .embed body { background: transparent; font-size: 13px; }
+.embed header { display: none; }
+.embed .wrap { flex-direction: column; height: 100%; }
+.embed nav { width: auto; flex-direction: row; gap: 4px; padding: 0 2px 8px; flex: none; }
+.embed nav button { height: 30px; padding: 0 12px; border-radius: 15px; gap: 7px; font-size: 12.5px; }
+.embed main { padding: 0 10px 14px 2px; }
+.embed .page { max-width: none; }
+.embed h1 { display: none; }
+.embed .lead { margin: 2px 0 12px; font-size: 12.5px; }
+.embed .opt { padding: 11px 14px; gap: 14px; }

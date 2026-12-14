@@ -10,6 +10,15 @@ const PRESETS = {
 };
 
 if (new URLSearchParams(location.search).has('mac')) document.documentElement.classList.add('mac');
+// Aberta dentro do painel da ilha: a ilha não recebe teclado por padrão, então pede o foco ao clicar num campo de texto.
+const EMBED = new URLSearchParams(location.search).has('embed');
+if (EMBED) {
+  document.documentElement.classList.add('embed');
+  const typed = (t) => t && t.matches && t.matches('input:not([type=checkbox]):not([type=range]):not([type=color]), textarea, select');
+  document.addEventListener('mousedown', (e) => { if (typed(e.target)) window.orbit.focus(true); }, true);
+  document.addEventListener('focusout', (e) => { if (typed(e.target)) window.orbit.focus(false); }, true);
+  window.addEventListener('hashchange', () => go(decodeURIComponent(location.hash.slice(1))));
+}
 document.querySelectorAll('[data-ico]').forEach((s) => { s.outerHTML = icon(s.dataset.ico, 18); });
 
 function go(page) {
@@ -107,6 +116,7 @@ const ISLAND = [
   range('island', 'hoverDelay', 'Atraso para abrir', 'Quanto tempo o mouse fica em cima antes de abrir.', 0, 800, 20, (v) => v + ' ms'),
   range('island', 'collapseDelay', 'Atraso para fechar', 'Depois que o mouse sai.', 100, 2000, 50, (v) => v + ' ms'),
   range('island', 'idleOpacity', 'Opacidade parada', 'Quão visível a pílula fica quando nada está acontecendo.', 0.15, 1, 0.05, (v) => Math.round(v * 100) + '%'),
+  choice('island', 'layout', 'Layout do painel', 'Abas em cima, ou um menu lateral com os recursos em lista.', [['horizontal', 'Abas em cima'], ['vertical', 'Menu lateral']]),
   range('island', 'panelWidth', 'Largura do painel', 'Tamanho da ilha aberta.', 520, 860, 10, (v) => v + ' px'),
   range('island', 'offsetY', 'Distância do topo', '', 0, 40, 1, (v) => v + ' px'),
   toggle('island', 'liveMusic', 'Música na pílula', 'Mostra a música tocando com a capa.'),

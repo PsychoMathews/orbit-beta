@@ -138,3 +138,8 @@ def control(action: str, seconds: float = 10, sid: str | None = None) -> bool:
     except Exception:
         log.debug("Controle de mídia falhou", exc_info=True)
         return False
+
+
+import sys  # noqa: E402
+if sys.platform == "darwin":  # Mac: o "Tocando agora" do macOS no lugar do controle de mídia do Windows
+    from .mac_media import control, now_playing  # noqa: E402,F401,F811

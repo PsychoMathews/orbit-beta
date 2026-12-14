@@ -18,6 +18,7 @@ function applyConfig(cfg) {
   rs.setProperty('--orb-ring', solid ? c.orbC1 : `conic-gradient(${c.orbC1}, ${c.orbC2}, ${c.orbC3}, ${c.orbC1})`);
   document.documentElement.classList.toggle('lite', !!c.lite);
   document.documentElement.classList.toggle('cpanel', !!c.compactPanel);
+  document.documentElement.classList.toggle('vlayout', c.layout === 'vertical');
   startModules();
   buildTabs();
   renderCompact();

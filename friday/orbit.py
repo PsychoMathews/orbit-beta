@@ -687,7 +687,7 @@ async def audio_get(request):
     except Exception:
         log.debug("Mixer lento", exc_info=True)
         if not _audio_cache:
-            return web.json_response({"apps": [], "master": 0, "masterMuted": False, "device": "Mixer do Windows não respondeu", "stale": True})
+            return web.json_response({"apps": [], "master": 0, "masterMuted": False, "device": "O mixer não respondeu", "stale": True})
         return web.json_response({**_audio_cache, "stale": True})
     return web.json_response(_audio_cache)
 

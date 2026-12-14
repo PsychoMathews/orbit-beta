@@ -283,3 +283,20 @@ html.cpanel .tab.on .lbl { display: none; }
 .ptabs { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
 .ptabs::-webkit-scrollbar { display: none; }
 .ptabs .ptab { flex: none; }
+
+/* ---------- Layout vertical: as abas viram um menu lateral em lista (Configurações > Ilha > Layout do painel) ---------- */
+.side-head { display: none; }
+html.vlayout #panel { display: grid; grid-template-columns: 178px minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); column-gap: 12px; padding: 12px; }
+html.vlayout #tabs { grid-row: 1 / span 2; flex-direction: column; align-items: stretch; gap: 2px; padding: 0 10px 0 0; overflow-y: auto; overflow-x: hidden; box-shadow: 1px 0 0 var(--line); }
+html.vlayout #tabs::-webkit-scrollbar { width: 0; height: 0; }
+html.vlayout #cbar { grid-column: 2; margin: 0 0 8px; }
+html.vlayout #views { grid-column: 2; grid-row: 2; }
+html.vlayout .tab { height: 30px; padding: 0 10px; border-radius: 10px; gap: 10px; justify-content: flex-start; }
+html.vlayout .tab .lbl, html.vlayout.cpanel .tab.on .lbl { display: inline; font-weight: 500; font-size: 12.5px; overflow: hidden; text-overflow: ellipsis; }
+html.vlayout .tab.on { box-shadow: inset 2px 0 0 var(--orb1); }
+html.vlayout .tab.on .lbl { font-weight: 600; }
+html.vlayout #tabs .spacer { flex: 1; min-height: 6px; }
+html.vlayout .side-head { display: flex; align-items: center; gap: 10px; padding: 4px 8px 10px; flex: none; }
+.side-head b { display: block; font-size: 13px; line-height: 1.2; }
+.side-head span#side-state { display: block; font-size: 11px; color: var(--dim); }
+.side-orb { flex: none; width: 26px; height: 26px; border-radius: 50%; background: var(--orb-ring); -webkit-mask: radial-gradient(circle, transparent 46%, #000 50%, #000 68%, transparent 72%); }

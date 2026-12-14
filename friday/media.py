@@ -37,7 +37,17 @@ def media_control(action: str, steps: int = 5) -> str:
     if action not in KEYS:
         return f"Ação inválida. Use: {', '.join(KEYS)}"
     times = max(1, min(int(steps), 25)) if action.startswith("volume_") and action != "volume_mute" else 1
-    for _ in range(times):
+    if keyboard is None:  # Mac: sem teclas de mídia; fala direto com o player e com o volume do sistema
+        from . import mac_audio, mac_media
+        if action in ("play_pause", "next", "previous"):
+            mac_media.control(action)
+        else:
+            now = mac_audio.sessions()
+            if action == "mute":
+                mac_audio.set_master(mute=not now["masterMuted"])
+            else:
+                mac_audio.set_master(now["master"] + (2 if action == "volume_up" else -2) * times)
+    for _ in range(times if keyboard else 0):
         keyboard.send(KEYS[action])
     labels = {"play_pause": "Play/pause", "next": "Próxima faixa", "previous": "Faixa anterior",
               "volume_up": f"Volume +{times * 2}%", "volume_down": f"Volume -{times * 2}%", "mute": "Mudo alternado"}

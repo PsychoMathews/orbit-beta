@@ -341,4 +341,4 @@ GOOGLE_SCHEMAS = [
 ]
 
 # Módulos extras (lembretes, internet, dinheiro, mídia, DaVinci): ferramentas sempre disponíveis.
-EXTRA_SCHEMAS = [*proactive.SCHEMAS, *web.SCHEMAS, *money.SCHEMAS, *so_no_windows(media.SCHEMAS), *resolve.SCHEMAS, *claude_agent.SCHEMAS, *orbit.SCHEMAS, *hub.SCHEMAS, *so_no_windows(winsys.SCHEMAS), *so_no_windows(audio.SCHEMAS), *so_no_windows(gamemode.SCHEMAS), *finder.SCHEMAS, *spotify.SCHEMAS, *clipboard.SCHEMAS, *links.SCHEMAS, *ideas.SCHEMAS, *delivery.SCHEMAS, *vault.SCHEMAS, *today.SCHEMAS, *sexta.SCHEMAS, *mobile.SCHEMAS, *agent.SCHEMAS, *meetings.SCHEMAS]
+EXTRA_SCHEMAS = [*proactive.SCHEMAS, *web.SCHEMAS, *money.SCHEMAS, *(media.SCHEMAS if sys.platform != "darwin" else [x for x in media.SCHEMAS if x["function"]["name"] == "media_control"]), *resolve.SCHEMAS, *claude_agent.SCHEMAS, *orbit.SCHEMAS, *hub.SCHEMAS, *so_no_windows(winsys.SCHEMAS), *audio.SCHEMAS, *so_no_windows(gamemode.SCHEMAS), *finder.SCHEMAS, *spotify.SCHEMAS, *clipboard.SCHEMAS, *links.SCHEMAS, *ideas.SCHEMAS, *delivery.SCHEMAS, *vault.SCHEMAS, *today.SCHEMAS, *sexta.SCHEMAS, *mobile.SCHEMAS, *agent.SCHEMAS, *meetings.SCHEMAS]
