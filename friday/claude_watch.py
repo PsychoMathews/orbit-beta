@@ -16,6 +16,7 @@ PROJECTS = Path.home() / ".claude" / "projects"
 ACTIVE = 25        # s sem mudar no registro = parou
 LONG_TASK = 120    # s: só avisa tarefas de 2 min ou mais
 TAIL = 96 * 1024
+NOTIFY = True      # avisar quando termina; a ilha desliga por Configurações (POST /orbit/prefs). O "trabalhando" continua
 
 _runs: dict[str, dict] = {}  # arquivo -> {"start", "project"}
 
@@ -100,6 +101,8 @@ async def run(notify) -> None:
     while True:
         try:
             for t in await asyncio.to_thread(_scan):
+                if not NOTIFY:
+                    continue
                 await notify(f"✅ O Claude terminou a tarefa em {t['project']} ({_mins(t['seconds'])}).",
                              f"Chefe, o Claude terminou a tarefa em {t['project']}.", kind="claude_done")
             now = working()

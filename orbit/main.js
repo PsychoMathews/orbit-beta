@@ -260,7 +260,11 @@ const status = { online: false, state: 'idle', muted: false, game: false };
 
 // Palavra de ativação: quem guarda a escolha é a ilha (Configurações); o bot só obedece. Reenviado sempre que o bot
 // volta ao ar, porque ele sobe com a escuta desligada.
-function syncWake() { if (status.online) bridgePost('/orbit/wake', { on: !!(config.friday && config.friday.wakeWord) }); }
+// Preferências que valem no bot (palavra de ativação, aviso de tarefa do Claude Code): vão ao conectar e a cada mudança.
+function syncWake() {
+  const f = config.friday || {};
+  if (status.online) bridgePost('/orbit/prefs', { wake: !!f.wakeWord, claudeDone: f.claudeDone !== false });
+}
 
 function toIsland(ev) { if (island && !island.isDestroyed()) island.webContents.send('orbit-event', ev); }
 

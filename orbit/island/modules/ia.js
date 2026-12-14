@@ -29,7 +29,7 @@ Orbit.register({
   },
   live() {
     const q = this.quota;
-    if (this.tasks.length) {
+    if (this.tasks.length && this.alerts()) { // avisos silenciados: a pílula não mostra o Claude trabalhando
       const t = this.tasks[0], s = Math.round(Date.now() / 1000 - t.start);
       if (s >= 20) return { priority: 0.4, width: 320, left: `<span class="mark" style="color:${CLAUDE};display:flex;animation:spin 3s linear infinite">${SPARK.replace(/30/g, '18')}</span>`,
         mid: `<span class="t">Claude trabalhando · ${esc(t.project)}${this.tasks.length > 1 ? ' +' + (this.tasks.length - 1) : ''}</span>`, right: mmss(s) };
@@ -44,6 +44,12 @@ Orbit.register({
     view.addEventListener('click', (e) => {
       const p = e.target.closest('[data-period]');
       if (p) { this.period = p.dataset.period; try { localStorage.setItem('orbit.ia.period', this.period); } catch {} this.render(); }
+      if (e.target.closest('[data-claude-alerts]')) {
+        const on = !this.alerts();
+        Orbit.cfg.friday = { ...(Orbit.cfg.friday || {}), claudeDone: on };
+        api.configSet({ friday: { claudeDone: on } });
+        this.render(); renderCompact();
+      }
     });
   },
   show() { this.visible = true; this.poll(); this.timer = setInterval(() => this.poll(), 30000); this.clock = setInterval(() => this.render(), 15000); },
@@ -121,8 +127,10 @@ Orbit.register({
     const models = (ol || []).map((m) => `<div class="row" style="margin-top:4px;font-size:12px"><span class="ellipsis" style="flex:1">${esc(m.name)}</span><span class="faint">${bytes(m.size_vram || 0)}</span></div>`).join('');
     return this.card('Agora', `<span style="color:${CLAUDE}">${icon('spark', 14)}</span>`, tasks +
       `<div class="row" style="margin-top:10px"><span class="faint" style="flex:1">Ollama (%nome%)</span><span class="chip" style="color:${ol ? 'var(--ok)' : 'var(--bad)'}">${ol ? 'ligado' : 'desligado'}</span></div>${models}`,
-      this.tasks.length ? '<span class="faint" style="font-size:11px">aviso ao terminar</span>' : '');
+      `<span class="chip" data-claude-alerts title="Pílula mostrando o Claude trabalhando e aviso (ilha, voz e Telegram) quando uma tarefa longa termina" style="cursor:pointer;font-size:11px;color:${this.alerts() ? 'var(--ok)' : 'var(--faint, #8a8f98)'}">${this.alerts() ? 'avisos ligados' : 'avisos silenciados'}</span>`);
   },
+  // Avisos de tarefa do Claude Code (pílula "Claude trabalhando" e o aviso de que terminou). Também em Configurações.
+  alerts() { return (Orbit.cfg.friday || {}).claudeDone !== false; },
 
   trendCard(u) {
     const s = u.series, max = Math.max(0.01, ...s.map((d) => d.cost));
