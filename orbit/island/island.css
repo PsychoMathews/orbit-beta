@@ -22,13 +22,14 @@ button { font: inherit; color: inherit; background: none; border: 0; padding: 0;
   width: 200px; height: 34px; background: var(--bg); border-radius: 22px; overflow: hidden;
   box-shadow: 0 10px 34px rgba(0,0,0,.45), inset 0 0 0 1px var(--line);
   transition: width .55s var(--spring), height .55s var(--spring), border-radius .5s var(--spring), opacity .3s; }
-/* Fechando (painel -> pílula): a entrada ao contrário. O painel fica parado no tamanho de aberto (core.js), o conteúdo
-   esmaece rápido logo no começo e a moldura encolhe por cima até virar a pílula, que aparece no fim.
-   Curva sem "quique": com ele a moldura passava do tamanho da pílula e voltava. */
-#island.closing { transition: width .45s cubic-bezier(.4, 0, .2, 1), height .45s cubic-bezier(.4, 0, .2, 1),
-  border-radius .45s cubic-bezier(.4, 0, .2, 1), opacity .3s; }
-#island.closing #panel { opacity: 0; transform: none; pointer-events: none; transition: opacity .12s ease-out; }
-#island.closing #compact { transition: opacity .2s ease-out .25s; }
+/* Fechando (painel -> pílula): a entrada ao contrário. O painel fica parado no tamanho de aberto (core.js), sem
+   diminuir; a moldura encolhe desde o primeiro quadro e vai recortando o conteúdo pelas bordas. O conteúdo só esmaece
+   na reta final, junto com a pílula aparecendo: o fundo da ilha é preto, e sem conteúdo a moldura some sobre um
+   fundo escuro (parecia que o painel sumia antes da animação). */
+#island.closing { transition: width .45s cubic-bezier(.32, .72, 0, 1), height .45s cubic-bezier(.32, .72, 0, 1),
+  border-radius .45s cubic-bezier(.32, .72, 0, 1), opacity .3s; }
+#island.closing #panel { opacity: 0; transform: none; pointer-events: none; transition: opacity .16s ease-in .15s; }
+#island.closing #compact { transition: opacity .2s ease-out .29s; }
 /* Saindo da frente: sobe para fora da tela (o transform não briga com as transições de tamanho) */
 #island { transition-property: width, height, border-radius, opacity, transform; }
 #island.dodge { transform: translate(-50%, calc(-100% - 20px)); opacity: 0; pointer-events: none;
