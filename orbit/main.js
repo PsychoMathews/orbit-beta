@@ -164,8 +164,8 @@ function createIsland() {
     alwaysOnTop: true, hasShadow: false, show: false, backgroundColor: '#00000000', thickFrame: false,
     // Mac: painel flutuante (não rouba o foco nem aparece no Cmd+Tab) e pode ficar sobre a barra de menus.
     ...(MAC ? { type: 'panel', enableLargerThanScreen: true, roundedCorners: false } : {}),
-    // nodeIntegrationInSubFrames: o preload também roda no quadro das Configurações, que agora abrem dentro do painel.
-    webPreferences: { preload: path.join(__dirname, 'preload.js'), backgroundThrottling: false, autoplayPolicy: 'no-user-gesture-required', nodeIntegrationInSubFrames: true },
+    // Os quadros dentro do painel (Configurações, Pastas) usam a ponte da ilha: ver shared/embed.js.
+    webPreferences: { preload: path.join(__dirname, 'preload.js'), backgroundThrottling: false, autoplayPolicy: 'no-user-gesture-required' },
   });
   island.setAlwaysOnTop(true, 'screen-saver');
   // Mac: a ilha aparece em todas as mesas (Spaces) e por cima de apps em tela cheia.
@@ -321,7 +321,8 @@ function retry() {
 }
 
 // Rotas que podem demorar mais (varredura do disco, pergunta para a IA).
-const SLOW = { '/orbit/cleanup': 70000, '/orbit/windows/clean': 120000 };
+const SLOW = { '/orbit/cleanup': 70000, '/orbit/windows/clean': 120000,
+  '/orbit/pastas/criar': 180000, '/orbit/pastas/indice': 60000, '/orbit/pastas/listar': 30000, '/orbit/pastas/previa': 30000 }; // servidor por rede, às vezes lento
 
 function bridge(method, p, body) {
   return new Promise((resolve) => {
@@ -921,6 +922,16 @@ ipcMain.on('shelf-add', (_e, items) => {
 });
 ipcMain.on('shelf-remove', (_e, i) => { if (i === 'all') shelf = []; else shelf.splice(i, 1); saveShelf(); });
 ipcMain.on('file-open', (_e, f) => { if (f && fs.existsSync(f)) shell.openPath(f); });
+// Seletor de pastas do sistema (aba Pastas). Preso à ilha, que fica focável só enquanto ele está aberto.
+ipcMain.handle('pick-folder', async (_e, start, title) => {
+  if (!island) return null;
+  island.setFocusable(true);
+  try {
+    const r = await dialog.showOpenDialog(island, { title: title || 'Escolher pasta', defaultPath: start && fs.existsSync(start) ? start : undefined,
+      properties: ['openDirectory', 'createDirectory'] });
+    return r.canceled || !r.filePaths[0] ? null : r.filePaths[0];
+  } finally { island.setFocusable(false); }
+});
 ipcMain.on('file-show', (_e, f) => { if (f && fs.existsSync(f)) shell.showItemInFolder(f); else shell.openPath(DL_DIR); });
 const dragIconCache = new Map();
 ipcMain.on('file-drag', (e, f) => {

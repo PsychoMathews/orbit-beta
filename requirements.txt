@@ -27,3 +27,4 @@ winrt-Windows.Foundation.Collections
 yt-dlp
 imageio-ffmpeg
 pillow
+PyYAML

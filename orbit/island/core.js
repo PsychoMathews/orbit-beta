@@ -96,14 +96,16 @@ function layout() {
   $island.className = $island.className.replace(/\b(compact|banner|expanded)\b/g, '').trim() + ' ' + Orbit.mode;
   let w, h, r;
   const vert = c.layout === 'vertical', config = Orbit.tab === 'config';
+  const own = (Orbit.modules[Orbit.tab] || {}).panel || {}; // aba que precisa de mais espaço (ex.: Pastas)
+  const room = window.innerHeight - c.offsetY - 12;
   const $state = document.getElementById('side-state');
   if ($state) $state.textContent = !Orbit.friday.online ? 'Fora do ar' : Orbit.friday.muted ? 'No mudo'
     : ({ listening: 'Ouvindo', thinking: 'Pensando', speaking: 'Falando' })[Orbit.friday.state] || 'Pronta';
   if (Orbit.mode === 'expanded' && vert) {
     // Menu lateral: a largura é a do conteúdo mais o menu; a altura acompanha o número de itens (até o teto da janela).
-    w = Math.min(window.innerWidth - 16, Math.max(c.panelWidth, config ? 640 : 560) + 190);
-    h = Math.max(config ? 460 : c.compactPanel ? 330 : 390, Math.min(window.innerHeight - c.offsetY - 12, sideHeight() + 28)); r = 30;
-  } else if (Orbit.mode === 'expanded') { w = Math.min(window.innerWidth - 16, Math.max(c.panelWidth, tabsWidth(), config ? 800 : 0)); h = config ? 460 : c.compactPanel ? 330 : 390; r = 30; }
+    w = Math.min(window.innerWidth - 16, Math.max(c.panelWidth, config ? 640 : 560, own.width || 0) + 190);
+    h = Math.max(config ? 460 : c.compactPanel ? 330 : 390, Math.min(room, Math.max(sideHeight() + 28, own.height || 0))); r = 30;
+  } else if (Orbit.mode === 'expanded') { w = Math.min(window.innerWidth - 16, Math.max(c.panelWidth, tabsWidth(), config ? 800 : 0, own.width || 0)); h = own.height ? Math.min(room, own.height) : config ? 460 : c.compactPanel ? 330 : 390; r = 30; }
   else if (Orbit.mode === 'banner') {
     w = 480; r = 26;
     $banner.style.width = w + 'px';

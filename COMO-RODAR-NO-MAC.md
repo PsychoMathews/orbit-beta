@@ -70,6 +70,18 @@ Com a licença ativa não aparece nada. Não fala com o Resolve: lê o log dele 
 então vale mesmo com o scripting desligado. Desliga em Configurações, na página da assistente: "Aviso de licença do
 DaVinci Resolve". Instalação fora do padrão: `RESOLVE_LOG_DIR` e `RESOLVE_LICENSE_DIR` no `.env`.
 
+## Pastas (Gerador de Pastas)
+A aba **Pastas** cria a estrutura padrão de um projeto novo, com a tela do app Gerador de Pastas:
+- **Destino**: o servidor (acha sozinho o volume que tem a pasta `CLIENTES` e trabalha em `CLIENTES/<ano>`), um SSD
+  ou disco ligado, ou outra pasta escolhida no Finder.
+- **Cliente ou pasta**: digite para achar qualquer nível, ou navegue pela lista. **Nome do projeto**: vira MAIÚSCULO
+  com `_`. A lista mostra antes o que já existe e o que vai nascer; se já houver uma pasta igual, nada é criado.
+- **Template**: vem de `CLIENTES/_CONFIG/templates/*.yaml` no servidor; sem isso vale o padrão embutido. Cada criação
+  é anotada em `CLIENTES/_CONFIG/_log.txt`, como no app.
+- As regras rodam no bot (`friday/pastas.py`, as mesmas do app, com os testes dele em `tests/test_pastas.py`). Nunca
+  apaga nem sobrescreve nada. Para testar sem tocar no servidor: `GERADOR_RAIZ=/caminho/de/teste npm start`.
+- A parte "Logar cartão" do app ainda não está no Orbit.
+
 ## Música e Som
 - **Música**: mostra o que está tocando em qualquer player (Spotify, Música, YouTube no navegador) e controla
   tocar/pausar, pular e avançar. Vem do "Tocando agora" do macOS, lido pelo `osascript` (desde o macOS 15.4 só

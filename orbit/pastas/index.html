@@ -1,0 +1,103 @@
+<!doctype html>
+<!-- Tela "Criar pastas" do app Gerador de Pastas (MovID), aberta num quadro dentro da aba Pastas do Orbit. -->
+<html lang="pt-BR">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Criar pastas</title>
+    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:" />
+    <link rel="stylesheet" href="pastas.css" />
+  </head>
+  <body>
+    <main class="capsula" id="capsula">
+      <!-- Formulário: busca, nome, template, árvore -->
+      <section id="vista-form" class="vista">
+        <header class="topo">
+          <div class="titulo">
+            <h1>Novo projeto</h1>
+            <p id="subtitulo">Cria as pastas em JOBS › CLIENTES › <span id="ano">2026</span></p>
+          </div>
+        </header>
+
+        <div class="destino" role="radiogroup" aria-label="Destino">
+          <span class="rotulo">Destino</span>
+          <button type="button" class="opcao" role="radio" data-destino="servidor">Servidor</button>
+          <button type="button" class="opcao" role="radio" data-destino="ssd">SSD / disco</button>
+          <button type="button" class="opcao" role="radio" data-destino="outra">Outra pasta…</button>
+        </div>
+
+        <div class="campos">
+          <div class="campo">
+            <label for="onde">Cliente ou pasta</label>
+            <div class="busca">
+              <svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>
+              <input id="onde" type="text" placeholder="Digite para achar" autocomplete="off" spellcheck="false" />
+              <button type="button" class="escolher" id="btn-escolher" title="Escolher a pasta no Finder…" aria-label="Escolher a pasta no Finder">
+                <svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"><path d="M3 6.5A1.5 1.5 0 0 1 4.5 5H9l2 2h8.5A1.5 1.5 0 0 1 21 8.5v9A1.5 1.5 0 0 1 19.5 19h-15A1.5 1.5 0 0 1 3 17.5z"/><path d="M9.5 13h5M12.5 10.5 15 13l-2.5 2.5"/></svg>
+              </button>
+            </div>
+            <span class="micro" id="micro-onde">Pula direto para qualquer nível</span>
+          </div>
+          <div class="campo">
+            <label for="nome">Nome do projeto</label>
+            <input id="nome" type="text" placeholder="Nome do projeto" autocomplete="off" spellcheck="false" />
+            <span class="micro" id="micro-nome">Vira MAIÚSCULO com _</span>
+          </div>
+        </div>
+
+        <div class="pastas">
+          <div class="pastas-cabecalho">
+            <span class="rotulo" id="rotulo-painel">Pastas</span>
+            <div class="seletor">
+              <button type="button" class="chip" id="btn-template" aria-haspopup="listbox">
+                <span id="nome-template">Template: Padrão</span>
+                <svg aria-hidden="true" width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round"><path d="M6 9l6 6 6-6"/></svg>
+              </button>
+              <div class="menu" id="menu-template" role="listbox" hidden></div>
+            </div>
+          </div>
+          <div class="painel" id="painel" aria-live="polite"></div>
+          <p class="micro" id="micro-painel"></p>
+        </div>
+
+        <footer class="rodape">
+          <button type="button" class="botao fantasma" id="btn-cancelar">Cancelar</button>
+          <button type="button" class="botao primario" id="btn-criar" disabled>Criar projeto</button>
+        </footer>
+      </section>
+
+      <!-- Criando -->
+      <section id="vista-criando" class="vista" hidden>
+        <div class="titulo">
+          <h1>Criando as pastas</h1>
+          <p id="criando-onde"></p>
+        </div>
+        <div class="progresso">
+          <div class="progresso-numeros"><strong id="criando-pct">0 %</strong><span id="criando-conta"></span></div>
+          <div class="barra"><div class="barra-cheia" id="criando-barra"></div></div>
+          <p class="micro" id="criando-atual">Preparando…</p>
+        </div>
+        <p class="micro">Ao terminar, a pasta abre e o painel fecha.</p>
+      </section>
+
+      <!-- Sucesso -->
+      <section id="vista-sucesso" class="vista" hidden>
+        <div class="selo" aria-hidden="true">
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>
+        </div>
+        <div class="titulo">
+          <h1>Projeto criado</h1>
+          <p id="sucesso-conta"></p>
+        </div>
+        <div class="painel sucesso-painel">
+          <strong id="sucesso-nome"></strong>
+          <span class="micro" id="sucesso-onde"></span>
+        </div>
+        <p class="micro">Abrindo a pasta…</p>
+      </section>
+
+    </main>
+    <script src="../shared/embed.js"></script>
+    <script src="pastas.js"></script>
+  </body>
+</html>

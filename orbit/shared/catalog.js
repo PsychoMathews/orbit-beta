@@ -12,6 +12,7 @@
     { id: 'sistema', name: 'Sistema', icon: 'cpu', desc: 'CPU, GPU, memória, temperatura e disco com gráficos.' },
     { id: 'windows', soWindows: true, name: 'Windows', icon: 'bolt', desc: 'Energia (manter acordado, quando dormir, desligar depois do render), faxina de espaço e alertas do sistema.' },
     { id: 'davinci', name: 'DaVinci', icon: 'film', desc: 'Projeto aberto e fila de render do DaVinci Resolve.' },
+    { id: 'pastas', name: 'Pastas', icon: 'folderPlus', desc: 'Cria a estrutura padrão de pastas de um projeto novo no servidor, num SSD ou em outra pasta, com prévia do que vai nascer.' },
     { id: 'ia', name: 'Uso de IA', icon: 'gauge', desc: 'Cota do Claude em tempo real, aviso quando uma tarefa longa termina, tokens, valor em API e projetos.' },
     { id: 'arquivos', name: 'Arquivos', icon: 'folder', desc: 'Downloads em andamento e recentes, e a Prateleira: arraste arquivos para a ilha e solte em outro lugar depois.' },
     { id: 'prints', name: 'Prints', icon: 'camera', desc: 'Os prints que você tira aparecem aqui na hora. Arraste para o Claude, um chat ou uma pasta, ou copie a imagem.' },

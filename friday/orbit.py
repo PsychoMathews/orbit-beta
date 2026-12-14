@@ -12,6 +12,7 @@ Todas as rotas exigem o cabeçalho X-Orbit: 1 e nenhum Origin, o que impede site
 - GET  /orbit/reminders       lembretes pendentes.
 - GET  /orbit/resolve         projeto aberto, fila de render e licença do DaVinci.
 - GET  /orbit/mics            microfones ligados, o padrão do sistema e o escolhido.
+- POST /orbit/pastas/{acao}   aba Pastas (listar, indice, templates, nova, previa, criar, caminho, escolha).
 - GET/POST /orbit/windows, GET /orbit/cleanup: energia, limpeza e alertas (winsys.py).
 - GET/POST /orbit/audio (volume por programa), /orbit/gamemode (modo jogo), /orbit/theme (claro/escuro).
 - GET/POST /orbit/timers, /orbit/lists, /orbit/notes, GET /orbit/claude: dados do hub.py (a assistente é a dona deles).
@@ -602,6 +603,44 @@ async def audio_post(request):
 _audio_lock = asyncio.Lock()
 
 
+async def pastas_post(request):
+    """Aba Pastas: as chamadas da tela do Gerador de Pastas. Responde {"valor": ...} ou {"erro": "texto"}.
+
+    Regra quebrada (nome inválido, pasta que já existe, servidor fora) não é falha da ponte: volta como texto,
+    que a tela mostra do jeito que o app mostrava.
+    """
+    from . import pastas
+    try:
+        b = await request.json()
+    except Exception:
+        b = {}
+    acao = request.match_info["acao"]
+    base, local = b.get("base") or None, str(b.get("local") or "")
+
+    def andamento(feitos, total, atual):  # chamado da thread que cria as pastas
+        publish("pastas_progresso", feitos=feitos, total=total, atual=atual)
+
+    chamadas = {
+        "listar": lambda: pastas.listar(base, local),
+        "indice": lambda: pastas.indice(),
+        "templates": lambda: pastas.templates(),
+        "nova": lambda: pastas.nova_pasta(base, local, str(b.get("nome") or "")),
+        "previa": lambda: pastas.previa(base, local, str(b.get("nome") or ""), str(b.get("template") or "padrao")),
+        "criar": lambda: pastas.criar(base, local, str(b.get("nome") or ""), str(b.get("template") or "padrao"), andamento),
+        "caminho": lambda: pastas.caminho(base, local),
+        "escolha": lambda: pastas.escolha_de_caminho(str(b.get("caminho") or "")),
+    }
+    if acao not in chamadas:
+        return web.json_response({"erro": "Ação desconhecida."}, status=404)
+    try:
+        return web.json_response({"valor": await asyncio.to_thread(chamadas[acao])})
+    except pastas.Erro as e:
+        return web.json_response({"erro": str(e)})
+    except Exception as e:
+        log.exception("Pastas: falha em %s", acao)
+        return web.json_response({"erro": f"Não consegui concluir: {e}"})
+
+
 async def mics_get(request):
     """Microfones ligados agora, o padrão do sistema e o escolhido para falar com a assistente."""
     from . import mics
@@ -796,6 +835,7 @@ async def start(send_to_telegram=None) -> None:
     app.router.add_post("/orbit/audio", audio_post)
     app.router.add_get("/orbit/audio/outputs", audio_outputs_get)
     app.router.add_get("/orbit/mics", mics_get)
+    app.router.add_post("/orbit/pastas/{acao}", pastas_post)
     app.router.add_post("/orbit/audio/output", audio_output_post)
     app.router.add_post("/orbit/beat", beat_post)
     app.router.add_post("/orbit/confirm", confirm_post)
