@@ -1,13 +1,17 @@
 # Orbit no Mac (branch `mac`)
 
 Versão do Orbit para macOS (Apple Silicon). O código é o mesmo do Windows. O que só existe no Windows fica desligado no Mac:
-mixer de som, mídia que está tocando, aba Windows (energia e faxina), modo jogo e atalho global de voz.
+mixer de som, mídia que está tocando, aba Windows (energia e faxina) e modo jogo.
 
 ## O que funciona
 - Ilha no topo da tela (sobre a barra de menus, em todas as mesas e por cima de apps em tela cheia) e ícone na barra de menus.
 - Guia de primeira configuração e Configurações.
 - Conversa com a assistente pela ilha (Claude ou Ollama), com as ferramentas do Mac: status do sistema, pastas, Finder,
   comandos no Terminal (sempre com confirmação), área de transferência, links no Chrome.
+- Voz: o atalho do `.env` (`HOTKEY`, ex.: Control+Option+F), o microfone da ilha ou "Falar com…" no menu da barra abrem o
+  microfone; ela ouve (Whisper), pensa (Claude) e responde falando. Não há palavra de ativação: é apertar e falar.
+- Sem modelo local: `OLLAMA_MODEL=nenhum` no `.env` (ou "Não usar modelo local" no guia). Nada é carregado na memória
+  e tudo vai para o Claude Code deste computador. Recomendado em Mac com 16 GB ou menos.
 - Abas: Agenda, Lembretes, Timer, Sistema, DaVinci, Uso de IA, Arquivos, Prints (Cmd+Shift+4), Área de transferência,
   Notas e Avisos.
 
@@ -35,5 +39,5 @@ No Mac a ilha sempre liga o bot sozinha (no Windows quem liga é o Agendador de 
 
 ## Ainda falta
 - App instalável (.dmg) para a produtora, com Python embutido e assinatura da Apple.
-- Atalho global para falar e voz pelo microfone do Mac (permissão de microfone).
+- Palavra de ativação (chamar pelo nome sem apertar nada).
 - Música tocando, volume por app e controle de mídia no Mac.

@@ -64,8 +64,9 @@ e sem a mesma fórmula toda vez. Vocabulário elegante, nunca rebuscado."""
 _client: anthropic.AsyncAnthropic | None = None
 
 
-def available(channel: str) -> bool:
-    if channel not in config.CLOUD_CHANNELS:
+def available(channel: str, any_channel: bool = False) -> bool:
+    """any_channel: sem modelo local não há para onde mandar os outros canais, então a nuvem atende todos."""
+    if channel not in config.CLOUD_CHANNELS and not any_channel:
         return False
     if config.CLOUD_BACKEND == "plano":
         from . import plan

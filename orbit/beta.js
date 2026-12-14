@@ -103,6 +103,17 @@ const TESTS = {
     if (r.status === 404) return { ok: false, msg: 'Esse modelo não está disponível para a sua conta. Escolha outro.' };
     return { ok: false, msg: r.error ? `Sem conexão com a Anthropic (${r.error}).` : `A Anthropic respondeu ${r.status}: ${r.json?.error?.message || ''}` };
   },
+  // Claude Code instalado neste computador: a assistente pensa com a assinatura da pessoa, sem chave de API.
+  plano() {
+    return new Promise((resolve) => {
+      const env = { ...process.env, PATH: [...(MAC ? macPath() : []), process.env.PATH].join(path.delimiter) };
+      require('child_process').exec('claude --version', { env, timeout: 10000, windowsHide: true }, (err, out) => {
+        const v = String(out || '').trim().split('\n')[0];
+        if (err || !v) return resolve({ ok: false, msg: 'Claude Code não encontrado neste computador. Instale em claude.com/claude-code e entre na sua conta.' });
+        resolve({ ok: true, msg: `Claude Code encontrado, versão ${v.replace(/\s*\(.*/, '')}. Ele precisa estar conectado à sua conta.` });
+      });
+    });
+  },
   async ollama() {
     const r = await request(http, { host: '127.0.0.1', port: 11434, path: '/api/tags', method: 'GET', timeout: 4000 });
     if (r.status !== 200) return { ok: false, msg: 'Ollama não encontrado neste PC (opcional).', models: [] };
@@ -135,7 +146,9 @@ function writeSetup(d) {
   const lines = [
     '# Gerado pelo guia de primeira configuração do Orbit. Pode editar; reinicie o Orbit depois.',
     `ANTHROPIC_API_KEY=${q(d.claudeKey)}`, `CLOUD_MODEL=${q(d.claudeModel) || 'claude-sonnet-5-5'}`, 'CLOUD_EFFORT=low', 'CLOUD_CHANNELS=pc',
+    // "nenhum" = sem modelo local: nada é carregado na memória e tudo vai para o Claude (friday/config.py LOCAL_ON).
     `OLLAMA_MODEL=${q(d.ollamaModel) || 'qwen3:8b'}`,
+    ...(d.plano ? ['CLOUD_BACKEND=plano'] : []),
     `VOICE_ENGINE=${d.elevenKey ? 'elevenlabs' : 'local'}`, `ELEVENLABS_API_KEY=${q(d.elevenKey)}`, `ELEVENLABS_VOICE_ID=${q(d.elevenVoice)}`,
     `EDGE_VOICE=${q(d.edgeVoice) || 'pt-BR-FranciscaNeural'}`, 'STT_ENGINE=local', 'WHISPER_MODEL=small', 'WHISPER_DEVICE=cpu',
     `HOTKEY=${q(d.hotkey) || 'ctrl+alt+space'}`, `HOME_CITY=${q(d.cidade) || 'São Paulo'}`, 'PC_SPEAK=1',

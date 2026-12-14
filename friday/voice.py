@@ -167,6 +167,8 @@ def _preload_logado() -> None:
 
 
 def _tirar_ollama() -> None:
+    if not config.LOCAL_ON:
+        return
     try:
         httpx.post(f"{config.OLLAMA_URL}/api/generate", json={"model": config.OLLAMA_MODEL, "keep_alive": 0}, timeout=20)
         time.sleep(2)  # a placa demora um instante para liberar

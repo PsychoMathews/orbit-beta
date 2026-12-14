@@ -867,6 +867,23 @@ ipcMain.on('expanded', (_e, open) => {
 });
 app.on('will-quit', () => globalShortcut.unregisterAll());
 // Mutar todos os microfones de qualquer lugar (como no Vorssaint).
+// Falar com a assistente de qualquer lugar. No Windows quem registra o atalho é o bot (biblioteca "keyboard", que não
+// existe no Mac); no Mac é a ilha, lendo o mesmo HOTKEY do .env (ex.: ctrl+alt+f) e chamando o /orbit/trigger.
+function talkShortcut() {
+  if (!MAC) return;
+  let spec = 'ctrl+alt+space';
+  try {
+    const env = fs.readFileSync(path.join(beta.dataDir(), '.env'), 'utf8');
+    spec = (env.match(/^HOTKEY=(.+)$/m) || [])[1] || spec;
+  } catch { /* sem .env ainda: usa o padrão */ }
+  const names = { ctrl: 'Control', control: 'Control', alt: 'Alt', option: 'Alt', shift: 'Shift', cmd: 'Command', command: 'Command',
+    win: 'Command', windows: 'Command', space: 'Space', enter: 'Return', esc: 'Escape' };
+  const accel = spec.trim().toLowerCase().split('+').map((k) => names[k.trim()] || k.trim().toUpperCase()).join('+');
+  try {
+    if (globalShortcut.register(accel, () => bridgePost('/orbit/trigger'))) olog('Atalho para falar:', accel);
+    else olog('Atalho para falar não pôde ser registrado (em uso por outro app?):', accel);
+  } catch (e) { olog('Atalho para falar inválido:', accel, e.message); }
+}
 function micShortcut() {
   if (MAC) return; // mudo dos microfones usa o mixer do Windows
   try { globalShortcut.register('Control+Alt+M', () => bridgePost('/orbit/audio/output', { mic: null })); } catch {}
@@ -956,6 +973,7 @@ function startAll() {
   watchShots();
   watchCursor();
   micShortcut();
+  talkShortcut();
   readLink(); setInterval(readLink, 60000);
 }
 

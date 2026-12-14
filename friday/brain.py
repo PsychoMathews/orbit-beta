@@ -622,7 +622,9 @@ async def ask(chat_id: int, text: str, heavy: bool = False, spoken: bool = False
             log.exception("Pré-busca falhou; segue pelo caminho normal")
 
     # Não é comando simples: quem pensa é o Claude na nuvem (se configurado para este canal).
-    if use_tools and not heavy and not text.startswith("[") and cloud.available(channel):
+    # Sem modelo local (config.LOCAL_ON desligado) tudo vai para a nuvem, de qualquer canal.
+    if (cloud.available(channel, any_channel=True) if not config.LOCAL_ON
+            else use_tools and not heavy and not text.startswith("[") and cloud.available(channel)):
         note = ""
         if required and required in used_tools:
             note = (f"Já consultei {required} para esta pergunta; não precisa chamar de novo. Resultado: "
@@ -640,7 +642,11 @@ async def ask(chat_id: int, text: str, heavy: bool = False, spoken: bool = False
                 memory.save_conversation(_history)
                 return reply, pending
         except Exception:
-            log.exception("Nuvem falhou; respondo com o modelo local")
+            log.exception("Nuvem falhou; respondo com o modelo local" if config.LOCAL_ON else "Nuvem falhou e não há modelo local")
+    if not config.LOCAL_ON:
+        # Nada de tentar o Ollama: nesta máquina ele está desligado de propósito (pouca RAM).
+        return ("Não consegui falar com o Claude agora. Confira se o Claude Code está conectado neste computador "
+                "e tente de novo."), []
 
     async with httpx.AsyncClient(timeout=600) as client:
         seen_calls: set[str] = set()
@@ -753,6 +759,8 @@ def reset(chat_id: int) -> None:
 
 async def warm_up() -> None:
     """Carrega o modelo na GPU já na inicialização, para a primeira pergunta não demorar."""
+    if not config.LOCAL_ON:
+        return
     async with httpx.AsyncClient(timeout=300) as client:
         await client.post(f"{config.OLLAMA_URL}/api/generate",
                           json={"model": config.OLLAMA_MODEL, "prompt": "", "keep_alive": KEEP_ALIVE,

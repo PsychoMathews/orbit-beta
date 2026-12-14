@@ -4,7 +4,7 @@ const $ = (id) => document.getElementById(id);
 const S = window.setup;
 const sections = [...document.querySelectorAll('section')];
 let step = 0, pers = 'direta';
-const ok = { claude: false, ollama: false };
+const ok = { claude: false, ollama: false, plano: false };
 
 $('steps').innerHTML = sections.map(() => '<i></i>').join('');
 
@@ -28,14 +28,14 @@ function check() { // o que impede de avançar em cada tela
   if (step === 1 && !$('nome').value.trim()) return 'Dê um nome para a sua assistente.';
   if (step === 1 && !$('usuario').value.trim()) return 'Diga o seu nome.';
   if (step === 1 && pers === 'propria' && !$('personalidade_texto').value.trim()) return 'Descreva a personalidade ou escolha um dos modelos.';
-  if (step === 2 && !ok.claude && !ok.ollama) return 'Teste a chave do Claude ou o Ollama: pelo menos um precisa funcionar.';
+  if (step === 2 && !ok.claude && !ok.plano && !(ok.ollama && $('ollamaModel').value !== 'nenhum')) return 'Procure o Claude Code, teste a chave do Claude ou o Ollama: pelo menos um precisa funcionar.';
   if (step === 3 && $('elevenKey').value.trim() && !$('elevenVoice').value) return 'Teste a chave da ElevenLabs e escolha uma voz, ou apague a chave.';
   return '';
 }
 
 function summary() {
   const a = $('artigo').value === 'o' ? 'o' : 'a', n = $('nome').value.trim();
-  const brain = ok.claude ? 'Claude' : 'Ollama (no seu PC)';
+  const brain = ok.plano ? 'Claude Code (sua assinatura)' : ok.claude ? 'Claude' : 'Ollama (no seu computador)';
   const voz = $('elevenKey').value.trim() ? 'ElevenLabs' : $('edgeVoice').selectedOptions[0].textContent;
   $('resumo').textContent = `${a === 'o' ? 'O' : 'A'} ${n} vai pensar com ${brain} e falar com a voz ${voz}.`;
   $('hk').textContent = $('hotkey').selectedOptions[0].textContent;
@@ -52,7 +52,7 @@ $('next').onclick = async () => {
     nome: $('nome').value, artigo: $('artigo').value, usuario: $('usuario').value, tratamento: $('tratamento').value,
     sobre_linha: $('sobre_linha').value, sobre: $('sobre').value, personalidade: pers, personalidade_texto: $('personalidade_texto').value,
     claudeKey: ok.claude ? $('claudeKey').value.trim() : '', claudeModel: $('claudeModel').value,
-    ollamaModel: $('ollamaModel').value, edgeVoice: $('edgeVoice').value,
+    ollamaModel: ok.ollama ? $('ollamaModel').value : 'nenhum', plano: ok.plano, edgeVoice: $('edgeVoice').value,
     elevenKey: $('elevenKey').value.trim(), elevenVoice: $('elevenVoice').value,
     hotkey: $('hotkey').value, cidade: $('cidade').value,
   });
@@ -77,11 +77,16 @@ $('tClaude').onclick = async () => {
   ok.claude = r.ok; res('rClaude', r);
 };
 $('claudeKey').oninput = () => { ok.claude = false; };
+$('tPlano').onclick = async () => { res('rPlano', null, true); const r = await S.test('plano'); ok.plano = r.ok; res('rPlano', r); };
 $('tOllama').onclick = async () => {
   res('rOllama', null, true);
   const r = await S.test('ollama');
   ok.ollama = r.ok; res('rOllama', r);
-  if (r.models && r.models.length) $('ollamaModel').innerHTML = r.models.map((m) => `<option>${m.replace(/</g, '')}</option>`).join('');
+  // Com o Claude já funcionando, o padrão é não carregar modelo local (ocupa vários GB de memória).
+  if (r.models && r.models.length) {
+    $('ollamaModel').innerHTML = '<option value="nenhum">Não usar modelo local</option>' + r.models.map((m) => `<option>${m.replace(/</g, '')}</option>`).join('');
+    if (!ok.plano && !ok.claude) $('ollamaModel').selectedIndex = 1;
+  }
 };
 $('tVoz').onclick = async () => { res('rVoz', null, true); res('rVoz', await S.test('voz', { voice: $('edgeVoice').value })); };
 $('tEleven').onclick = async () => {

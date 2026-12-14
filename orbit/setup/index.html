@@ -52,7 +52,7 @@
     <div class="card">
       <h2>Antes de começar</h2>
       <ol>
-        <li>Para ela pensar, use uma <b>chave da API do Claude</b> (paga por uso, na sua conta) ou o <b>Ollama</b> (grátis, precisa de placa de vídeo boa). Pelo menos um dos dois.</li>
+        <li>Para ela pensar, use o <b>Claude Code</b> já instalado neste computador (sua assinatura), uma <b>chave da API do Claude</b> (paga por uso) ou o <b>Ollama</b> (grátis, mas ocupa vários GB de memória). Pelo menos um dos três.</li>
         <li>Tenha microfone e caixas de som ou fone ligados.</li>
         <li>Agenda/Gmail e Spotify são opcionais e podem ser ligados depois.</li>
         <li>Seus dados e chaves ficam só neste PC.</li>
@@ -94,9 +94,15 @@
 
   <section data-step="2">
     <h1>Cérebro</h1>
-    <p class="lead">Configure pelo menos um. O Claude é o mais inteligente; o Ollama é grátis e roda no seu PC.</p>
+    <p class="lead">Configure pelo menos um. O Claude é o mais inteligente; o Ollama é grátis e roda no seu computador, mas ocupa vários GB de memória.</p>
     <div class="card">
-      <h2>Claude (recomendado)</h2>
+      <h2>Claude Code <span class="tag">usa a sua assinatura</span></h2>
+      <p class="hint">Se o Claude Code já está instalado e conectado neste computador, a assistente pensa com ele: sem chave e sem custo além do seu plano.</p>
+      <div class="row"><div style="flex:0 0 auto"><button id="tPlano">Procurar Claude Code</button></div></div>
+      <div class="res" id="rPlano"></div>
+    </div>
+    <div class="card">
+      <h2>Claude pela API</h2>
       <ol>
         <li>Abra <a data-url="https://console.anthropic.com/">console.anthropic.com</a> e crie uma conta.</li>
         <li>Em <b>Billing</b>, adicione crédito (US$ 5 já dá para testar bastante) e defina um <b>limite de gasto mensal</b>.</li>
@@ -121,7 +127,7 @@
         <li>No terminal, rode <b>ollama pull qwen3:8b</b> (precisa de placa de vídeo com 8 GB).</li>
       </ol>
       <div class="row">
-        <div><label>Modelo</label><select id="ollamaModel"><option value="qwen3:8b">qwen3:8b</option></select></div>
+        <div><label>Modelo</label><select id="ollamaModel"><option value="nenhum">Não usar modelo local</option><option value="qwen3:8b">qwen3:8b</option></select></div>
         <div style="flex:0 0 auto"><button id="tOllama">Procurar Ollama</button></div>
       </div>
       <div class="res" id="rOllama"></div>

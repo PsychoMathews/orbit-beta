@@ -99,7 +99,8 @@ def _free_gpu() -> None:
     try:
         import httpx
         from . import config
-        httpx.post(f"{config.OLLAMA_URL}/api/generate", json={"model": config.OLLAMA_MODEL, "keep_alive": 0}, timeout=20)
+        if config.LOCAL_ON:
+            httpx.post(f"{config.OLLAMA_URL}/api/generate", json={"model": config.OLLAMA_MODEL, "keep_alive": 0}, timeout=20)
         from . import voice
         voice.unload_whisper()
         voice.unload_propria()

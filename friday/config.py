@@ -18,7 +18,10 @@ TELEGRAM_ON = bool(TELEGRAM_BOT_TOKEN and ALLOWED_USER_IDS)
 OWNER_ID = next(iter(ALLOWED_USER_IDS), 0)
 
 OLLAMA_URL = os.getenv("OLLAMA_URL", "http://localhost:11434").rstrip("/")
-OLLAMA_MODEL = os.getenv("OLLAMA_MODEL", "qwen3:8b")
+OLLAMA_MODEL = os.getenv("OLLAMA_MODEL", "qwen3:8b").strip()
+# Sem modelo local (OLLAMA_MODEL=nenhum ou vazio): nada é carregado na memória e tudo vai para o Claude.
+# Para máquina com pouca RAM ou sem placa de vídeo (um modelo de 8B ocupa uns 6 GB só de ficar carregado).
+LOCAL_ON = OLLAMA_MODEL.lower() not in ("", "nenhum", "none", "off", "nao", "não")
 # Modelo grande, usado com /pesado (mais lento, melhor para código, análise e pesquisa).
 OLLAMA_MODEL_HEAVY = os.getenv("OLLAMA_MODEL_HEAVY", "")
 
