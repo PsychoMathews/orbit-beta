@@ -13,8 +13,12 @@ from . import config
 from .tools_common import fn
 from .paths import APP_DIR
 
-API = Path(os.environ.get("ProgramData", r"C:\ProgramData")) / "Blackmagic Design/DaVinci Resolve/Support/Developer/Scripting"
-LIB = Path(os.environ.get("ProgramFiles", r"C:\Program Files")) / "Blackmagic Design/DaVinci Resolve/fusionscript.dll"
+if sys.platform == "darwin":
+    API = Path("/Library/Application Support/Blackmagic Design/DaVinci Resolve/Developer/Scripting")
+    LIB = Path("/Applications/DaVinci Resolve/DaVinci Resolve.app/Contents/Libraries/Fusion/fusionscript.so")
+else:
+    API = Path(os.environ.get("ProgramData", r"C:\ProgramData")) / "Blackmagic Design/DaVinci Resolve/Support/Developer/Scripting"
+    LIB = Path(os.environ.get("ProgramFiles", r"C:\Program Files")) / "Blackmagic Design/DaVinci Resolve/fusionscript.dll"
 
 NOT_RUNNING = ("Não consegui falar com o DaVinci Resolve. Ele precisa estar aberto e com o scripting ligado"
                " (Preferências > Sistema > Geral > External scripting using: Local).")
@@ -112,7 +116,10 @@ def create_project_folders(name: str, base: str = "") -> str:
     for sub in config.PROJECT_TEMPLATE.split(";"):
         if sub.strip():
             (project / sub.strip()).mkdir(parents=True, exist_ok=True)
-    os.startfile(project)
+    if sys.platform == "darwin":
+        subprocess.run(["open", str(project)])
+    else:
+        os.startfile(project)
     return f"Projeto criado em {project}, com as pastas: {config.PROJECT_TEMPLATE.replace(';', ', ')}."
 
 
@@ -121,6 +128,13 @@ def _backup(source: str, dest: str = "") -> str:
     if not src.is_dir():
         return f"Pasta de origem não existe: {src}"
     target = Path(dest or config.BACKUP_DIR) / src.name
+    if sys.platform == "darwin":
+        # -a copia subpastas e datas; -u pula o que já está igual ou mais novo no destino. Sem --delete: nunca apaga nada.
+        r = subprocess.run(["rsync", "-au", "--out-format=%n", f"{src}/", f"{target}/"], capture_output=True, text=True)
+        if r.returncode != 0:
+            return f"Backup com erro (código {r.returncode}): {r.stderr[-500:]}"
+        copied = sum(1 for line in r.stdout.splitlines() if line and not line.endswith("/"))
+        return f"Backup feito em {target}: {copied} arquivo(s) copiado(s); o que já estava igual foi pulado."
     # /E copia subpastas; /XO pula o que já está igual. NÃO usa /MIR: nunca apaga nada no destino.
     r = subprocess.run(["robocopy", str(src), str(target), "/E", "/XO", "/R:1", "/W:2", "/NP", "/NFL", "/NDL", "/NJH"],
                        capture_output=True, text=True, creationflags=subprocess.CREATE_NO_WINDOW)

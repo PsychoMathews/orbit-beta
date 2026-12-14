@@ -515,7 +515,7 @@ async def resolve_info(request: web.Request) -> web.Response:
 
     def alive():
         import psutil
-        return any((p.info["name"] or "").lower() == "resolve.exe" for p in psutil.process_iter(["name"]))
+        return any((p.info["name"] or "").lower() in ("resolve.exe", "resolve") for p in psutil.process_iter(["name"]))
 
     async def refresh():
         global _resolve_cache

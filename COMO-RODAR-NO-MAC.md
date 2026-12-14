@@ -60,6 +60,10 @@ tools/instalar-zonos-mac.sh
 - Respostas de uma palavra só ("Pronto.") saem por outro modo do modelo, com o timbre um pouco diferente: no modo
   normal ele inventava sons depois da palavra.
 
+## DaVinci Resolve
+A aba DaVinci (projeto, timeline, fila de render e o aviso de render pronto) funciona com o Resolve Studio aberto e
+Preferências > Sistema > Geral > "External scripting using" em Local. Testado com o Resolve Studio 21.2.
+
 ## Ainda falta
 - App instalável (.dmg) para a produtora, com Python embutido e assinatura da Apple.
 - Música tocando, volume por app e controle de mídia no Mac.
