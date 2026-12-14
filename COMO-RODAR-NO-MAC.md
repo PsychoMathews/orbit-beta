@@ -41,6 +41,25 @@ Se o `npm ci` deixar o Electron sem o app (erro "Electron failed to install corr
 No Mac a ilha sempre liga o bot sozinha (no Windows quem liga é o Agendador de Tarefas). Os dados ficam em
 `~/Library/Application Support/Orbit Beta/dados` e o log do bot em `dados/memoria/bot.log`.
 
+## Voz local (Zonos)
+Sem isso a assistente fala com a voz online da Microsoft. Com `VOICE_ENGINE=zonos` no `.env` ela fala com o
+ZONOS3-Mini (Zyphra, licença MIT), que roda no próprio Mac (Apple Silicon) e não manda o texto para fora.
+
+```bash
+tools/instalar-zonos-mac.sh
+```
+
+- Instala em `~/Library/Application Support/Orbit Dev/zonos` (2,5 GB). O bot sobe o servidor sozinho
+  (`127.0.0.1:1919`, ~8 s) e ele sai junto com o bot. Se não estiver instalado ou cair, a fala volta para a Microsoft.
+- Custo medido num Mac mini de 16 GB: ~2,2 GB de RAM com pico de 3 a 4,5 GB ao carregar; gera ~4 s de fala por
+  segundo (uma resposta de uma frase sai em 0,3 a 0,6 s).
+- A voz padrão é a "Leonor" do Zonos deixada mais madura. Para mudar: `ZONOS_VOICE` (nome de uma voz de
+  `GET /v2/speakers`) e `ZONOS_CONTROLS` (doses dos controles de `GET /v2/controls`; o padrão é
+  `identity.age=1, pitch.pitch=-1, texture.soft=2, pitch.pitch_range=1.5`). O estúdio do Zonos em
+  `http://127.0.0.1:1919/studio` serve para experimentar.
+- Respostas de uma palavra só ("Pronto.") saem por outro modo do modelo, com o timbre um pouco diferente: no modo
+  normal ele inventava sons depois da palavra.
+
 ## Ainda falta
 - App instalável (.dmg) para a produtora, com Python embutido e assinatura da Apple.
 - Música tocando, volume por app e controle de mídia no Mac.

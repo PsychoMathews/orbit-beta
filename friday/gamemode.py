@@ -104,6 +104,7 @@ def _free_gpu() -> None:
         from . import voice
         voice.unload_whisper()
         voice.unload_propria()
+        voice.unload_zonos()
     except Exception:
         log.warning("Não consegui descarregar o modelo da placa", exc_info=True)
 

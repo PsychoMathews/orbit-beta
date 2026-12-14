@@ -25,7 +25,8 @@ LOCAL_ON = OLLAMA_MODEL.lower() not in ("", "nenhum", "none", "off", "nao", "nã
 # Modelo grande, usado com /pesado (mais lento, melhor para código, análise e pesquisa).
 OLLAMA_MODEL_HEAVY = os.getenv("OLLAMA_MODEL_HEAVY", "")
 
-# Voz: "propria" (Qwen3-TTS na placa, grátis), "edge" (Microsoft), "local" (Kokoro) ou "elevenlabs".
+# Voz: "propria" (Qwen3-TTS na placa, grátis), "zonos" (ZONOS3-Mini no Mac, grátis), "edge" (Microsoft), "local" (Kokoro)
+# ou "elevenlabs".
 # Ouvir: "local" (Whisper na GPU) ou "elevenlabs".
 VOICE_ENGINE = os.getenv("VOICE_ENGINE", "local")
 STT_ENGINE = os.getenv("STT_ENGINE", "local")
@@ -39,6 +40,13 @@ VOZ_PROPRIA_PYTHON = os.path.expandvars(os.getenv("VOZ_PROPRIA_PYTHON", r"%LOCAL
 VOZ_PROPRIA_MODELO = os.getenv("VOZ_PROPRIA_MODELO", "Qwen/Qwen3-TTS-12Hz-0.6B-Base")
 # Minutos parada até sair da placa de vídeo (0 = fica carregada; o modo jogo sempre tira).
 VOZ_PROPRIA_OCIOSA = int(os.getenv("VOZ_PROPRIA_OCIOSA", "0"))
+# Voz Zonos (Mac com Apple Silicon; instalação em COMO-RODAR-NO-MAC.md): a pasta do ZONOS3, o servidor que o bot sobe,
+# a voz de base e os ajustes dela ("conjunto.direção=dose", os controles de GET /v2/controls).
+# O padrão é a Leonor mais madura: mais velha, tom mais baixo, textura suave e entonação mais ampla.
+ZONOS_DIR = os.path.expanduser(os.getenv("ZONOS_DIR", "~/Library/Application Support/Orbit Dev/zonos"))
+ZONOS_URL = os.getenv("ZONOS_URL", "http://127.0.0.1:1919").rstrip("/")
+ZONOS_VOICE = os.getenv("ZONOS_VOICE", "Leonor")
+ZONOS_CONTROLS = os.getenv("ZONOS_CONTROLS", "identity.age=1, pitch.pitch=-1, texture.soft=2, pitch.pitch_range=1.5")
 WHISPER_MODEL = os.getenv("WHISPER_MODEL", "small")
 # "cpu" (padrão) deixa a placa de vídeo livre para jogos e DaVinci; "cuda" usa a placa (um pouco mais rápido).
 WHISPER_DEVICE = os.getenv("WHISPER_DEVICE", "cpu")

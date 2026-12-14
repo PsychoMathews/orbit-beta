@@ -2,6 +2,7 @@
 
 Padrão: tudo local (Kokoro para falar, Whisper na GPU para ouvir), sem custo.
 VOICE_ENGINE=propria: voz própria da Friday (Qwen3-TTS na placa, friday/tts_worker.py), com a Microsoft de reserva.
+VOICE_ENGINE=zonos: ZONOS3-Mini num servidor local (Mac com Apple Silicon), com a Microsoft de reserva.
 ElevenLabs continua disponível: VOICE_ENGINE=elevenlabs / STT_ENGINE=elevenlabs no .env.
 """
 import asyncio
@@ -42,7 +43,7 @@ def can_listen() -> bool:
 
 # ---------- Falar ----------
 
-last_engine = ""  # "propria", "elevenlabs", "edge" ou "local": qual voz gerou o último áudio
+last_engine = ""  # "propria", "zonos", "elevenlabs", "edge" ou "local": qual voz gerou o último áudio
 _eleven_paused_until = 0.0  # sem créditos: não insiste na ElevenLabs por um tempo
 
 
@@ -64,6 +65,15 @@ async def speak(text: str, model: str | None = None) -> bytes:
                 unload_propria()  # travou: derruba o processo (destrava a leitura) e sobe de novo na próxima
                 e = "demorou demais"
             vlog.info("Voz própria indisponível (%s); usando a da Microsoft", e)
+    if config.VOICE_ENGINE == "zonos":
+        try:
+            # Gera ~4x mais rápido que o tempo real (~15 letras por segundo de fala); folga para a primeira frase.
+            out = await _ffmpeg(await asyncio.wait_for(_zonos_tts(text), 12 + len(text) / 15), ["-i", "pipe:0"])
+            last_engine = "zonos"
+            return out
+        except Exception as e:
+            vlog.info("Voz Zonos indisponível (%s); usando a da Microsoft", str(e) or type(e).__name__)
+            threading.Thread(target=_zonos_logado, daemon=True, name="voz-zonos").start()  # sobe para a próxima fala
     if config.VOICE_ENGINE == "elevenlabs" and config.ELEVENLABS_API_KEY and time.time() >= _eleven_paused_until:
         try:
             out = await _ffmpeg(await _elevenlabs_tts(text, model), ["-i", "pipe:0"])
@@ -197,6 +207,14 @@ def _propria_carregando(p) -> None:
 
 def esperar_voz(timeout: float = 90) -> None:
     """Espera a voz própria carregar (para não gravar frases prontas com a voz de reserva)."""
+    if config.VOICE_ENGINE == "zonos":
+        _zonos_logado()
+        t = time.time()
+        while _zonos_instalado() and not _zonos_no_ar() and time.time() - t < timeout:
+            if _zonos is not None and _zonos.poll() is not None:
+                return  # o servidor saiu ao carregar
+            time.sleep(1)
+        return
     preload_propria()
     if _propria is not None and _propria.poll() is None:
         _propria_pronta.wait(timeout)
@@ -235,6 +253,119 @@ def _propria_tts(text: str):
             raise RuntimeError(head["error"])
         data = p.stdout.read(head["n"])
     return np.frombuffer(data, np.float32), head["sr"]
+
+
+# ---------- Voz Zonos (ZONOS3-Mini: servidor HTTP local, MLX no Apple Silicon) ----------
+
+_zonos = None  # o processo do servidor, quando foi este bot que subiu
+_zonos_start = threading.Lock()
+_zonos_tentou = 0.0
+_zonos_voz = ""  # id da voz de base no servidor
+# O servidor roda com o Python do Zonos. Este prefixo faz ele sair junto com o bot (se o bot morre sem avisar, o
+# processo ficava órfão segurando ~2 GB de RAM).
+_ZONOS_MAIN = ("import os,sys,threading,time,runpy\n"
+               "pai=os.getppid()\n"
+               "def vigia():\n"
+               "    while os.getppid()==pai: time.sleep(2)\n"
+               "    os._exit(0)\n"
+               "threading.Thread(target=vigia,daemon=True).start()\n"
+               "sys.argv[0]='zonos3_mlx'\n"
+               "runpy.run_module('zonos3_mlx',run_name='__main__',alter_sys=True)\n")
+
+
+def _zonos_instalado() -> bool:
+    d = Path(config.ZONOS_DIR)
+    return (config.VOICE_ENGINE == "zonos" and (d / ".venv/bin/python").exists()
+            and (d / "servers/ggml/gguf/backbone-ptq.gguf").exists())
+
+
+def _zonos_no_ar() -> bool:
+    try:
+        return httpx.get(config.ZONOS_URL + "/v2/capabilities", timeout=2).status_code == 200
+    except Exception:
+        return False
+
+
+def preload_zonos() -> None:
+    """Sobe o servidor do Zonos (leva ~20 s e ocupa ~2 GB de RAM). Aproveita um que já esteja no ar."""
+    global _zonos, _zonos_tentou
+    if not _zonos_instalado():
+        return
+    from . import gamemode
+    if gamemode.is_on():
+        return
+    with _zonos_start:
+        if (_zonos is not None and _zonos.poll() is None) or _zonos_no_ar():
+            return
+        if time.time() - _zonos_tentou < 60:  # falhou agora há pouco: não insiste
+            return
+        _zonos_tentou = time.time()
+        d = Path(config.ZONOS_DIR)
+        url = httpx.URL(config.ZONOS_URL)
+        _zonos = subprocess.Popen(
+            [str(d / ".venv/bin/python"), "-c", _ZONOS_MAIN, str(d / "servers/ggml/gguf/backbone-ptq.gguf"),
+             "--host", url.host, "--port", str(url.port or 1919),
+             "--tts-default-voices-dir", str(d / "assets/default_voices"), "--log-level", "warning"],
+            cwd=str(d), stdin=subprocess.DEVNULL, stdout=open(MEMORIA / "voz.log", "ab"), stderr=subprocess.STDOUT,
+            creationflags=subprocess.CREATE_NO_WINDOW)
+        log.info("Subindo o servidor da voz Zonos (%s)", config.ZONOS_URL)
+
+
+def _zonos_logado() -> None:
+    try:
+        preload_zonos()
+    except Exception:
+        log.exception("Voz Zonos não subiu")
+
+
+def unload_zonos() -> None:
+    """Derruba o servidor do Zonos, se foi este bot que subiu (modo jogo)."""
+    global _zonos, _zonos_voz
+    with _zonos_start:
+        p, _zonos, _zonos_voz = _zonos, None, ""
+    if p and p.poll() is None:
+        p.kill()
+
+
+def _zonos_controls() -> dict:
+    out = {}
+    for part in config.ZONOS_CONTROLS.split(","):
+        name, _, dose = part.partition("=")
+        if name.strip() and dose.strip():
+            out[name.strip()] = float(dose)
+    return out
+
+
+async def _zonos_tts(text: str) -> bytes:
+    """Texto -> WAV (44,1 kHz) pelo servidor local. Erro (servidor fora do ar, voz que não existe) cai na voz de reserva."""
+    global _zonos_voz
+    async with httpx.AsyncClient(base_url=config.ZONOS_URL, timeout=httpx.Timeout(120, connect=2)) as c:
+        if not _zonos_voz:
+            voices = (await c.get("/v2/speakers")).json()
+            voices = voices if isinstance(voices, list) else voices.get("speakers", [])
+            want = config.ZONOS_VOICE.lower()
+            found = [v["id"] for v in voices if v["id"] == config.ZONOS_VOICE or v["label"].lower().startswith(want)]
+            if not found:
+                raise RuntimeError(f"voz {config.ZONOS_VOICE!r} não existe no servidor")
+            _zonos_voz = found[0]
+        # Modo "embedding": é o que aceita os ajustes de idade/tom/textura, e sai com a entonação mais viva e as pausas
+        # mais variadas do que o modo que copia a gravação de referência (medido em 14/12).
+        req = {"text": text, "language": "pt_br", "stream": False, "format": "wav", "speaker_mode": "embedding",
+               "speaker_embedding_id": _zonos_voz}
+        controls = _zonos_controls()
+        if controls:
+            req["controls"] = controls
+        # Texto de uma palavra só ("Pronto.", "Claro!"): no modo "embedding" o modelo emenda sons inventados depois da
+        # palavra em 2 de cada 3 vezes (medido em 14/12; com duas palavras ou mais não acontece). O modo de referência
+        # não tem esse defeito (72 de 72 falas no tamanho certo), mas não aceita os ajustes de timbre: vai com o tom
+        # baixado pelo controle de fala, que deixa a altura perto da dos ajustes padrão (~185 Hz).
+        if len(text.split()) <= 1:
+            req |= {"speaker_mode": "reference", "controls": {"delivery.pitch": -1.5} if controls else None}
+        r = await c.post("/v2/generate", json=req)
+        if r.status_code != 200:
+            _zonos_voz = ""  # o servidor pode ter reiniciado com outras vozes
+            raise RuntimeError(f"servidor respondeu {r.status_code}: {r.text[:200]}")
+        return r.content
 
 
 async def _elevenlabs_tts(text: str, model: str | None = None) -> bytes:
