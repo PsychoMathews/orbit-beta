@@ -64,6 +64,12 @@ tools/instalar-zonos-mac.sh
 A aba DaVinci (projeto, timeline, fila de render e o aviso de render pronto) funciona com o Resolve Studio aberto e
 Preferências > Sistema > Geral > "External scripting using" em Local. Testado com o Resolve Studio 21.2.
 
+**Licença do Studio**: quando a licença cai, a pílula mostra "Seu DaVinci Resolve está sem licença" com um ícone de
+alerta até você reativar, a aba DaVinci ganha um cartão com a hora da queda e sai um aviso (ilha, voz e Telegram).
+Com a licença ativa não aparece nada. Não fala com o Resolve: lê o log dele (linhas `LeManager`) e a pasta `.license`,
+então vale mesmo com o scripting desligado. Desliga em Configurações, na página da assistente: "Aviso de licença do
+DaVinci Resolve". Instalação fora do padrão: `RESOLVE_LOG_DIR` e `RESOLVE_LICENSE_DIR` no `.env`.
+
 ## Música e Som
 - **Música**: mostra o que está tocando em qualquer player (Spotify, Música, YouTube no navegador) e controla
   tocar/pausar, pular e avançar. Vem do "Tocando agora" do macOS, lido pelo `osascript` (desde o macOS 15.4 só

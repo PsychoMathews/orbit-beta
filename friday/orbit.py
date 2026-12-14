@@ -10,7 +10,7 @@ Todas as rotas exigem o cabeçalho X-Orbit: 1 e nenhum Origin, o que impede site
 - POST /orbit/media/{action}  play_pause, next, previous, seek_forward, seek_back, seek_to ({"id", "position"}), volume_up, volume_down.
 - GET  /orbit/agenda          próximos eventos da agenda Google.
 - GET  /orbit/reminders       lembretes pendentes.
-- GET  /orbit/resolve         projeto aberto e fila de render do DaVinci.
+- GET  /orbit/resolve         projeto aberto, fila de render e licença do DaVinci.
 - GET/POST /orbit/windows, GET /orbit/cleanup: energia, limpeza e alertas (winsys.py).
 - GET/POST /orbit/audio (volume por programa), /orbit/gamemode (modo jogo), /orbit/theme (claro/escuro).
 - GET/POST /orbit/timers, /orbit/lists, /orbit/notes, GET /orbit/claude: dados do hub.py (a assistente é a dona deles).
@@ -191,15 +191,18 @@ async def wake(request: web.Request) -> web.Response:
 
 
 async def prefs(request: web.Request) -> web.Response:
-    """Preferências de Configurações que valem no bot: {"wake": bool, "claudeDone": bool}. A ilha manda ao conectar e
-    a cada mudança."""
-    from . import claude_watch, wake as _wake
+    """Preferências de Configurações que valem no bot: {"wake": bool, "claudeDone": bool, "resolveLicense": bool}.
+    A ilha manda ao conectar e a cada mudança."""
+    from . import claude_watch, resolve_license, wake as _wake
     body = await request.json() if request.can_read_body else {}
     if "wake" in body:
         _wake.set_on(bool(body["wake"]))
     if "claudeDone" in body:
         claude_watch.NOTIFY = bool(body["claudeDone"])
-    return web.json_response({"ok": True, "wake": _wake.is_on(), "claudeDone": claude_watch.NOTIFY})
+    if "resolveLicense" in body:
+        resolve_license.NOTIFY = bool(body["resolveLicense"])
+    return web.json_response({"ok": True, "wake": _wake.is_on(), "claudeDone": claude_watch.NOTIFY,
+                              "resolveLicense": resolve_license.NOTIFY})
 
 
 async def ask(request: web.Request) -> web.Response:
@@ -402,6 +405,8 @@ async def resolve_info(request: web.Request) -> web.Response:
         except Exception:
             data["playing"] = False
         data["busy"] = stuck
+    from . import resolve_license
+    data["license"] = resolve_license.info()  # licença do Studio: lida do log, vale mesmo com o Resolve fechado
     return web.json_response(data)
 
 

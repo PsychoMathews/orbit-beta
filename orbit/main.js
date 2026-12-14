@@ -261,7 +261,7 @@ const status = { online: false, state: 'idle', muted: false, game: false };
 // Preferências que valem no bot (palavra de ativação, aviso de tarefa do Claude Code): vão ao conectar e a cada mudança.
 function syncWake() {
   const f = config.friday || {};
-  if (status.online) bridgePost('/orbit/prefs', { wake: !!f.wakeWord, claudeDone: f.claudeDone !== false });
+  if (status.online) bridgePost('/orbit/prefs', { wake: !!f.wakeWord, claudeDone: f.claudeDone !== false, resolveLicense: f.resolveLicense !== false });
 }
 
 function toIsland(ev) { if (island && !island.isDestroyed()) island.webContents.send('orbit-event', ev); }

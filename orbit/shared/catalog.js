@@ -27,7 +27,7 @@
       panelWidth: 660, offsetY: 8, liveMusic: true, liveTimer: true, sounds: true, theme: 'escuro', lite: false, compactPanel: false, layout: 'horizontal',
       orbMode: 'grad', orbC1: '#2f7bff', orbC2: '#9b5cff', orbC3: '#ff6fb5',
     },
-    friday: { speakTyped: false, wakeWord: false, claudeDone: true },
+    friday: { speakTyped: false, wakeWord: false, claudeDone: true, resolveLicense: true },
     clipboard: { max: 30 },
   };
 
