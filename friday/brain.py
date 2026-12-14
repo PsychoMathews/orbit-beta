@@ -3,6 +3,7 @@ import json
 import logging
 import os
 import re
+import sys
 import time
 from collections import defaultdict, deque
 from datetime import datetime, timedelta
@@ -435,8 +436,11 @@ def _system_prompt(with_google: bool) -> str:
         f"\n\n=== O que você sabe sobre o usuário (cofre do Obsidian: Eu.md e {assistente.NOME}.md) ===\n{memory.profile()}"
     )
     prompt += (
-        "\nVocê tem acesso ao PC Windows do usuário pelas ferramentas (status, pastas, arquivos grandes, lixo)."
-        f" A pasta do usuário é {pc.HOME}. Use só caminhos que as ferramentas mostraram; nunca invente caminho."
+        ("\nVocê tem acesso ao Mac do usuário (macOS) pelas ferramentas (status, pastas, arquivos grandes, lixo)."
+         " Comandos rodam no Terminal (zsh), não no PowerShell; atalhos são com Cmd (⌘), não Ctrl."
+         if sys.platform == "darwin" else
+         "\nVocê tem acesso ao PC Windows do usuário pelas ferramentas (status, pastas, arquivos grandes, lixo).")
+        + f" A pasta do usuário é {pc.HOME}. Use só caminhos que as ferramentas mostraram; nunca invente caminho."
         " Para esvaziar os temporários use clean_temp."
         " Para limpar: primeiro investigue e mostre o que achou com tamanhos; só depois proponha apagar, e só o que"
         " for claramente lixo (temporários, caches, instaladores já usados). Fotos, vídeos e documentos pessoais"

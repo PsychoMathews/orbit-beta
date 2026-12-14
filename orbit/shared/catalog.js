@@ -1,14 +1,16 @@
 // Catálogo dos módulos do Orbit e configuração padrão. Usado pela ilha, pelas Configurações e pelo processo principal.
 (function (root) {
+  const MAC = typeof process !== 'undefined' && process.platform ? process.platform === 'darwin'
+    : typeof navigator !== 'undefined' && /Mac/.test(navigator.userAgent);
   const MODULES = [
     { id: 'sexta', name: '%nome%', icon: 'spark', desc: 'Fale ou digite para a IA. Mostra quando ela ouve, pensa e fala.' },
-    { id: 'midia', name: 'Música', icon: 'music', desc: 'O que está tocando em qualquer player (Spotify, YouTube, navegador), com controles.' },
-    { id: 'som', name: 'Som', icon: 'volUp', desc: 'Volume geral e por programa (Spotify baixo, chamada alta), com mudo por app.' },
+    { id: 'midia', soWindows: true, name: 'Música', icon: 'music', desc: 'O que está tocando em qualquer player (Spotify, YouTube, navegador), com controles.' },
+    { id: 'som', soWindows: true, name: 'Som', icon: 'volUp', desc: 'Volume geral e por programa (Spotify baixo, chamada alta), com mudo por app.' },
     { id: 'agenda', name: 'Agenda', icon: 'calendar', desc: 'Próximos eventos e o mês inteiro da sua agenda Google.' },
     { id: 'lembretes', name: 'Lembretes', icon: 'bell', desc: 'Lembretes pendentes que você pediu para %a%.' },
     { id: 'timer', name: 'Timer', icon: 'timer', desc: 'Timers e pomodoro. %A% também cria timers por voz.' },
     { id: 'sistema', name: 'Sistema', icon: 'cpu', desc: 'CPU, GPU, memória, temperatura e disco com gráficos.' },
-    { id: 'windows', name: 'Windows', icon: 'bolt', desc: 'Energia (manter acordado, quando dormir, desligar depois do render), faxina de espaço e alertas do sistema.' },
+    { id: 'windows', soWindows: true, name: 'Windows', icon: 'bolt', desc: 'Energia (manter acordado, quando dormir, desligar depois do render), faxina de espaço e alertas do sistema.' },
     { id: 'davinci', name: 'DaVinci', icon: 'film', desc: 'Projeto aberto e fila de render do DaVinci Resolve.' },
     { id: 'ia', name: 'Uso de IA', icon: 'gauge', desc: 'Cota do Claude em tempo real, aviso quando uma tarefa longa termina, tokens, valor em API e projetos.' },
     { id: 'arquivos', name: 'Arquivos', icon: 'folder', desc: 'Downloads em andamento e recentes, e a Prateleira: arraste arquivos para a ilha e solte em outro lugar depois.' },
@@ -16,7 +18,7 @@
     { id: 'clipboard', name: 'Área de transferência', icon: 'clip', desc: 'Histórico do que você copiou. Clique para copiar de novo.' },
     { id: 'notas', name: 'Notas', icon: 'note', desc: 'Bloco de notas rápido, salvo automaticamente.' },
     { id: 'avisos', name: 'Avisos', icon: 'inbox', desc: 'Histórico dos avisos e respostas %da%.' },
-  ];
+  ].filter((m) => !(MAC && m.soWindows)); // no Mac ficam de fora os módulos que dependem de APIs do Windows (por enquanto)
 
   const DEFAULTS = {
     modules: { order: MODULES.map((m) => m.id), enabled: Object.fromEntries(MODULES.map((m) => [m.id, true])) },
@@ -42,6 +44,7 @@
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else {
     root.ORBIT_CATALOG = api;
+    root.MAC_UI = MAC; // textos com atalhos do Mac (⌘) em vez dos do Windows (Ctrl, Win)
     // Guarda o texto original (com marcadores) em cada nó, para refazer quando o nome chegar ou mudar.
     const ATTRS = ['placeholder', 'title', 'aria-label'];
     const raw = new WeakMap();

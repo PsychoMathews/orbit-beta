@@ -54,7 +54,7 @@ def snapshot(timeout: float = 15) -> dict:
     import json
     exe = sys.executable.replace("pythonw.exe", "python.exe")
     out = subprocess.run([exe, "-c", _SNAP], capture_output=True, text=True, timeout=timeout,
-                         cwd=str(APP_DIR), creationflags=0x08000000)
+                         cwd=str(APP_DIR), creationflags=subprocess.CREATE_NO_WINDOW)
     return json.loads(out.stdout.strip().splitlines()[-1])
 
 

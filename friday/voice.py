@@ -294,7 +294,7 @@ def preload_whisper() -> None:
             exe = sys.executable.replace("pythonw.exe", "python.exe")
             _whisper = subprocess.Popen([exe, "-m", "friday.stt_worker"], cwd=str(APP_DIR),
                                         stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
-                                        creationflags=0x08000000)
+                                        creationflags=subprocess.CREATE_NO_WINDOW)
             _whisper.ready = False
             if config.WHISPER_DEVICE == "cuda":
                 threading.Thread(target=_unload_when_idle, daemon=True, name="whisper-ocioso").start()
@@ -387,7 +387,7 @@ def _vram_free_mb() -> int:
     try:
         import subprocess
         out = subprocess.run(["nvidia-smi", "--query-gpu=memory.free", "--format=csv,noheader,nounits"],
-                             capture_output=True, text=True, timeout=5, creationflags=0x08000000)
+                             capture_output=True, text=True, timeout=5, creationflags=subprocess.CREATE_NO_WINDOW)
         return int(out.stdout.split()[0])
     except Exception:
         return 99999  # sem como medir: segue o caminho normal

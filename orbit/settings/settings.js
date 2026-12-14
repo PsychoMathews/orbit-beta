@@ -5,10 +5,11 @@ let cfg;
 
 const PRESETS = {
   tudo: MODULES.map((m) => m.id),
-  edicao: ['sexta', 'midia', 'som', 'davinci', 'windows', 'sistema', 'timer', 'agenda', 'ia', 'arquivos'],
-  minimo: ['sexta', 'midia', 'som', 'timer'],
+  edicao: ['sexta', 'midia', 'som', 'davinci', 'windows', 'sistema', 'timer', 'agenda', 'ia', 'arquivos'].filter((id) => MODULES.some((m) => m.id === id)),
+  minimo: ['sexta', 'midia', 'som', 'timer'].filter((id) => MODULES.some((m) => m.id === id)),
 };
 
+if (new URLSearchParams(location.search).has('mac')) document.documentElement.classList.add('mac');
 document.querySelectorAll('[data-ico]').forEach((s) => { s.outerHTML = icon(s.dataset.ico, 18); });
 
 function go(page) {
@@ -101,7 +102,7 @@ function choice(section, key, title, desc, options) {
 
 const ISLAND = [
   { section: 'island', kind: 'colors', title: 'Cores %da%', desc: 'Anel e ondas da pílula. Gradiente usa as 3 cores; sólida, só a primeira.' },
-  choice('island', 'theme', 'Tema do Orbit', 'Ilha e Configurações.', [['escuro', 'Escuro'], ['claro', 'Claro'], ['sistema', 'Igual ao Windows']]),
+  choice('island', 'theme', 'Tema do Orbit', 'Ilha e Configurações.', [['escuro', 'Escuro'], ['claro', 'Claro'], ['sistema', /Mac/.test(navigator.userAgent) ? 'Igual ao macOS' : 'Igual ao Windows']]),
   toggle('island', 'expandOnHover', 'Abrir ao passar o mouse', 'Desligado: abre só com clique.'),
   range('island', 'hoverDelay', 'Atraso para abrir', 'Quanto tempo o mouse fica em cima antes de abrir.', 0, 800, 20, (v) => v + ' ms'),
   range('island', 'collapseDelay', 'Atraso para fechar', 'Depois que o mouse sai.', 100, 2000, 50, (v) => v + ' ms'),

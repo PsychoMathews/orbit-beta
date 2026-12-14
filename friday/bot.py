@@ -2,6 +2,7 @@ import asyncio
 import logging
 from datetime import datetime
 import re
+import sys
 import time
 from pathlib import Path
 
@@ -354,7 +355,8 @@ async def _on_startup(app) -> None:
     if True:  # antes só com Telegram; agora os avisos também vivem só na ilha e na voz do PC
         asyncio.get_running_loop().create_task(proactive.run(notify, ask_brain))
         await hub.run(notify)
-        await winsys.run(notify)
+        if sys.platform == "win32":  # energia, limpeza e alertas do Windows
+            await winsys.run(notify)
         claude_agent.set_notifier(asyncio.get_running_loop(), notify)  # avisa quando o Claude terminar
         asyncio.get_running_loop().create_task(vault.run(notify))  # revisão da noite: aprende com o dia
         asyncio.get_running_loop().create_task(agent.run(notify))  # modo agente: acompanha o dia e chama quando vale
@@ -385,13 +387,17 @@ _instance_lock = None
 
 def _single_instance() -> bool:
     """Trava um arquivo enquanto o bot roda: uma segunda cópia (ex.: vigia e reinício ao mesmo tempo) desiste."""
-    import msvcrt
     global _instance_lock
     path = HEARTBEAT.parent / ".bot.lock"
     path.parent.mkdir(exist_ok=True)
     _instance_lock = open(path, "a+")
     try:
-        msvcrt.locking(_instance_lock.fileno(), msvcrt.LK_NBLCK, 1)
+        if sys.platform == "win32":
+            import msvcrt
+            msvcrt.locking(_instance_lock.fileno(), msvcrt.LK_NBLCK, 1)
+        else:
+            import fcntl
+            fcntl.flock(_instance_lock.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
         return True
     except OSError:
         return False

@@ -8,7 +8,10 @@ import os
 import unicodedata
 from pathlib import Path
 
-import keyboard
+try:
+    import keyboard
+except ImportError:  # Mac: só existe no Windows
+    keyboard = None
 import psutil
 
 from . import config

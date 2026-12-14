@@ -11,7 +11,10 @@ Telegram e Alexa continuam respondendo (são pedidos explícitos, não ativam se
 import json
 import logging
 import time
-import winreg
+try:
+    import winreg
+except ImportError:  # Mac: só existe no Windows
+    winreg = None
 from datetime import datetime
 from pathlib import Path
 

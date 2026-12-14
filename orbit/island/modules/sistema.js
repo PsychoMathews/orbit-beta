@@ -10,7 +10,7 @@ Orbit.register({
     view.innerHTML = `
       <div class="grid3">${card('cpu', 'CPU', '#4fd1ff')}${card('gpu', 'GPU', '#4ade80')}${card('mem', 'Memória', '#b18cff')}</div>
       <div class="grid2" style="margin-top:8px">
-        <div class="card"><div class="row"><span class="faint" style="flex:1">Disco C:</span><b id="sy-disk">–</b></div>
+        <div class="card"><div class="row"><span class="faint" style="flex:1">${MAC_UI ? 'Disco' : 'Disco C:'}</span><b id="sy-disk">–</b></div>
           <div class="bar" style="margin-top:10px"><i id="sy-disk-bar" style="width:0"></i></div></div>
         <div class="card"><div class="row"><span class="faint" style="flex:1">Temperatura GPU</span><b id="sy-temp">–</b></div>
           <div class="faint" id="sy-up" style="margin-top:8px"></div></div>

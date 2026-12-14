@@ -7,6 +7,7 @@ const os = require('os');
 const path = require('path');
 const { execFile } = require('child_process');
 const { MODULES, DEFAULTS, names, assist } = require('./shared/catalog');
+const MAC = process.platform === 'darwin';
 
 // Tela 3D (holograma): mesmo executável, processo próprio com a placa de vídeo ligada (ver sexta/janela.js).
 if (process.argv.includes('--sexta')) { require('./sexta/janela'); return; }
@@ -154,9 +155,13 @@ function createIsland() {
     width: WIN_W, height: WIN_H, frame: false, transparent: true, resizable: false, movable: false,
     minimizable: false, maximizable: false, fullscreenable: false, focusable: false, skipTaskbar: true,
     alwaysOnTop: true, hasShadow: false, show: false, backgroundColor: '#00000000', thickFrame: false,
+    // Mac: painel flutuante (não rouba o foco nem aparece no Cmd+Tab) e pode ficar sobre a barra de menus.
+    ...(MAC ? { type: 'panel', enableLargerThanScreen: true, roundedCorners: false } : {}),
     webPreferences: { preload: path.join(__dirname, 'preload.js'), backgroundThrottling: false, autoplayPolicy: 'no-user-gesture-required' },
   });
   island.setAlwaysOnTop(true, 'screen-saver');
+  // Mac: a ilha aparece em todas as mesas (Spaces) e por cima de apps em tela cheia.
+  if (MAC) island.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true, skipTransformProcessType: true });
   island.setIgnoreMouseEvents(true, { forward: true });
   place();
   island.loadFile(path.join('island', 'index.html'));
@@ -191,10 +196,11 @@ function openSettings(page) {
     width: 900, height: 640, minWidth: 760, minHeight: 520, title: 'Orbit — Configurações',
     backgroundColor: '#0d0d0f', autoHideMenuBar: true, show: false,
     icon: app.isPackaged ? undefined : path.join(__dirname, 'build-assets', 'icon.png'), // instalado: usa o ícone do .exe
-    titleBarStyle: 'hidden', titleBarOverlay: { color: '#0d0d0f', symbolColor: '#d8d8d8', height: 40 },
+    ...(MAC ? { titleBarStyle: 'hiddenInset', trafficLightPosition: { x: 14, y: 13 } }
+      : { titleBarStyle: 'hidden', titleBarOverlay: { color: '#0d0d0f', symbolColor: '#d8d8d8', height: 40 } }),
     webPreferences: { preload: path.join(__dirname, 'preload.js') },
   });
-  settingsWin.loadFile(path.join('settings', 'index.html'), { hash: page || '' });
+  settingsWin.loadFile(path.join('settings', 'index.html'), { hash: page || '', query: MAC ? { mac: '1' } : {} });
   settingsWin.once('ready-to-show', () => { settingsWin.show(); applyTheme(); });
 }
 
@@ -227,6 +233,17 @@ function menuTemplate() {
 }
 
 function createTray() {
+  if (MAC) {
+    // Barra de menus do Mac: ícone "template" (o sistema pinta de preto ou branco) e menu no clique, como os outros.
+    const img = nativeImage.createEmpty();
+    img.addRepresentation({ scaleFactor: 1, width: 18, height: 18, buffer: trayImage(18).toBitmap() });
+    img.addRepresentation({ scaleFactor: 2, width: 36, height: 36, buffer: trayImage(36).toBitmap() });
+    img.setTemplateImage(true);
+    tray = new Tray(img);
+    tray.setToolTip(`Orbit — ${assist.nome}`);
+    tray.on('click', () => tray.popUpContextMenu(Menu.buildFromTemplate(menuTemplate())));
+    return;
+  }
   tray = new Tray(trayImage(32));
   tray.setToolTip(`Orbit — ${assist.nome}`);
   tray.on('click', () => openSettings());
@@ -354,6 +371,7 @@ function gpuStats() {
 // Rede: bytes recebidos/enviados do Windows (netstat -e), vira velocidade entre duas leituras.
 let lastNet = null;
 function netStats() {
+  if (MAC) return netStatsMac();
   return new Promise((resolve) => {
     execFile('netstat', ['-e'], { timeout: 3000, windowsHide: true }, (err, out) => {
       const m = !err && /^\S+\s+(\d+)\s+(\d+)\s*$/m.exec(out); // linha "Bytes  recebido  enviado"
@@ -369,6 +387,36 @@ function netStats() {
       }
       lastNet = now;
       resolve({ rx, tx, ip: ips[0]?.ip || '', iface: ips[0]?.name || '' });
+    });
+  });
+}
+
+// Mac: netstat -ib lista bytes por interface; soma as físicas (en*), sem contar a mesma interface duas vezes.
+function netStatsMac() {
+  return new Promise((resolve) => {
+    execFile('netstat', ['-ib'], { timeout: 3000 }, (err, out) => {
+      const ips = Object.entries(os.networkInterfaces()).flatMap(([name, list]) => (list || [])
+        .filter((a) => a.family === 'IPv4' && !a.internal && /^en\d/.test(name)).map((a) => ({ name, ip: a.address })));
+      const base = { ip: ips[0]?.ip || '', iface: ips[0]?.name || '' };
+      if (err) return resolve(base);
+      const lines = out.trim().split('\n'), head = lines.shift().trim().split(/\s+/);
+      const iIn = head.indexOf('Ibytes'), iOut = head.indexOf('Obytes'), seen = new Set();
+      let rxB = 0, txB = 0;
+      for (const l of lines) {
+        const c = l.trim().split(/\s+/);
+        if (!/^en\d/.test(c[0]) || seen.has(c[0]) || !/^<Link/.test(c[2] || '')) continue;
+        seen.add(c[0]);
+        // Linhas sem endereço têm uma coluna a menos: conta a partir do fim.
+        rxB += +c[c.length - (head.length - iIn)] || 0; txB += +c[c.length - (head.length - iOut)] || 0;
+      }
+      const now = { rx: rxB, tx: txB, t: Date.now() };
+      let rx = 0, tx = 0;
+      if (lastNet && now.rx >= lastNet.rx && now.tx >= lastNet.tx) {
+        const dt = (now.t - lastNet.t) / 1000;
+        rx = (now.rx - lastNet.rx) / dt; tx = (now.tx - lastNet.tx) / dt;
+      }
+      lastNet = now;
+      resolve({ rx, tx, ...base });
     });
   });
 }
@@ -460,19 +508,34 @@ async function speedTest(send) {
 let linkCache = null;
 function linkSpeed() { return linkCache; }
 function readLink() {
+  if (MAC) return; // velocidade do cabo/Wi-Fi: só no Windows por enquanto
   execFile('powershell', ['-NoProfile', '-Command', "Get-NetAdapter | ? Status -eq 'Up' | ? InterfaceDescription -notmatch 'Tailscale|Virtual|VPN|Hyper-V' | Select -First 1 Name,LinkSpeed,MediaType | ConvertTo-Json"],
     { timeout: 8000, windowsHide: true }, (err, out) => { try { linkCache = JSON.parse(out); } catch {} });
+}
+
+// Mac: os.freemem() conta só a memória totalmente livre (o macOS enche o resto de cache), então parecia sempre 99%.
+// Em uso = total - (livre + inativa + especulativa + liberável), a mesma conta do "disponível" do psutil no Python.
+function memUsedMac() {
+  return new Promise((resolve) => {
+    execFile('vm_stat', { timeout: 2000 }, (err, out) => {
+      if (err) return resolve(os.totalmem() - os.freemem());
+      const page = +(/page size of (\d+)/.exec(out)?.[1] || 16384);
+      const n = (k) => +(new RegExp(`Pages ${k}:\\s+(\\d+)`).exec(out)?.[1] || 0);
+      const avail = (n('free') + n('inactive') + n('speculative') + n('purgeable')) * page;
+      resolve(Math.max(0, os.totalmem() - avail));
+    });
+  });
 }
 
 async function systemStats() {
   let disk = null;
   try {
-    const s = fs.statfsSync('C:\\');
+    const s = fs.statfsSync(MAC ? '/' : 'C:\\');
     disk = { free: s.bavail * s.bsize, total: s.blocks * s.bsize };
   } catch {}
   return {
     cpu: cpuPercent(), cpuName: CPU_NAME, cores: CORES,
-    memUsed: os.totalmem() - os.freemem(), memTotal: os.totalmem(),
+    memUsed: MAC ? await memUsedMac() : os.totalmem() - os.freemem(), memTotal: os.totalmem(),
     gpu: await gpuStats(), disk, uptime: os.uptime(), net: { ...(await netStats()), link: linkCache },
   };
 }
@@ -640,13 +703,23 @@ function saveShelf() { fs.writeFile(SHELF_FILE, JSON.stringify(shelf), () => {})
 
 // ---------- Prints: a pasta Capturas de Tela (Win+Shift+S e PrtScn salvam lá) ----------
 
-const SHOT_DIR = path.join(app.getPath('pictures'), 'Screenshots');
-const SHOT_EXT = /\.(png|jpe?g|webp|gif)$/i;
+const SHOT_DIR = MAC ? macShotDir() : path.join(app.getPath('pictures'), 'Screenshots');
+// Mac: Cmd+Shift+3/4/5 salvam na Mesa, a não ser que a pessoa tenha escolhido outra pasta (defaults com.apple.screencapture).
+function macShotDir() {
+  try {
+    const loc = require('child_process').execFileSync('defaults', ['read', 'com.apple.screencapture', 'location'], { encoding: 'utf8', timeout: 2000, stdio: ['ignore', 'pipe', 'ignore'] }).trim();
+    if (loc) return loc.replace(/^~/, os.homedir());
+  } catch { /* não configurado: padrão do sistema */ }
+  return app.getPath('desktop');
+}
+const SHOT_EXT = /\.(png|jpe?g|webp|gif|heic)$/i;
+// Na Mesa do Mac há de tudo: só entram os prints (nome "Captura de Tela…"/"Screenshot…"), não qualquer imagem solta.
+const SHOT_NAME = MAC ? /^(Captura de Tela|Screenshot|Screen Shot|Captura de pantalla)/i : /./;
 const thumbCache = new Map(); // caminho -> { t, url }: miniatura só é refeita se o arquivo mudar
 let shots = [];
 function shotList() {
   let names = [];
-  try { names = fs.readdirSync(SHOT_DIR).filter((n) => SHOT_EXT.test(n)); } catch { return []; }
+  try { names = fs.readdirSync(SHOT_DIR).filter((n) => SHOT_EXT.test(n) && SHOT_NAME.test(n) && !n.startsWith('.')); } catch { return []; }
   const list = [];
   for (const n of names) {
     const p = path.join(SHOT_DIR, n);
@@ -775,6 +848,7 @@ ipcMain.on('expanded', (_e, open) => {
 app.on('will-quit', () => globalShortcut.unregisterAll());
 // Mutar todos os microfones de qualquer lugar (como no Vorssaint).
 function micShortcut() {
+  if (MAC) return; // mudo dos microfones usa o mixer do Windows
   try { globalShortcut.register('Control+Alt+M', () => bridgePost('/orbit/audio/output', { mic: null })); } catch {}
 }
 ipcMain.on('menu', () => Menu.buildFromTemplate(menuTemplate()).popup({ window: island }));
@@ -867,9 +941,10 @@ function startAll() {
 
 app.whenReady().then(() => {
   olog('Orbit iniciado', app.getVersion());
+  if (MAC && app.dock) app.dock.hide(); // vive na barra de menus e na ilha, sem ícone no Dock
   app.setAppUserModelId(beta.ON ? 'Orbit.Beta' : 'Orbit.App');
   if (!beta.ON) return startAll();
-  if (app.isPackaged) app.setLoginItemSettings({ openAtLogin: true }); // instalado: abre junto com o Windows
+  if (app.isPackaged) app.setLoginItemSettings({ openAtLogin: true }); // instalado: abre junto com o Windows (ou com o login do Mac)
   beta.setupIpc();
   if (beta.configured()) { beta.startBot(); startAll(); } else beta.openSetup(startAll); // primeira vez: guia antes da ilha
 });

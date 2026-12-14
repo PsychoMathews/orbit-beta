@@ -11,6 +11,7 @@ import json
 import logging
 import os
 import shutil
+import sys
 import subprocess
 import threading
 import time
@@ -23,7 +24,7 @@ from . import assistente
 log = logging.getLogger("friday.claude")
 
 ROOT = DATA_DIR
-CLAUDE = shutil.which("claude") or str(Path.home() / ".local/bin/claude.exe")
+CLAUDE = shutil.which("claude") or str(Path.home() / (".local/bin/claude.exe" if sys.platform == "win32" else ".local/bin/claude"))
 TIMEOUT = 15 * 60
 
 MODES = {

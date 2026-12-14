@@ -7,8 +7,11 @@ import threading
 import time
 import unicodedata
 
-import comtypes
-from pycaw.pycaw import AudioUtilities, IAudioMeterInformation
+try:
+    import comtypes
+    from pycaw.pycaw import AudioUtilities, IAudioMeterInformation
+except ImportError:  # Mac: o áudio por programa é do Windows (Core Audio via pycaw)
+    comtypes = AudioUtilities = IAudioMeterInformation = None
 
 from .tools_common import fn
 from .paths import APP_DIR
@@ -163,7 +166,7 @@ def _meter_cmd(*args):
     from pathlib import Path
     exe = sys.executable.replace("pythonw.exe", "python.exe")
     return dict(args=[exe, "-m", "friday.meter", *args], cwd=str(APP_DIR),
-                creationflags=0x08000000, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
+                creationflags=subprocess.CREATE_NO_WINDOW, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
 
 
 def beat_watch(app: str, publish) -> None:

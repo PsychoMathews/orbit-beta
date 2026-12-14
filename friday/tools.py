@@ -5,12 +5,14 @@ enviar e-mail) vira uma ação pendente que o usuário confirma no Telegram (NEE
 """
 import base64
 import re
+import sys
 import uuid
 from datetime import datetime, timedelta
 from email.mime.text import MIMEText
 from . import agent, audio, claude_agent, clipboard, delivery, today, vault, finder, ideas, links, gamemode, hub, spotify, media, meetings, memory, mobile, money, orbit, pc, proactive, resolve, sexta, web, winsys
 from .google_auth import service
 from .tools_common import TZ, fn as _fn
+from .plataforma import so_no_windows
 
 # id -> {"name", "args", "summary"}
 pending: dict[str, dict] = {}
@@ -188,7 +190,7 @@ def _describe(name: str, a: dict) -> str:
     if name == "kill_process":
         return f"⛔ Fechar o programa {a.get('name')}"
     if name == "run_command":
-        return f"💻 Rodar no PowerShell:\n{a.get('command')}"
+        return f"💻 Rodar no {'Terminal' if sys.platform == 'darwin' else 'PowerShell'}:\n{a.get('command')}"
     return f"✉️ Enviar e-mail para {a.get('to')}\nAssunto: {a.get('subject')}\n\n{a.get('body')}"
 
 
@@ -241,7 +243,7 @@ def run(name: str, args: dict) -> str:
         refused = pc.check_delete(args.get("paths", []))
         if refused:
             return refused + " Nada foi preparado."
-    if name == "run_command" and _read_only(args.get("command", "")):
+    if name == "run_command" and sys.platform == "win32" and _read_only(args.get("command", "")):
         return pc.run_command(args["command"])  # só consulta: roda direto, sem botão
     if name in CONFIRM_TOOLS:
         action_id = uuid.uuid4().hex[:10]
@@ -291,7 +293,8 @@ PC_SCHEMAS = [
         "path": _PATH, "min_mb": {"type": "integer", "description": "Tamanho mínimo em MB (padrão 500)"},
     }),
     _fn("cleanup_candidates", "Mostra os lugares típicos de lixo (temporários, caches, instaladores) e quanto ocupam.", {}),
-    _fn("open_path", "Abre uma pasta no Explorer ou um arquivo no programa padrão.", {"path": _PATH}, ["path"]),
+    _fn("open_path", "Abre uma pasta no " + ("Finder" if sys.platform == "darwin" else "Explorer")
+        + " ou um arquivo no programa padrão.", {"path": _PATH}, ["path"]),
     _fn("delete_paths", "Move arquivos/pastas para a Lixeira (o usuário confirma antes). Pastas protegidas são recusadas."
         " Só sugira apagar o que for claramente lixo: temporários, caches, instaladores já usados.", {
         "paths": {"type": "array", "items": {"type": "string"}, "description": "Caminhos completos"},
@@ -300,9 +303,11 @@ PC_SCHEMAS = [
     _fn("kill_process", "Fecha um programa pelo nome do processo, ex. 'chrome.exe' (o usuário confirma antes).", {
         "name": {"type": "string"},
     }, ["name"]),
-    _fn("run_command", "Roda um comando PowerShell no PC. Consultas (Get-*, ipconfig, tailscale ip...) rodam direto;"
-        " o resto o usuário confirma antes. Use só quando as outras"
-        " ferramentas não bastam. Nunca use para apagar de vez nem para mexer em pastas protegidas.", {
+    _fn("run_command", ("Roda um comando no Terminal (zsh) do Mac; ele sempre confirma antes. Use só quando as outras"
+                        if sys.platform == "darwin" else
+                        "Roda um comando PowerShell no PC. Consultas (Get-*, ipconfig, tailscale ip...) rodam direto;"
+                        " o resto o usuário confirma antes. Use só quando as outras")
+        + " ferramentas não bastam. Nunca use para apagar de vez nem para mexer em pastas protegidas.", {
         "command": {"type": "string"},
     }, ["command"]),
 ]
@@ -336,4 +341,4 @@ GOOGLE_SCHEMAS = [
 ]
 
 # Módulos extras (lembretes, internet, dinheiro, mídia, DaVinci): ferramentas sempre disponíveis.
-EXTRA_SCHEMAS = [*proactive.SCHEMAS, *web.SCHEMAS, *money.SCHEMAS, *media.SCHEMAS, *resolve.SCHEMAS, *claude_agent.SCHEMAS, *orbit.SCHEMAS, *hub.SCHEMAS, *winsys.SCHEMAS, *audio.SCHEMAS, *gamemode.SCHEMAS, *finder.SCHEMAS, *spotify.SCHEMAS, *clipboard.SCHEMAS, *links.SCHEMAS, *ideas.SCHEMAS, *delivery.SCHEMAS, *vault.SCHEMAS, *today.SCHEMAS, *sexta.SCHEMAS, *mobile.SCHEMAS, *agent.SCHEMAS, *meetings.SCHEMAS]
+EXTRA_SCHEMAS = [*proactive.SCHEMAS, *web.SCHEMAS, *money.SCHEMAS, *so_no_windows(media.SCHEMAS), *resolve.SCHEMAS, *claude_agent.SCHEMAS, *orbit.SCHEMAS, *hub.SCHEMAS, *so_no_windows(winsys.SCHEMAS), *so_no_windows(audio.SCHEMAS), *so_no_windows(gamemode.SCHEMAS), *finder.SCHEMAS, *spotify.SCHEMAS, *clipboard.SCHEMAS, *links.SCHEMAS, *ideas.SCHEMAS, *delivery.SCHEMAS, *vault.SCHEMAS, *today.SCHEMAS, *sexta.SCHEMAS, *mobile.SCHEMAS, *agent.SCHEMAS, *meetings.SCHEMAS]

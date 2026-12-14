@@ -8,18 +8,30 @@ const http = require('http');
 const fs = require('fs');
 const path = require('path');
 
-const ON = app.isPackaged || !!process.env.ORBIT_BETA;
+const MAC = process.platform === 'darwin';
+// No Mac não há Agendador de Tarefas ligando o bot: a ilha sempre cuida dele (instalada ou rodando da pasta).
+const ON = app.isPackaged || !!process.env.ORBIT_BETA || MAC;
 const PORT = 8790; // diferente do 8788 da versão de desenvolvimento, para as duas poderem rodar no mesmo PC
 
 function dataDir() { return path.join(app.getPath('userData'), 'dados'); }
 function core() { return app.isPackaged ? path.join(process.resourcesPath, 'core') : path.join(__dirname, '..'); }
-function pyDir() { return app.isPackaged ? path.join(process.resourcesPath, 'python') : path.join(__dirname, '..', '.venv', 'Scripts'); }
+function pyDir() {
+  if (MAC) return app.isPackaged ? path.join(process.resourcesPath, 'python', 'bin') : path.join(__dirname, '..', '.venv', 'bin');
+  return app.isPackaged ? path.join(process.resourcesPath, 'python') : path.join(__dirname, '..', '.venv', 'Scripts');
+}
+// Python com janela de console (testes, login do Google) e sem (o bot). No Mac é o mesmo.
+function py(gui) { return path.join(pyDir(), MAC ? 'python' : gui ? 'pythonw.exe' : 'python.exe'); }
 function configured() { return fs.existsSync(path.join(dataDir(), 'assistente.json')) && fs.existsSync(path.join(dataDir(), '.env')); }
 
 function env() {
   const py = pyDir();
   return { ...process.env, ORBIT_DATA_DIR: dataDir(), ORBIT_PORT: String(PORT), PYTHONIOENCODING: 'utf-8', PYTHONUTF8: '1',
-    PATH: [py, path.join(py, 'Scripts'), process.env.PATH].join(path.delimiter) }; // ffmpeg.exe mora junto do Python
+    PATH: [py, path.join(py, 'Scripts'), ...(MAC ? macPath() : []), process.env.PATH].join(path.delimiter) }; // ffmpeg.exe mora junto do Python
+}
+// Aberto pelo Finder, o app herda um PATH mínimo (/usr/bin:/bin): sem isso o bot não acha o claude, o ffmpeg nem o ollama.
+function macPath() {
+  const home = require('os').homedir();
+  return ['/opt/homebrew/bin', '/usr/local/bin', path.join(home, '.local', 'bin'), path.join(home, '.claude', 'local')];
 }
 
 // ---------- Bot ----------
@@ -29,7 +41,8 @@ function startBot() {
   if (bot) return;
   fs.mkdirSync(path.join(dataDir(), 'memoria'), { recursive: true });
   const log = fs.openSync(path.join(dataDir(), 'memoria', 'bot.log'), 'a');
-  bot = spawn(path.join(pyDir(), 'pythonw.exe'), ['-m', 'friday.bot'], { cwd: core(), env: env(), stdio: ['ignore', log, log], windowsHide: true });
+  // detached no Mac: o bot vira líder do próprio grupo de processos, e o grupo inteiro (com os filhos) cai junto no stopBot.
+  bot = spawn(py(true), ['-m', 'friday.bot'], { cwd: core(), env: env(), stdio: ['ignore', log, log], windowsHide: true, detached: MAC });
   bot.on('exit', (code) => {
     bot = null;
     if (stopping) return;
@@ -40,7 +53,10 @@ function startBot() {
   });
 }
 // Mata o bot e os filhos dele (reconhecimento de voz e medidor de som rodam em processos à parte).
-function killTree(p) { try { execFile('taskkill', ['/PID', String(p.pid), '/T', '/F'], { windowsHide: true }); } catch {} }
+function killTree(p) {
+  if (MAC) { try { process.kill(-p.pid, 'SIGTERM'); } catch { try { p.kill('SIGTERM'); } catch {} } return; }
+  try { execFile('taskkill', ['/PID', String(p.pid), '/T', '/F'], { windowsHide: true }); } catch {}
+}
 function stopBot() { stopping = true; if (bot) killTree(bot); }
 function restartBot() {
   crashes = [];
@@ -100,7 +116,7 @@ const TESTS = {
   },
   async voz({ voice }) { // fala uma frase com a voz escolhida, pelo próprio Python do pacote
     return new Promise((resolve) => {
-      execFile(path.join(pyDir(), 'python.exe'), ['-m', 'friday.voz_teste', voice, 'Oi! Esta é a minha voz.'],
+      execFile(py(false), ['-m', 'friday.voz_teste', voice, 'Oi! Esta é a minha voz.'],
         { cwd: core(), env: env(), timeout: 60000, windowsHide: true }, (err, out, errOut) => {
           resolve(err ? { ok: false, msg: 'Não consegui tocar a voz: ' + String(errOut || err.message).trim().split('\n').pop() } : { ok: true, msg: 'Tocou nas caixas de som.' });
         });
@@ -165,10 +181,10 @@ function setupIpc() {
     fs.mkdirSync(dataDir(), { recursive: true });
     fs.copyFileSync(r.filePaths[0], path.join(dataDir(), 'credentials.json'));
     return new Promise((resolve) => {
-      execFile(path.join(pyDir(), 'python.exe'), ['-m', 'friday.google_auth'], { cwd: core(), env: env(), timeout: 300000, windowsHide: true },
+      execFile(py(false), ['-m', 'friday.google_auth'], { cwd: core(), env: env(), timeout: 300000, windowsHide: true },
         (err, out, errOut) => resolve(err ? { ok: false, msg: 'O login não terminou: ' + String(errOut || err.message).trim().split('\n').pop() } : { ok: true, msg: 'Google conectado.' }));
     });
   });
 }
 
-module.exports = { ON, PORT, dataDir, configured, startBot, stopBot, restartBot, openSetup, setupIpc };
+module.exports = { ON, MAC, PORT, dataDir, configured, startBot, stopBot, restartBot, openSetup, setupIpc };

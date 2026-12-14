@@ -9,8 +9,11 @@ Ler o medidor do Windows (COM, IAudioMeterInformation) dentro do bot derrubava o
 import sys
 import time
 
-import comtypes
-from pycaw.pycaw import IAudioMeterInformation
+try:
+    import comtypes
+    from pycaw.pycaw import IAudioMeterInformation
+except ImportError:  # Mac: o áudio por programa é do Windows (Core Audio via pycaw)
+    comtypes = IAudioMeterInformation = None
 
 from .audio import _groups, _match
 

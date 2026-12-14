@@ -4,6 +4,7 @@ Serve para qualquer canal (Telegram, Alexa, voz): o texto vai para o Ctrl+V do P
 aparece também no histórico da aba Área de transferência.
 """
 import ctypes
+import sys
 import time
 from ctypes import wintypes
 
@@ -11,17 +12,22 @@ from .tools_common import fn
 
 _CF_UNICODETEXT = 13
 _GMEM_MOVEABLE = 0x0002
-_u32, _k32 = ctypes.windll.user32, ctypes.windll.kernel32
-_k32.GlobalAlloc.restype = wintypes.HGLOBAL
-_k32.GlobalAlloc.argtypes = [wintypes.UINT, ctypes.c_size_t]
-_k32.GlobalLock.restype = wintypes.LPVOID
-_k32.GlobalLock.argtypes = [wintypes.HGLOBAL]
-_k32.GlobalUnlock.argtypes = [wintypes.HGLOBAL]
-_u32.SetClipboardData.argtypes = [wintypes.UINT, wintypes.HANDLE]
-_u32.SetClipboardData.restype = wintypes.HANDLE
+if sys.platform == "win32":
+    _u32, _k32 = ctypes.windll.user32, ctypes.windll.kernel32
+    _k32.GlobalAlloc.restype = wintypes.HGLOBAL
+    _k32.GlobalAlloc.argtypes = [wintypes.UINT, ctypes.c_size_t]
+    _k32.GlobalLock.restype = wintypes.LPVOID
+    _k32.GlobalLock.argtypes = [wintypes.HGLOBAL]
+    _k32.GlobalUnlock.argtypes = [wintypes.HGLOBAL]
+    _u32.SetClipboardData.argtypes = [wintypes.UINT, wintypes.HANDLE]
+    _u32.SetClipboardData.restype = wintypes.HANDLE
 
 
 def _set(text: str) -> None:
+    if sys.platform == "darwin":  # Mac: o pbcopy do sistema
+        import subprocess
+        subprocess.run(["pbcopy"], input=text.encode("utf-8"), check=True, env={"LANG": "en_US.UTF-8"})
+        return
     data = ctypes.create_unicode_buffer(text)
     size = ctypes.sizeof(data)
     for _ in range(10):  # outro programa pode estar segurando a área de transferência por um instante
@@ -68,6 +74,9 @@ def open_link(url: str) -> str:
                                os.path.expandvars(r"%ProgramFiles(x86)%\Google\Chrome\Application\chrome.exe"),
                                os.path.expandvars(r"%LocalAppData%\Google\Chrome\Application\chrome.exe"))
                    if os.path.exists(p)), None)
+    if sys.platform == "darwin" and os.path.exists("/Applications/Google Chrome.app"):
+        subprocess.Popen(["open", "-a", "Google Chrome", url])
+        return f"Abri no Chrome do Mac: {url}"
     if chrome:
         subprocess.Popen([chrome, url], creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
         return f"Abri no Chrome do PC: {url}"

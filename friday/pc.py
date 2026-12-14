@@ -8,6 +8,8 @@ Regras de segurança (no código, não só no prompt):
 """
 import os
 import subprocess
+import sys
+import tempfile
 import time
 from pathlib import Path
 
@@ -21,7 +23,11 @@ HOME = Path.home()
 
 def _protected() -> list[Path]:
     paths = [Path(os.path.expandvars(p.strip())).expanduser() for p in config.PROTECTED_PATHS.split(";") if p.strip()]
-    system = [Path(os.environ.get("SystemRoot", r"C:\Windows")), Path(r"C:\Program Files"), Path(r"C:\Program Files (x86)")]
+    if sys.platform == "darwin":
+        system = [Path("/System"), Path("/Library"), Path("/Applications"), Path("/usr"), Path("/bin"), Path("/sbin"),
+                  HOME / "Library"]
+    else:
+        system = [Path(os.environ.get("SystemRoot", r"C:\Windows")), Path(r"C:\Program Files"), Path(r"C:\Program Files (x86)")]
     return [p.resolve() for p in paths + system]
 
 
@@ -42,7 +48,7 @@ def _human(n: float) -> str:
 
 def _resolve(path: str) -> Path:
     path = os.path.expandvars(path or str(HOME))
-    aliases = {"downloads": HOME / "Downloads", "temp": Path(os.environ.get("TEMP", "")), "desktop": HOME / "Desktop"}
+    aliases = {"downloads": HOME / "Downloads", "temp": Path(os.environ.get("TEMP") or tempfile.gettempdir()), "desktop": HOME / "Desktop"}
     return aliases.get(path.lower().strip(), Path(path).expanduser())
 
 
@@ -64,8 +70,11 @@ def _size(path: Path, deadline: float) -> int:
 def system_status() -> str:
     mem = psutil.virtual_memory()
     lines = [f"CPU: {psutil.cpu_percent(interval=0.5):.0f}%",
-             f"RAM: {_human(mem.used)} usados de {_human(mem.total)} ({mem.percent:.0f}%)"]
+             f"RAM: {_human(mem.total - mem.available)} em uso de {_human(mem.total)} ({mem.percent:.0f}%)"]
     for part in psutil.disk_partitions():
+        if sys.platform == "darwin" and part.mountpoint.startswith(("/System/Volumes/", "/Volumes/Recovery")) \
+                and part.mountpoint != "/System/Volumes/Data":
+            continue  # partições internas do macOS: repetem o mesmo disco
         try:
             u = psutil.disk_usage(part.mountpoint)
             lines.append(f"Disco {part.mountpoint} {_human(u.free)} livres de {_human(u.total)} ({u.percent:.0f}% usado)")
@@ -140,7 +149,7 @@ def cleanup_candidates() -> str:
     """Lugares típicos de lixo e quanto ocupam."""
     deadline = time.time() + 40
     spots = {
-        "Temporários do usuário (%TEMP%)": Path(os.environ.get("TEMP", "")),
+        "Temporários do usuário (%TEMP%)": Path(os.environ.get("TEMP") or tempfile.gettempdir()),
         "Temporários do Windows": Path(os.environ.get("SystemRoot", r"C:\Windows")) / "Temp",
         "Downloads": HOME / "Downloads",
         "Cache de modelos HuggingFace": HOME / ".cache" / "huggingface",
@@ -196,7 +205,7 @@ def delete_paths(paths: list[str]) -> str:
 
 def clean_temp() -> str:
     """Move o conteúdo de %TEMP% para a Lixeira (arquivos em uso são pulados)."""
-    temp = Path(os.environ.get("TEMP", ""))
+    temp = Path(os.environ.get("TEMP") or tempfile.gettempdir())
     moved = skipped = 0
     for e in temp.iterdir():
         try:
@@ -220,8 +229,9 @@ def kill_process(name: str) -> str:
 
 
 def run_command(command: str) -> str:
+    shell = ["/bin/zsh", "-lc", command] if sys.platform == "darwin" else ["powershell", "-NoProfile", "-Command", command]
     r = subprocess.run(
-        ["powershell", "-NoProfile", "-Command", command],
+        shell,
         capture_output=True, text=True, timeout=120, creationflags=subprocess.CREATE_NO_WINDOW,
     )
     out = (r.stdout + r.stderr).strip()

@@ -9,7 +9,7 @@ Orbit.register({
             <span class="ring idle" id="sx-orb" style="width:30px;height:30px"></span>
             <div style="min-width:0">
               <div class="title tint-text" id="sx-state">Pronta</div>
-              <div class="faint" id="sx-sub">Clique no microfone ou aperte Ctrl+Alt+F</div>
+              <div class="faint" id="sx-sub">${MAC_UI ? 'Clique no microfone para falar' : 'Clique no microfone ou aperte Ctrl+Alt+F'}</div>
             </div>
           </div>
           <button class="btn round primary tint" id="sx-talk" title="Falar">${icon('mic', 18)}</button>
@@ -64,7 +64,7 @@ Orbit.register({
     const titles = { idle: f.muted ? 'No mudo' : 'Pronta', listening: 'Ouvindo…', thinking: 'Pensando…', speaking: 'Falando' };
     this.$('#sx-state').textContent = f.online ? titles[f.state] : 'Fora do ar';
     this.$('#sx-sub').textContent = !f.online ? 'O bot não está rodando; o vigia reinicia em até 5 min'
-      : f.muted ? 'Atalho e voz no PC desligados. Telegram e Alexa seguem normais.' : 'Clique no microfone ou aperte Ctrl+Alt+F';
+      : f.muted ? 'Atalho e voz no PC desligados. Telegram e Alexa seguem normais.' : (MAC_UI ? 'Clique no microfone para falar' : 'Clique no microfone ou aperte Ctrl+Alt+F');
     this.$('#sx-mute').classList.toggle('on', f.muted);
     this.$('#sx-talk').disabled = f.muted || Orbit.game.on;
     if (Orbit.game.on) { this.$('#sx-state').textContent = 'Modo jogo'; this.$('#sx-sub').textContent = 'Não escuto nem falo pelo PC até o modo jogo desligar.'; }

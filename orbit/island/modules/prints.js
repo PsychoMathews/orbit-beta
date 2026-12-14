@@ -19,7 +19,7 @@ Orbit.register({
     box.querySelector('img').ondragstart = (e) => { e.preventDefault(); api.fileDrag(f.path); };
     box.onclick = (e) => {
       const b = e.target.closest('[data-s]'); if (!b) return; e.stopPropagation();
-      if (b.dataset.s === 'copy') { api.shotCopy(f.path); Orbit.banner('Copiado', 'Cole com Ctrl+V.', '', 1800); }
+      if (b.dataset.s === 'copy') { api.shotCopy(f.path); Orbit.banner('Copiado', MAC_UI ? 'Cole com ⌘V.' : 'Cole com Ctrl+V.', '', 1800); }
       else Orbit.open('prints');
     };
   },
@@ -36,7 +36,7 @@ Orbit.register({
   render() {
     if (!this.body) return;
     if (!this.shots.length) {
-      this.body.innerHTML = '<div class="empty" style="grid-column:1/-1">Nenhum print ainda. Tire um com Win+Shift+S ou PrtScn.</div>';
+      this.body.innerHTML = '<div class="empty" style="grid-column:1/-1">Nenhum print ainda. Tire um com ' + (MAC_UI ? '⌘⇧4 ou ⌘⇧5' : 'Win+Shift+S ou PrtScn') + '.</div>';
       return;
     }
     this.body.innerHTML = this.shots.map((f, i) => `<div class="shot" draggable="true" data-i="${i}" title="${esc(f.name)}">
@@ -47,7 +47,7 @@ Orbit.register({
     this.body.querySelectorAll('.shot').forEach((el) => {
       const f = this.shots[+el.dataset.i];
       el.onclick = (e) => {
-        if (e.target.closest('[data-copy]')) { api.shotCopy(f.path); Orbit.banner('Copiado', 'Cole com Ctrl+V.', '', 1800); return; }
+        if (e.target.closest('[data-copy]')) { api.shotCopy(f.path); Orbit.banner('Copiado', MAC_UI ? 'Cole com ⌘V.' : 'Cole com Ctrl+V.', '', 1800); return; }
         if (e.target.closest('[data-show]')) { api.fileShow(f.path); return; }
         api.fileOpen(f.path);
       };

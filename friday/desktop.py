@@ -9,12 +9,19 @@ import io
 import logging
 import subprocess
 import re
+import sys
 import threading
 import time
 import wave
-import winsound
+try:
+    import winsound
+except ImportError:  # Mac: só existe no Windows
+    winsound = None
 
-import keyboard
+try:
+    import keyboard
+except ImportError:  # Mac: só existe no Windows
+    keyboard = None
 import numpy as np
 import sounddevice as sd
 
@@ -60,7 +67,8 @@ def start(loop: asyncio.AbstractEventLoop, send_to_telegram) -> None:
     # Espera a voz própria carregar antes, senão as frases ficavam guardadas com a voz de reserva.
     threading.Thread(target=lambda: (voice.esperar_voz(), [_phrase(p, loop) for p in phrases.WORKING]),
                      daemon=True, name="frases").start()
-    threading.Thread(target=_hotkey_thread, args=(config.HOTKEY, on_hotkey), daemon=True, name="atalho").start()
+    if sys.platform == "win32":  # no Mac o atalho é registrado pela ilha (Electron) e chega por /orbit/trigger
+        threading.Thread(target=_hotkey_thread, args=(config.HOTKEY, on_hotkey), daemon=True, name="atalho").start()
 
 
 def _hotkey_thread(spec: str, callback) -> None:
@@ -116,10 +124,10 @@ def _conversation(loop, send_to_telegram) -> None:
             orbit.state("listening")
             # Carrega o reconhecimento de voz enquanto você fala (na placa ele sai depois de 10 min parado).
             threading.Thread(target=voice.preload_whisper, daemon=True).start()
-            winsound.Beep(880, 120)
+            _beep(880, 120)
             audio = _record()
             orbit.state("thinking")
-            winsound.Beep(440, 120)
+            _beep(440, 120)
             if audio.size < RATE * 0.4:
                 if not follow:  # na resposta a uma pergunta, silêncio só encerra
                     _didnt_hear("não detectei voz")
@@ -160,7 +168,7 @@ def _conversation(loop, send_to_telegram) -> None:
     except Exception:
         log.exception("Erro na conversa pelo PC")
         orbit.publish("notify", text="Deu erro na conversa", kind="error")
-        winsound.Beep(220, 400)
+        _beep(220, 400)
     finally:
         _busy.clear()
         orbit.state("idle")
@@ -180,7 +188,7 @@ def _mic_index() -> int | None:
 def _didnt_hear(reason: str) -> None:
     log.info("Nada para responder: %s", reason)
     for _ in range(2):  # dois bipes graves curtos = não ouvi
-        winsound.Beep(330, 120)
+        _beep(330, 120)
         time.sleep(0.08)
 
 
@@ -251,6 +259,16 @@ def _play_working(loop, answered: threading.Event) -> None:
         log.exception("Não consegui tocar o 'estou procurando'")
 
 
+def _beep(freq: int, ms: int) -> None:
+    """Bipe do atalho de voz: no Windows, o do sistema; no Mac, um seno curto tocado pelo sounddevice."""
+    if winsound:
+        winsound.Beep(freq, ms)
+        return
+    t = np.arange(int(24000 * ms / 1000)) / 24000
+    sd.play((0.25 * np.sin(2 * np.pi * freq * t)).astype(np.float32), 24000)
+    sd.wait()
+
+
 _play_lock = threading.Lock()  # um áudio por vez: dois ao mesmo tempo se cortavam
 
 
@@ -275,7 +293,11 @@ def _play(ogg: bytes) -> None:
         done = threading.Event()
         threading.Thread(target=_wave_levels, args=(samples, done), daemon=True).start()
         try:
-            winsound.PlaySound(wav.getvalue(), winsound.SND_MEMORY | winsound.SND_NODEFAULT)
+            if winsound:
+                winsound.PlaySound(wav.getvalue(), winsound.SND_MEMORY | winsound.SND_NODEFAULT)
+            else:  # Mac: toca pelo Core Audio (sounddevice)
+                sd.play(samples, 24000)
+                sd.wait()
         finally:
             done.set()
             orbit.state(previous if previous != "speaking" else "idle")

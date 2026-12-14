@@ -58,7 +58,7 @@ def _conversation(history, text: str, note: str) -> str:
 
 def _mcp(with_google: bool) -> dict:
     return {"mcpServers": {"friday": {
-        "command": str(Path(sys.executable).with_name("python.exe")), "args": ["-m", "friday.mcp_server"],
+        "command": str(Path(sys.executable).with_name("python.exe")) if sys.platform == "win32" else sys.executable, "args": ["-m", "friday.mcp_server"],
         "env": {"FRIDAY_TOOL_URL": f"http://127.0.0.1:{orbit.PORT}/orbit/tool", "FRIDAY_TOOL_TOKEN": orbit.TOOL_TOKEN,
                 "FRIDAY_TOOLS_FILE": str(_schemas(with_google)), "PYTHONPATH": str(Path(__file__).parent.parent)},
     }}}

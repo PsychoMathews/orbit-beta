@@ -6,10 +6,13 @@ aplicativo" das Configurações (IAudioPolicyConfigFactory, Windows 10 21H2 ou m
 import ctypes
 from ctypes import wintypes
 
-import comtypes
-from pycaw.pycaw import AudioUtilities
+try:
+    import comtypes
+    from pycaw.pycaw import AudioUtilities
+except ImportError:  # Mac: o áudio por programa é do Windows (Core Audio via pycaw)
+    comtypes = AudioUtilities = None
 
-_combase = ctypes.windll.combase
+_combase = ctypes.windll.combase if hasattr(ctypes, "windll") else None
 _RENDER_IF = "{e6327cad-dcec-4949-ae8a-991e976a79d2}"  # interface de dispositivo de saída (MMDEVAPI)
 _CAPTURE_IF = "{2eef81be-33fa-4800-9670-1cd474972c3f}"
 
