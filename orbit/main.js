@@ -9,8 +9,6 @@ const { execFile } = require('child_process');
 const { MODULES, DEFAULTS, names, assist } = require('./shared/catalog');
 const MAC = process.platform === 'darwin';
 
-// Tela 3D (holograma): mesmo executável, processo próprio com a placa de vídeo ligada (ver sexta/janela.js).
-if (process.argv.includes('--sexta')) { require('./sexta/janela'); return; }
 
 // Programa instalado (ou ORBIT_BETA=1): pasta e porta próprias, e o Orbit liga o bot sozinho (beta.js).
 const beta = require('./beta');
@@ -187,15 +185,6 @@ function createIsland() {
   setInterval(() => { if (island && !island.isDestroyed()) island.moveTop(); }, 5000);
 }
 
-// Abre a tela 3D (ou traz para a frente, se já está aberta: o processo dela tem trava de instância única).
-function openSexta() {
-  const args = app.isPackaged ? ['--sexta'] : [app.getAppPath(), '--sexta'];
-  const { spawn } = require('child_process');
-  const p = spawn(process.execPath, args, { detached: true, stdio: 'ignore', env: { ...process.env, ORBIT_PORT: String(PORT) } });
-  p.on('error', (e) => olog('Tela 3D não abriu:', e.message));
-  p.unref();
-}
-
 function openSettings(page) {
   // As Configurações abrem dentro do painel da ilha (aba da engrenagem). A janela à parte fica só de reserva.
   if (island && !island.isDestroyed()) { island.webContents.send('open-config', page || ''); return; }
@@ -235,7 +224,6 @@ function menuTemplate() {
     { label: muted ? 'Tirar do mudo' : 'Mudo', click: () => bridgePost('/orbit/mute') },
     { label: status.game ? '🎮 Desligar modo jogo' : '🎮 Modo jogo', click: () => bridgePost('/orbit/gamemode', { on: !status.game }) },
     { type: 'separator' },
-    { label: 'Tela 3D (holograma)', click: () => openSexta() },
     { label: 'Configurações', click: () => openSettings() },
     ...(beta.ON ? [{ label: 'Refazer configuração', click: () => beta.openSetup() }] : []),
     { label: 'Recarregar a ilha', click: () => island && island.reload() },
@@ -910,7 +898,6 @@ function micShortcut() {
 }
 ipcMain.on('menu', () => Menu.buildFromTemplate(menuTemplate()).popup({ window: island }));
 ipcMain.on('open-settings', (_e, page) => openSettings(page));
-ipcMain.on('open-sexta', () => openSexta());
 ipcMain.on('open-url', (_e, url) => { if (/^https:\/\//.test(url)) shell.openExternal(url); });
 ipcMain.handle('bridge', (_e, method, p, body) => (p.startsWith('/orbit/') ? bridge(method, p, body) : null));
 ipcMain.handle('status', () => status);

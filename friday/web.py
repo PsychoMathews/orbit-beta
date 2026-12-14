@@ -129,14 +129,13 @@ def _geocode(place: str) -> str:
 
 
 def traffic(destination: str, origin: str = "casa", via: str = "") -> str:
-    """Tempo de carro agora, com o trânsito real, pela TomTom (grátis, sem cartão). O mesmo cálculo do trajeto da
-    tela 3D (busca do destino com preferência pela região da origem: "Paulista" é a de São Paulo), com as regiões
-    pelo caminho e os trechos lentos; a tela abre o trajeto com a apresentação em voo. A TomTom devolve também as
-    alternativas (como o Waze); via = "Ayrton Senna" escolhe a rota por essa via."""
+    """Tempo de carro agora, com o trânsito real, pela TomTom (grátis, sem cartão). A busca do destino prefere a
+    região da origem ("Paulista" é a de São Paulo). Traz os trechos lentos e as alternativas (como o Waze);
+    via = "Ayrton Senna" escolhe a rota por essa via."""
     if not config.TOMTOM_API_KEY:
         return "Trânsito indisponível: falta a chave da TomTom. Use web_search se for importante."
-    from . import sexta
-    r = sexta._rota(destination, origin, via)
+    from . import trajeto
+    r = trajeto.rota(destination, origin, via)
     if "erro" in r:
         return f"Não consegui calcular a rota de {origin} até {destination}."
     km = str(round(r["comprimento_m"] / 1000, 1)).replace(".", ",")
@@ -148,9 +147,6 @@ def traffic(destination: str, origin: str = "casa", via: str = "") -> str:
     outras = [a for a in r.get("alternativas", []) if a["i"] != r.get("alternativa")]
     if outras:
         texto += " Outras rotas: " + "; ".join(f"pela {a['nome']} {a['min_agora']} min ({str(a['km']).replace('.', ',')} km)" for a in outras) + "."
-    regioes = [x[0] for x in r.get("regioes", [])]
-    if regioes:
-        texto += " Passa por " + (", ".join(regioes[:-1]) + " e " + regioes[-1] if len(regioes) > 1 else regioes[0]) + "."
     lentos = [l for l in r.get("lentos", []) if l.get("atraso_min")]
     if lentos:
         pior = max(lentos, key=lambda l: l["atraso_min"])
@@ -158,7 +154,7 @@ def traffic(destination: str, origin: str = "casa", via: str = "") -> str:
                   f" ({str(pior['km']).replace('.', ',')} km parados).")
     else:
         texto += " Sem lentidão no caminho agora."
-    return texto + " A tela 3D mostra o trajeto com a apresentação em voo."
+    return texto
 
 
 TOOLS = {"web_search": web_search, "read_page": read_page, "weather": weather, "currency": currency, "traffic": traffic}

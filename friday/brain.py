@@ -542,13 +542,10 @@ TOOL_GROUPS = {
                 ["cleanup_scan", "cleanup_run", "alerts_set", "autoclean_set"]),
     "resolve": (r"davinci|resolve|render|projeto|backup",
                 ["resolve_status", "resolve_start_render", "create_project_folders", "backup_folder"]),
-    # tela 3D: marcar e tirar lugares do mapa da cidade ("marca a Paulista", "tira o pin", "mostra no mapa")
-    "mapa": (r"\bmapa\b|\bmarca(r|dor)?\b|\bpins?\b|\btela 3d\b|\bholograma|\bdesmarca|\btira .* do mapa|\bzoom\b|\bafast|\baproxim|\bvis[aã]o geral\b|\bc[âa]mera\b|\bmostra (a|o) (zona|cidade|centro|norte|sul|leste|oeste)\b",
-             ["map_mark", "map_unmark", "map_view", "traffic"]),
-    # saúde: ele conta peso, altura, exame, noite de sono (vai para o Saúde.md e para o perfil da tela 3D)
+    # saúde: ele conta peso, altura, exame, noite de sono (vai para o Saúde.md do cofre)
     "saude": (r"\bpes(o|ei)\b|\baltura\b|\bexame|\btestosterona|\bglicose|\bcolesterol|\bgordura\b|\bbioimped|\bdormi|\bsono\b|\bmassa muscular",
               ["health_record"]),
-    # treino: ele conta que treinou (grupo, exercícios, séries, cargas) -> Treinos.md, cores de recuperação do avatar e força no perfil
+    # treino: ele conta que treinou (grupo, exercícios, séries, cargas) -> Treinos.md do cofre
     "treino": (r"\btrein|\bacademia|\bmalh|\bsupino|\bagach|\bremada|\bpuxada|\brosca|\bs[ée]ries?\b|\brepeti[cç]|\bcarga|"
                r"\bquilos?\b|\bkg\b|\bpeito\b|\bcostas\b|\bb[ií]ceps|\btr[ií]ceps|\bperna|\bombro|\bgl[uú]teo|\bpanturrilha",
                ["workout_log"]),

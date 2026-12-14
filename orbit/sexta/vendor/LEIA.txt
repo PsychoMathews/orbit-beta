@@ -1,6 +1,0 @@
-three.js r170 (MIT, LICENSE-three.txt), copiado de node_modules/three@0.170.0:
-- build/three.module.min.js
-- examples/jsm/loaders/GLTFLoader.js, DRACOLoader.js, examples/jsm/utils/BufferGeometryUtils.js
-  (única mudança: o import de 'three' aponta para ../../three.module.min.js, para não precisar de import map, que a CSP bloquearia)
-- examples/jsm/libs/draco/gltf/ (decodificador Draco em wasm)
-Local de propósito: o app abre sem internet e sem CDN.

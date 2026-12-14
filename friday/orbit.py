@@ -50,7 +50,7 @@ def muted() -> bool:
 
 
 def publish(event_type: str, **data) -> None:
-    """event_type: state | level | notify | heard | reply | mute | show | timer | sexta (cena da tela holográfica)."""
+    """event_type: state | level | notify | heard | reply | mute | show | timer."""
     if event_type == "state":
         _state["state"] = data["state"]
     event = {"type": event_type, "t": time.time(), **data}
@@ -328,149 +328,6 @@ async def agenda(request: web.Request) -> web.Response:
             cached = cached or (0.0, [])
     done = _done()
     return web.json_response({"connected": True, "events": [{**e, "done": e.get("id") in done} for e in cached[1]]})
-
-
-async def sexta_treino(request: web.Request) -> web.Response:
-    """Treino do dia para a tela 3D do Orbit (linha "Treino: ..." do dia na Rotina.md), a recuperação de cada grupo
-    muscular e os últimos 7 dias do Treinos.md. ?hoje=aaaa-mm-dd simula outra data (para ver as cores mudarem)."""
-    from . import sexta
-    try:
-        hoje = date.fromisoformat(request.query["hoje"]) if request.query.get("hoje") else None
-    except ValueError:
-        hoje = None
-    return web.json_response(await asyncio.to_thread(sexta.treino, None, hoje))
-
-
-async def sexta_eu(request: web.Request) -> web.Response:
-    """Painel "sobre mim" da tela 3D: rotina, lembretes, treino, gastos, metas, saúde, projetos e observações."""
-    from . import sexta
-    return web.json_response(await asyncio.to_thread(sexta.eu))
-
-
-async def sexta_noticias(request: web.Request) -> web.Response:
-    """Manchetes para a tela 3D (?tema=; sem tema, as principais do dia; "para você": pelo perfil e pelo 👍/👎)."""
-    from . import sexta
-    tema = request.query.get("tema", "")
-    return _grande(await asyncio.to_thread(sexta.para_voce if tema == "para você" else sexta.noticias, *([] if tema == "para você" else [tema])))
-
-
-async def sexta_gosto(request: web.Request) -> web.Response:
-    """👍/👎 numa notícia (ajusta os pesos do "Para você")."""
-    from . import sexta
-    b = await request.json()
-    return web.json_response(await asyncio.to_thread(sexta.gosto, str(b.get("link", "")), str(b.get("tema", "")), str(b.get("fonte", "")), bool(b.get("gostou"))))
-
-
-async def sexta_mercado(request: web.Request) -> web.Response:
-    """Bitcoin, dólar, euro e Ibovespa para a faixa de mercado das notícias."""
-    from . import sexta
-    return web.json_response(await asyncio.to_thread(sexta.mercado))
-
-
-def _grande(dados) -> web.Response:
-    """Resposta JSON grande (mapas): comprimida quando quem pede aceita (navegador, celular)."""
-    r = web.json_response(dados)
-    r.enable_compression()
-    return r
-
-
-async def sexta_transito(request: web.Request) -> web.Response:
-    """Mapa do trânsito da cidade para a tela 3D: ocorrências da TomTom sobre as vias principais de SP."""
-    from . import sexta
-    return _grande(await asyncio.to_thread(sexta.transito, request.query.get("leve") == "1"))
-
-
-async def sexta_materia(request: web.Request) -> web.Response:
-    """Uma matéria para ler dentro da tela 3D (?url=), só sites públicos."""
-    from . import sexta
-    return web.json_response(await asyncio.to_thread(sexta.materia, request.query.get("url", "")))
-
-
-async def sexta_marcas(request: web.Request) -> web.Response:
-    """Pílula da tela: {"remover": nome} tira a marca do mapa e do histórico."""
-    from . import sexta
-    b = await request.json()
-    return web.json_response({"ok": True, "texto": await asyncio.to_thread(sexta.remover_marca, str(b.get("remover", "")))})
-
-
-async def sexta_vias(request: web.Request) -> web.Response:
-    """Menu "Vias" do mapa: as avenidas e rodovias principais que existem na base (ou pede o download)."""
-    from . import sexta
-    return web.json_response(await asyncio.to_thread(sexta.vias_principais))
-
-
-async def sexta_via(request: web.Request) -> web.Response:
-    """Traços de uma via principal (?nome=), em metros da Sé."""
-    from . import sexta
-    return _grande(await asyncio.to_thread(sexta.via, request.query.get("nome", "")))
-
-
-async def sexta_lugares(request: web.Request) -> web.Response:
-    """Casa, trabalho, onde ele está e as marcas dela, em metros da Sé, para os pins do mapa da cidade."""
-    from . import sexta
-    return web.json_response(await asyncio.to_thread(sexta.lugares))
-
-
-async def sexta_ladrilho(request: web.Request) -> web.Response:
-    """Um ladrilho do mapa (~2 km, ?k=a_b) com prédios e ruas em metros da Sé, para o detalhe de perto do trânsito."""
-    from . import sexta
-    try:
-        a, b = (int(v) for v in request.query.get("k", "").split("_"))
-    except ValueError:
-        return web.json_response({"erro": "ladrilho inválido"}, status=400)
-    return _grande(await asyncio.to_thread(sexta.ladrilho, a, b, request.query.get("leve") == "1"))
-
-
-async def sexta_zona(request: web.Request) -> web.Response:
-    """Maquete de uma zona de SP (quadras com altura média), para o 3D por região do mapa."""
-    from . import sexta
-    return _grande(await asyncio.to_thread(sexta.zona, request.query.get("nome", "centro"), request.query.get("leve") == "1"))
-
-
-async def sexta_massa(request: web.Request) -> web.Response:
-    """Maquete da cidade inteira (quarteirões com altura média) para o 3D do mapa."""
-    from . import sexta
-    return _grande(await asyncio.to_thread(sexta.massa_cidade, request.query.get("leve") == "1"))
-
-
-async def sexta_zonas(request: web.Request) -> web.Response:
-    """Contornos das zonas de SP (divisas dos distritos), para destacar a zona escolhida no mapa."""
-    from . import sexta
-    try:
-        return _grande(await asyncio.to_thread(sexta.zonas_contorno))
-    except Exception as e:
-        return web.json_response({"erro": str(e)}, status=502)
-
-
-async def sexta_relevo(request: web.Request) -> web.Response:
-    """Grade de altura do terreno de SP (filtro de relevo do mapa)."""
-    from . import sexta
-    try:
-        return web.json_response(await asyncio.to_thread(sexta.relevo))
-    except Exception as e:
-        return web.json_response({"erro": str(e)}, status=502)
-
-
-async def sexta_musica(request: web.Request) -> web.Response:
-    """O que toca agora para a tela 3D: Spotify (capa grande) se conectado, senão o player do Windows."""
-    from . import sexta
-    try:
-        return web.json_response(await asyncio.wait_for(asyncio.to_thread(sexta.musica), 8))
-    except asyncio.TimeoutError:
-        return web.json_response({"titulo": "", "tocando": False})
-
-
-async def sexta_rota(request: web.Request) -> web.Response:
-    """Trajeto com trânsito para a tela 3D do Orbit. ?destino=&origem= (nomes salvos, endereço ou lat,lon);
-    ?via=Ayrton Senna escolhe a rota por essa via; ?alternativa=1 a 2ª rota da TomTom."""
-    from . import sexta
-    o, d = sexta.trajeto_padrao()
-    q = request.query
-    try:
-        alt = int(q.get("alternativa") or 0)
-    except ValueError:
-        alt = 0
-    return _grande(await asyncio.to_thread(sexta.rota, q.get("destino") or d, q.get("origem") or o, q.get("leve") == "1", q.get("via", ""), alt))
 
 
 async def agenda_done(request: web.Request) -> web.Response:
@@ -901,24 +758,6 @@ async def start(send_to_telegram=None) -> None:
     app.router.add_post("/orbit/media/{action}", media_post)
     app.router.add_get("/orbit/agenda", agenda)
     app.router.add_post("/orbit/agenda/done", agenda_done)
-    app.router.add_get("/orbit/sexta/treino", sexta_treino)
-    app.router.add_get("/orbit/sexta/rota", sexta_rota)
-    app.router.add_get("/orbit/sexta/musica", sexta_musica)
-    app.router.add_get("/orbit/sexta/eu", sexta_eu)
-    app.router.add_get("/orbit/sexta/noticias", sexta_noticias)
-    app.router.add_post("/orbit/sexta/gosto", sexta_gosto)
-    app.router.add_get("/orbit/sexta/mercado", sexta_mercado)
-    app.router.add_get("/orbit/sexta/transito", sexta_transito)
-    app.router.add_get("/orbit/sexta/materia", sexta_materia)
-    app.router.add_get("/orbit/sexta/lugares", sexta_lugares)
-    app.router.add_get("/orbit/sexta/vias", sexta_vias)
-    app.router.add_get("/orbit/sexta/via", sexta_via)
-    app.router.add_post("/orbit/sexta/marcas", sexta_marcas)
-    app.router.add_get("/orbit/sexta/ladrilho", sexta_ladrilho)
-    app.router.add_get("/orbit/sexta/relevo", sexta_relevo)
-    app.router.add_get("/orbit/sexta/zona", sexta_zona)
-    app.router.add_get("/orbit/sexta/massa", sexta_massa)
-    app.router.add_get("/orbit/sexta/zonas", sexta_zonas)
     app.router.add_get("/orbit/reminders", reminders)
     app.router.add_get("/orbit/resolve", resolve_info)
     app.router.add_get("/orbit/timers", timers_get)
