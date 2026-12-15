@@ -105,8 +105,9 @@ Orbit.register({
     }).join('');
     return j.posNomes.length ? `<span class="mpos ellipsis">${esc(j.posNomes.map((n) => n.split(' ')[0]).join(', '))}</span>` : '<span class="mplus">+</span>';
   },
-  // O DaVinci de quem disse estar neste vídeo.
-  live(j) {
+  // O DaVinci de quem disse estar neste vídeo. (Não pode se chamar `live`: esse nome é o gancho que a ilha fechada
+  // chama em todo módulo para saber o que mostrar.)
+  aoVivo(j) {
     const d = this.data, out = [];
     for (const id of j.editores) {
       const g = d.gente[id];
@@ -130,7 +131,7 @@ Orbit.register({
       ? `<button class="mcell fill${d.editar ? '' : ' ro'}${sel('status')}" data-pop="status" data-job="${id}" style="--c:${j.status.cor}" title="Status no quadro geral${d.editar ? ': clique para trocar' : ' (só leitura)'}">${esc(j.status.nome)}</button>`
       : `<span class="mcell fill none ro" title="${j.fora ? 'Este vídeo já saiu dos jobs em aberto do quadro geral' : 'Sem status no quadro geral'}">${j.fora ? 'fechado' : ''}</span>`;
     const tarde = j.prazo && j.prazo < hoje;
-    const sub = this.live(j) || (j.caminho.length ? `<span class="msub ellipsis">${esc(j.caminho.join(' › '))}</span>` : '');
+    const sub = this.aoVivo(j) || (j.caminho.length ? `<span class="msub ellipsis">${esc(j.caminho.join(' › '))}</span>` : '');
     return `<div class="mrow${cur ? ' cur' : ''}" style="--g:${cor}">
       <span class="mcell go">${go}</span>
       <span class="mcell name"><span class="mname ellipsis" data-open="${esc(j.url)}" title="Abrir no Monday">${esc(j.nome)}</span>${sub}</span>

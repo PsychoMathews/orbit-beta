@@ -197,7 +197,8 @@ function liveActivity() {
   let best = null;
   for (const id of Orbit.order()) {
     const m = Orbit.modules[id];
-    const live = m.live && m.live();
+    let live = null;
+    try { live = m.live && m.live(); } catch (e) { console.error('live de ' + id + ': ' + e.message); } // um módulo com defeito não derruba a ilha
     if (live && (!best || (live.priority || 0) > (best.priority || 0))) best = { ...live, id };
   }
   return best;
