@@ -144,6 +144,64 @@ const TEAM_OPTS = [
   { section: 'team', kind: 'teamStatus' },
 ];
 
+// ---------- Monday ----------
+// Tudo aqui conversa direto com o bot (o token não passa pelas opções do Orbit nem volta para a tela).
+const mondayUi = { note: '', busy: false, typing: false };
+async function mondayDo(acao, body) {
+  mondayUi.busy = true; mondayUi.note = '';
+  const r = await window.orbit.post('/orbit/monday/' + acao, body).catch(() => null);
+  mondayUi.busy = false;
+  mondayUi.note = !r ? 'O assistente está fora do ar.' : (r.erro || '');
+  renderMonday();
+  return r && !r.erro;
+}
+async function renderMonday() {
+  const box = document.getElementById('monday-opts');
+  if (!box || mondayUi.typing) return;
+  const s = await window.orbit.get('/orbit/monday').catch(() => null);
+  const h = (v) => String(v == null ? '' : v).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+  if (!s) { box.innerHTML = '<div class="opt"><div><b>Monday</b><span>O assistente está fora do ar.</span></div></div>'; return; }
+  const quadro = (q, vazio) => !q ? vazio : `${q.nome ? h(q.nome) + ' · ' : ''}quadro ${h(q.id)}${q.daEquipe ? ' (combinado pela equipe)' : ''}`;
+  const conta = s.conectado
+    ? `<div class="opt"><div><b>Conta</b><span>Conectado como ${h(s.eu.nome)}.</span></div><span class="pill ok">Conectado</span><button class="btn" id="mo-off">Desconectar</button></div>`
+    : `<div class="opt" style="flex-wrap:wrap"><div style="flex:1 1 100%"><b>Conta</b><span>No Monday, clique na sua foto › Desenvolvedores (Developers) › Meus tokens de acesso (My access tokens), copie o token e cole aqui.</span></div>
+        <input type="password" class="field" id="mo-token" placeholder="Token do Monday" autocomplete="off" spellcheck="false" style="flex:1;min-width:200px"><button class="btn" id="mo-on">Conectar</button></div>`;
+  const campos = !s.conectado ? '' : `
+    <div class="opt"><div><b>Quadro geral de jobs</b><span>${quadro(s.geral, 'Cole o link do quadro (ou o número).')}</span></div>
+      <input type="text" class="field" id="mo-geral" placeholder="Link ou número" value="${s.geral && !s.geral.daEquipe ? h(s.geral.id) : ''}" style="width:170px" autocomplete="off" spellcheck="false"></div>
+    <div class="opt"><div><b>Quadro da ilha</b><span>${quadro(s.ilha, 'Ainda não existe. O Orbit cria para você, privado e já com as etapas, ou cole o link de um que já exista.')}</span></div>
+      ${s.ilha ? '' : '<button class="btn" id="mo-criar">Criar agora</button>'}
+      <input type="text" class="field" id="mo-ilha" placeholder="Link ou número" value="${s.ilha && !s.ilha.daEquipe ? h(s.ilha.id) : ''}" style="width:170px" autocomplete="off" spellcheck="false"></div>
+    <div class="opt"><div><b>Acompanhar o DaVinci</b><span>No vídeo que você começou (▶), a etapa segue a página do Resolve: Edit vira Editando, Color vira Colorindo, Fairlight vira Áudio e o render vira Renderizando. Só troca depois de uns minutos na página e nunca mexe num vídeo já enviado.</span></div>
+      <label class="switch"><input type="checkbox" id="mo-auto" ${s.auto ? 'checked' : ''}><i></i></label></div>
+    <div class="opt"><div><b>Editar o quadro geral</b><span>Desligado, o quadro geral é só leitura. Ligado, a célula de Status vira editável e a ilha avisa o quadro: começar um vídeo põe “Em andamento” e “Pronta para revisar” põe “Revisão interna”. Sai no seu nome, para toda a produtora.</span></div>
+      <label class="switch"><input type="checkbox" id="mo-editar" ${s.editar ? 'checked' : ''}><i></i></label></div>
+    <div class="opt"><div><b>Conta compartilhada</b><span>O nome, no Monday, da conta que é de todo mundo (se houver). Vídeo só com ela na pós conta como “sem editor”. Vale para a equipe toda.</span></div>
+      <input type="text" class="field" id="mo-comp" placeholder="Nome da conta" value="${h(s.compartilhada || '')}" style="width:170px" autocomplete="off" spellcheck="false"></div>
+    <div class="opt"><div><b>Etapas da ilha</b><span>${s.etapas.map((e) => `<i style="font-style:normal;white-space:nowrap"><i style="display:inline-block;width:7px;height:7px;border-radius:50%;background:${h(e.cor)};margin-right:5px"></i>${h(e.nome)}</i>`).join(' &nbsp; ')}</span></div></div>`;
+  const aviso = mondayUi.note || s.erro;
+  box.innerHTML = conta + campos + (aviso ? `<div class="opt"><div><b>Atenção</b><span style="color:var(--warn, #ffb020)">${h(aviso)}</span></div></div>` : '')
+    + (mondayUi.busy ? '<div class="opt"><div><span>Falando com o Monday…</span></div></div>' : '');
+  const $ = (id) => document.getElementById(id);
+  for (const i of box.querySelectorAll('input.field')) {
+    i.onfocus = () => { mondayUi.typing = true; };
+    i.onblur = () => { mondayUi.typing = false; };
+    i.onkeydown = (e) => { if (e.key === 'Enter') i.blur(); };
+  }
+  if ($('mo-on')) {
+    const entrar = async () => { const t = $('mo-token').value.trim(); if (!t) return; $('mo-token').value = ''; mondayUi.typing = false; await mondayDo('conectar', { token: t }); };
+    $('mo-on').onclick = entrar;
+    $('mo-token').onkeydown = (e) => { if (e.key === 'Enter') entrar(); };
+  }
+  if ($('mo-off')) $('mo-off').onclick = () => mondayDo('desconectar');
+  if ($('mo-geral')) $('mo-geral').onchange = () => { mondayUi.typing = false; mondayDo('config', { geral: $('mo-geral').value }); };
+  if ($('mo-ilha')) $('mo-ilha').onchange = () => { mondayUi.typing = false; mondayDo('config', { ilha: $('mo-ilha').value }); };
+  if ($('mo-auto')) $('mo-auto').onchange = () => mondayDo('config', { auto: $('mo-auto').checked });
+  if ($('mo-editar')) $('mo-editar').onchange = () => mondayDo('config', { editar: $('mo-editar').checked });
+  if ($('mo-comp')) $('mo-comp').onchange = () => { mondayUi.typing = false; mondayDo('config', { compartilhada: $('mo-comp').value }); };
+  if ($('mo-criar')) $('mo-criar').onclick = () => { $('mo-criar').disabled = true; $('mo-criar').textContent = 'Criando…'; mondayDo('criar-ilha', {}); };
+}
+
 function renderOpts(boxId, opts) {
   const box = document.getElementById(boxId);
   box.innerHTML = '';
@@ -231,10 +289,10 @@ function render() {
   rs.setProperty('--orb1', c.orbC1);
   rs.setProperty('--accent', c.orbC1); // chaves, abas e destaques na cor da assistente
   rs.setProperty('--orb-ring', c.orbMode === 'solid' ? c.orbC1 : `conic-gradient(${c.orbC1}, ${c.orbC2}, ${c.orbC3}, ${c.orbC1})`);
-  renderFeatures(); renderOpts('island-opts', ISLAND); renderOpts('friday-opts', ASSIST_OPTS); renderOpts('team-opts', TEAM_OPTS); renderPerms(); }
+  renderFeatures(); renderOpts('island-opts', ISLAND); renderOpts('friday-opts', ASSIST_OPTS); renderOpts('team-opts', TEAM_OPTS); renderMonday(); renderPerms(); }
 
 document.getElementById('reset').onclick = () => window.orbit.configReset();
-window.orbit.onConfig((c) => { cfg = c; if (!document.activeElement || !['range', 'color', 'text'].includes(document.activeElement.type)) render(); });
+window.orbit.onConfig((c) => { cfg = c; if (!document.activeElement || !['range', 'color', 'text', 'password'].includes(document.activeElement.type)) render(); });
 window.orbit.configGet().then(({ config }) => { cfg = config; render(); });
 window.orbit.status().then((st) => { if (st && st.assistente) window.ORBIT_SET_ASSIST(st.assistente); });
 

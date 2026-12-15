@@ -6,6 +6,7 @@ Não há servidor novo nem internet: basta todo mundo enxergar a mesma pasta (o 
 - Só publica quem preencheu a sigla em Configurações > Equipe e deixou o compartilhamento ligado. A aba DaVinci e
   a aba Equipe mostram, à vista, que o status está sendo compartilhado: nada aqui é escondido de quem é observado.
 - O que vai no arquivo: sigla, nome, projeto, timeline, página do Resolve, render em andamento e estado da licença.
+  Quem conectou o Monday também publica em qual vídeo disse estar (`monday.py`).
   Nada de teclas, telas, arquivos ou tempo parado.
 - A gravação é atômica (arquivo temporário + troca de nome), para ninguém ler um arquivo pela metade.
 - Quem para de gravar há mais de `VIVO` segundos aparece como fora do ar. Os relógios das máquinas precisam estar
@@ -42,6 +43,7 @@ _cfg = {"id": "", "nome": "", "pasta": "", "compartilhar": True}
 _gravado = {"texto": "", "quando": 0.0, "arquivo": None}
 _estado = {"erro": "", "desde_chave": None, "desde": 0.0}
 _cache = {"quando": 0.0, "pessoas": []}
+_extra: dict = {}  # o que outros módulos somam ao status (hoje: o vídeo do Monday em que a pessoa está)
 
 
 def _sigla(bruto) -> str:
@@ -66,6 +68,15 @@ def configurar(dados: dict) -> dict:
         _gravado.update(texto="", quando=0.0, arquivo=None)
     _cache["quando"] = 0.0
     return resumo()
+
+
+def definir_extra(chave: str, valor) -> None:
+    """Outro módulo soma um dado ao status publicado (ou tira, com um valor vazio). Hoje: `monday`, com o vídeo em
+    que a pessoa diz estar. Vai no mesmo arquivo, à vista como o resto."""
+    if valor:
+        _extra[chave] = valor
+    else:
+        _extra.pop(chave, None)
 
 
 def pasta() -> Path:
@@ -122,7 +133,8 @@ def montar(dv: dict, licenca: str = "", agora: float | None = None) -> dict:
     if chave != _estado["desde_chave"]:
         _estado.update(desde_chave=chave, desde=agora)
     return {"v": VERSAO, "id": _cfg["id"], "nome": _cfg["nome"], "maquina": socket.gethostname().split(".")[0],
-            "t": round(agora), "desde": round(_estado["desde"]), "davinci": davinci, "licenca": licenca or "unknown"}
+            "t": round(agora), "desde": round(_estado["desde"]), "davinci": davinci, "licenca": licenca or "unknown",
+            **_extra}
 
 
 def publicar(dv: dict, licenca: str = "", agora: float | None = None) -> bool:
@@ -181,7 +193,8 @@ def ler(agora: float | None = None) -> list[dict]:
         pessoas.append({"id": sigla, "nome": str(d.get("nome") or ""), "maquina": str(d.get("maquina") or ""),
                         "t": t, "desde": d.get("desde") or t, "online": abs(agora - t) <= VIVO,
                         "eu": bool(_cfg["id"]) and sigla == _cfg["id"],
-                        "davinci": d["davinci"], "licenca": str(d.get("licenca") or "unknown")})
+                        "davinci": d["davinci"], "licenca": str(d.get("licenca") or "unknown"),
+                        "monday": d["monday"] if isinstance(d.get("monday"), dict) else None})
     # No ar e com o DaVinci aberto primeiro; depois quem está no ar com ele fechado; por último quem saiu.
     pessoas.sort(key=lambda p: (not p["online"], not p["davinci"].get("aberto"), p["id"]))
     return pessoas

@@ -1,0 +1,804 @@
+"""Monday: os jobs da produtora (quadro geral, o macro) e as etapas da ilha de edição (quadro da ilha, o micro).
+
+- **Macro**: o quadro geral de jobs, que toda a produtora usa. O Orbit lê: nome, cliente, status, prazo, quem
+  está na pós. Só escreve o Status, e só para quem ligou "editar o quadro geral" (`editar`, desligado de fábrica).
+- **Micro**: um quadro só da ilha, com uma linha por vídeo em que alguém da ilha pegou e a etapa do trabalho
+  (`ETAPAS`). Quem está de fora da ilha não precisa ver.
+- **Tarefa**: o modelo vem do Devz OS (o sistema da coordenação): cada pessoa tem um vídeo atual por vez, e os
+  gestos são Começar, Pausar e Pronta para revisar (`comecar`, `pausar`, `pronta`). Vídeo sem editor é da fila
+  comum, e qualquer um da ilha pode pegar. Aqui não se mede tempo nem ausência.
+- Cada pessoa usa o **próprio token** do Monday (Configurações > Monday): o que ela muda sai no nome dela. O token
+  fica só neste computador (`monday.json` na pasta de dados, como o login do Google).
+- Os números dos dois quadros são combinados pela pasta da equipe no servidor (`<pasta da equipe>/monday.json`):
+  quem configura primeiro grava, os outros Orbits só precisam do token.
+- O vídeo em que a pessoa diz estar ("estou neste") vai junto no status da equipe, ao lado do DaVinci. Com a opção
+  ligada, a etapa acompanha a página do Resolve (Edit → Editando, Color → Colorindo...).
+
+As colunas são achadas pelo tipo e pelo título, não por números fixos: nenhum identificador da empresa mora no
+código. Só conversa com a API do Monday (`API`), e os testes trocam `_enviar` por um Monday de mentira.
+"""
+from __future__ import annotations
+
+import json
+import logging
+import os
+import re
+import threading
+import time
+import unicodedata
+from pathlib import Path
+
+log = logging.getLogger(__name__)
+
+API = os.environ.get("ORBIT_MONDAY_URL") or "https://api.monday.com/v2"
+VERSAO_API = "2026-10"
+
+# As etapas da ilha, na ordem do trabalho. (nome, cor do Monday, cor na tela se o quadro não disser, é o fim?)
+ETAPAS = [
+    ("Na fila", "american_gray", "#808080", False),
+    ("Decupando", "egg_yolk", "#ffcb00", False),
+    ("Editando", "bright_blue", "#579bfc", False),
+    ("Colorindo", "sofia_pink", "#ff158a", False),
+    ("Áudio", "purple", "#a25ddc", False),
+    ("Renderizando", "working_orange", "#fdab3d", False),
+    ("Revisão interna", "dark_purple", "#784bd1", False),
+    ("Enviado", "chili_blue", "#66ccff", False),
+    ("Ajustes", "stuck_red", "#e2445c", False),
+    ("Aprovado", "done_green", "#00c875", True),
+]
+NOMES_ETAPAS = [e[0] for e in ETAPAS]
+FIM = "Aprovado"
+# Página do Resolve → etapa, para quem liga "acompanhar o DaVinci". Media e Fusion não dizem a etapa.
+PAGINA_ETAPA = {"cut": "Editando", "edit": "Editando", "color": "Colorindo", "fairlight": "Áudio"}
+# Começar um vídeo: parado ou novo vira Editando; o que já tinha saído da ilha (revisão, enviado, aprovado) volta
+# como Ajustes; no meio do trabalho, fica onde está.
+PARADO, DEVOLVIDO = ("", "Na fila"), ("Revisão interna", "Enviado", "Aprovado")
+# O que a ilha devolve ao quadro geral, para quem ligou "editar o quadro geral" (a mesma regra do Devz OS).
+STATUS_AO_COMECAR, STATUS_AO_APRONTAR = "Em andamento", "Revisão interna"
+ESTAVEL = 150  # segundos na mesma página antes de mudar a etapa sozinho (ninguém vira "Colorindo" por espiar o Color)
+
+# Colunas do quadro da ilha: (chave, título, tipo no Monday)
+COLUNAS_ILHA = [("etapa", "Etapa", "status"), ("editor", "Editor", "people"), ("projeto", "Projeto", "text"),
+                ("job", "Job", "link"), ("jobid", "Job ID", "text")]
+
+VALE_JOBS = 45   # segundos que a lista do quadro geral vale sem perguntar de novo
+VALE_ILHA = 12
+VALE_QUADRO = 600
+
+_trava = threading.RLock()
+_cfg = {"token": "", "eu": None, "geral": "", "ilha": "", "auto": False, "atual": None, "editar": False,
+        "compartilhada": ""}
+_cache = {"quadros": {}, "jobs": None, "jobs_t": 0.0, "ilha": None, "ilha_t": 0.0, "usuarios": None, "usuarios_t": 0.0}
+_estado = {"erro": "", "carregado": False, "pagina": "", "pagina_desde": 0.0}
+_pasta_equipe = None  # função que devolve a pasta da equipe; quem liga é o bot (aqui não se importa o resto)
+
+
+class Erro(Exception):
+    """Algo que a pessoa precisa saber (sem token, quadro errado, o Monday recusou)."""
+
+
+# ---------- o que fica guardado ----------
+def _arquivo() -> Path:
+    env = os.environ.get("ORBIT_MONDAY_FILE")
+    if env:
+        return Path(env)
+    from .paths import DATA_DIR
+    return DATA_DIR / "monday.json"
+
+
+def _carregar() -> None:
+    if _estado["carregado"]:
+        return
+    _estado["carregado"] = True
+    try:
+        d = json.loads(_arquivo().read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return
+    if isinstance(d, dict):
+        for k in _cfg:
+            if k in d:
+                _cfg[k] = d[k]
+
+
+def _salvar() -> None:
+    arquivo = _arquivo()
+    try:
+        arquivo.parent.mkdir(parents=True, exist_ok=True)
+        temporario = arquivo.with_suffix(".tmp")
+        temporario.write_text(json.dumps(_cfg, ensure_ascii=False, indent=1), encoding="utf-8")
+        try:
+            os.chmod(temporario, 0o600)  # tem o token: só o dono lê
+        except OSError:
+            pass
+        os.replace(temporario, arquivo)
+    except OSError as e:
+        log.warning("Monday: não consegui guardar a configuração (%s)", e)
+
+
+def ligar_pasta_equipe(funcao) -> None:
+    """O bot diz onde é a pasta da equipe, para os Orbits combinarem os quadros por ela."""
+    global _pasta_equipe
+    _pasta_equipe = funcao
+
+
+def _combinado() -> dict:
+    """Os quadros que a equipe combinou (arquivo na pasta da equipe). Vazio se não há pasta ou arquivo."""
+    if _pasta_equipe is None:
+        return {}
+    try:
+        d = json.loads((Path(_pasta_equipe()) / "monday.json").read_text(encoding="utf-8"))
+        return d if isinstance(d, dict) else {}
+    except (OSError, ValueError, TypeError):
+        return {}
+
+
+def _combinar() -> None:
+    """Grava os quadros na pasta da equipe, se ela existe. Só os números dos quadros: nunca o token."""
+    if _pasta_equipe is None or not (_cfg["geral"] or _cfg["ilha"] or _cfg["compartilhada"]):
+        return
+    try:
+        pasta = Path(_pasta_equipe())
+        if not pasta.is_dir():
+            return
+        atual = _combinado()
+        novo = {k: _cfg[k] or atual.get(k) for k in ("geral", "ilha", "compartilhada") if _cfg[k] or atual.get(k)}
+        if novo != atual:
+            temporario = pasta / f".monday.{os.getpid()}.tmp"
+            temporario.write_text(json.dumps(novo), encoding="utf-8")
+            os.replace(temporario, pasta / "monday.json")
+    except OSError:
+        log.debug("Monday: não gravei os quadros na pasta da equipe", exc_info=True)
+
+
+def _quadro(qual: str) -> str:
+    """O número do quadro `geral` ou `ilha`: o deste computador ou, se não tiver, o combinado pela equipe."""
+    _carregar()
+    return str(_cfg[qual] or _combinado().get(qual) or "")
+
+
+def _compartilhadas() -> set:
+    """Quem, no Monday, é conta de todo mundo (a "conta da edição"): vídeo só com ela está sem editor."""
+    _carregar()
+    nomes = [_sem_acento(n) for n in str(_cfg["compartilhada"] or _combinado().get("compartilhada") or "").split(",")]
+    nomes = [n for n in nomes if n]
+    return {i for i, nome in _usuarios().items() if _sem_acento(nome) in nomes} if nomes else set()
+
+
+def _numero(texto) -> str:
+    """Aceita o número do quadro ou o link dele (…/boards/123456…)."""
+    texto = str(texto or "").strip()
+    achado = re.search(r"boards/(\d+)", texto) or re.fullmatch(r"(\d+)", texto)
+    if texto and not achado:
+        raise Erro("Não entendi o quadro: cole o link dele no Monday ou só o número.")
+    return achado.group(1) if achado else ""
+
+
+# ---------- conversa com o Monday ----------
+def _enviar(consulta: str, variaveis: dict, token: str) -> dict:
+    """Uma chamada à API. Os testes trocam esta função por um Monday de mentira."""
+    import httpx
+    resposta = httpx.post(API, json={"query": consulta, "variables": variaveis}, timeout=25,
+                          headers={"Authorization": token, "API-Version": VERSAO_API, "Content-Type": "application/json"})
+    if resposta.status_code == 401:
+        raise Erro("O Monday recusou o token. Gere um novo e conecte de novo.")
+    if resposta.status_code == 429:
+        raise Erro("O Monday pediu para esperar um pouco (muitas chamadas). Tente de novo em um minuto.")
+    try:
+        return resposta.json()
+    except ValueError:
+        raise Erro(f"O Monday respondeu algo que não entendi (HTTP {resposta.status_code}).")
+
+
+def _chamar(consulta: str, variaveis: dict | None = None, token: str | None = None) -> dict:
+    _carregar()
+    token = token or _cfg["token"]
+    if not token:
+        raise Erro("Conecte o seu Monday em Configurações › Monday.")
+    try:
+        corpo = _enviar(consulta, variaveis or {}, token)
+    except Erro:
+        raise
+    except Exception as e:
+        raise Erro(f"Sem resposta do Monday ({type(e).__name__}). A internet está funcionando?")
+    erros = corpo.get("errors") if isinstance(corpo, dict) else None
+    if erros:
+        mensagem = "; ".join(str((e or {}).get("message") or e) for e in erros)[:300]
+        if "not authenticated" in mensagem.lower():
+            raise Erro("O Monday recusou o token. Confira se copiou inteiro, ou gere um novo.")
+        raise Erro(f"O Monday recusou: {mensagem}")
+    if not isinstance(corpo, dict) or not isinstance(corpo.get("data"), dict):
+        raise Erro(str((corpo or {}).get("error_message") or "O Monday respondeu sem dados.")[:300])
+    return corpo["data"]
+
+
+def _sem_acento(texto: str) -> str:
+    return "".join(c for c in unicodedata.normalize("NFD", str(texto or "")) if unicodedata.category(c) != "Mn").lower().strip()
+
+
+Q_EU = "query OrbitEu { me { id name } }"
+Q_USUARIOS = "query OrbitUsuarios { users(limit: 300) { id name } }"
+Q_QUADRO = """query OrbitQuadro($id: ID!) { boards(ids: [$id]) { id name url hierarchy_type
+  columns { id title type settings_str } groups { id title } } }"""
+_CAMPOS = """id name url updated_at group { id title }
+  parent_item { id name parent_item { id name parent_item { id name parent_item { id name } } } }
+  column_values(ids: $colunas%s) { id text
+    ... on StatusValue { index }
+    ... on BatteryValue { battery_value { key count } }
+    ... on PeopleValue { persons_and_teams { id kind } }
+    ... on TimelineValue { from to }
+    ... on DateValue { date }
+    ... on LinkValue { url } }"""
+
+
+def _q_itens(niveis: bool) -> str:
+    """A leitura de um quadro. Nos quadros de vários níveis, pede todos os níveis e as colunas calculadas."""
+    escopo = ', hierarchy_scope_config: "allItems"' if niveis else ""
+    campos = _CAMPOS % (", capabilities: [CALCULATED]" if niveis else "")
+    return ("query OrbitItens($id: ID!, $colunas: [String!], $filtro: ItemsQuery) { boards(ids: [$id]) { "
+            "items_page(limit: 500, query_params: $filtro%s) { cursor items { %s } } } }" % (escopo, campos))
+
+
+def _q_mais(niveis: bool) -> str:
+    campos = _CAMPOS % (", capabilities: [CALCULATED]" if niveis else "")
+    return ("query OrbitMais($cursor: String!, $colunas: [String!]) { next_items_page(limit: 500, cursor: $cursor) "
+            "{ cursor items { %s } } }" % campos)
+
+
+# ---------- os quadros ----------
+def _ler_quadro(numero: str, novo: bool = False) -> dict:
+    """Nome, colunas e etiquetas de um quadro. Vale por alguns minutos: a estrutura quase nunca muda."""
+    guardado = _cache["quadros"].get(numero)
+    if guardado and not novo and time.time() - guardado["t"] < VALE_QUADRO:
+        return guardado
+    quadros = _chamar(Q_QUADRO, {"id": numero}).get("boards") or []
+    if not quadros:
+        raise Erro(f"Não achei o quadro {numero} no Monday, ou a sua conta não tem acesso a ele.")
+    q = quadros[0]
+    colunas = []
+    for c in q.get("columns") or []:
+        try:
+            ajustes = json.loads(c.get("settings_str") or "{}")
+        except ValueError:
+            ajustes = {}
+        colunas.append({"id": c["id"], "titulo": c.get("title") or "", "tipo": c.get("type") or "", "ajustes": ajustes})
+    quadro = {"t": time.time(), "id": str(q["id"]), "nome": q.get("name") or "", "url": q.get("url") or "",
+              "niveis": q.get("hierarchy_type") == "multi_level", "colunas": colunas,
+              "grupos": [{"id": g["id"], "titulo": g.get("title") or ""} for g in q.get("groups") or []]}
+    _cache["quadros"][numero] = quadro
+    return quadro
+
+
+def _coluna(quadro: dict, tipo: str, *titulos: str) -> dict | None:
+    """A coluna desse tipo com um dos títulos (sem ligar para acento e maiúscula); sem título pedido, a primeira."""
+    do_tipo = [c for c in quadro["colunas"] if c["tipo"] == tipo]
+    for titulo in titulos:
+        for c in do_tipo:
+            if _sem_acento(c["titulo"]) == _sem_acento(titulo):
+                return c
+    return do_tipo[0] if do_tipo and not titulos else None
+
+
+def _etiquetas(coluna: dict | None) -> dict:
+    """As etiquetas de uma coluna de status: {índice: {nome, cor, fim}}."""
+    if not coluna:
+        return {}
+    a = coluna["ajustes"]
+    cores, fins = a.get("labels_colors") or {}, {str(i) for i in a.get("done_colors") or []}
+    return {str(i): {"nome": nome, "cor": (cores.get(str(i)) or {}).get("color") or "#808080", "fim": str(i) in fins}
+            for i, nome in (a.get("labels") or {}).items() if nome}
+
+
+def _colunas_geral(quadro: dict) -> dict:
+    return {"status": _coluna(quadro, "status", "Status") or _coluna(quadro, "status"),
+            "pos": _coluna(quadro, "people", "Pós", "Pos", "Pós-produção", "Edição", "Editor") or _coluna(quadro, "people"),
+            "prazo": _coluna(quadro, "timeline", "Deadline", "Prazo") or _coluna(quadro, "timeline"),
+            "proxima": _coluna(quadro, "date", "Próxima versão", "Entrega") or _coluna(quadro, "date"),
+            "link": _coluna(quadro, "link", "Link da entrega") or _coluna(quadro, "link")}
+
+
+def _colunas_ilha(quadro: dict) -> dict:
+    return {chave: _coluna(quadro, tipo, titulo) for chave, titulo, tipo in COLUNAS_ILHA}
+
+
+def _todos(numero: str, colunas: list[str], filtro: dict | None, niveis: bool) -> list[dict]:
+    dados = _chamar(_q_itens(niveis), {"id": numero, "colunas": colunas, "filtro": filtro})
+    pagina = ((dados.get("boards") or [{}])[0] or {}).get("items_page") or {}
+    itens = list(pagina.get("items") or [])
+    voltas = 0
+    while pagina.get("cursor") and voltas < 10:  # até 5.500 linhas: mais que isso não é uma lista para a ilha
+        pagina = _chamar(_q_mais(niveis), {"cursor": pagina["cursor"], "colunas": colunas}).get("next_items_page") or {}
+        itens += pagina.get("items") or []
+        voltas += 1
+    return itens
+
+
+def _valores(item: dict) -> dict:
+    return {v["id"]: v for v in item.get("column_values") or []}
+
+
+def _pessoas(valor: dict | None) -> list[str]:
+    return [str(p["id"]) for p in (valor or {}).get("persons_and_teams") or [] if p.get("kind") == "person"]
+
+
+def _dia(texto) -> str:
+    return str(texto or "")[:10]
+
+
+def _usuarios() -> dict:
+    """Número → nome de quem está na conta do Monday. Vale por uma hora."""
+    if _cache["usuarios"] is None or time.time() - _cache["usuarios_t"] > 3600:
+        try:
+            _cache["usuarios"] = {str(u["id"]): u.get("name") or "" for u in _chamar(Q_USUARIOS).get("users") or []}
+            _cache["usuarios_t"] = time.time()
+        except Erro:
+            if _cache["usuarios"] is None:
+                return {}
+    return _cache["usuarios"]
+
+
+def jobs(novo: bool = False) -> list[dict]:
+    """Os vídeos em aberto do quadro geral: só as linhas de ponta (o que de fato se edita), com o caminho acima."""
+    numero = _quadro("geral")
+    if not numero:
+        raise Erro("Falta dizer qual é o quadro geral de jobs (Configurações › Monday).")
+    if _cache["jobs"] is not None and not novo and time.time() - _cache["jobs_t"] < VALE_JOBS:
+        return _cache["jobs"]
+    quadro = _ler_quadro(numero)
+    cols = _colunas_geral(quadro)
+    etiquetas = _etiquetas(cols["status"])
+    fechados = [int(i) for i, e in etiquetas.items() if e["fim"]]
+    filtro = None
+    if cols["status"] and fechados:
+        filtro = {"rules": [{"column_id": cols["status"]["id"], "compare_value": fechados, "operator": "not_any_of"}]}
+    itens = _todos(numero, [c["id"] for c in cols.values() if c], filtro, quadro["niveis"])
+    pais = {str(i["parent_item"]["id"]) for i in itens if i.get("parent_item")}
+    nomes = _usuarios()
+    lista = []
+    for item in itens:
+        if str(item["id"]) in pais:
+            continue  # é uma pasta de outros itens (campanha, dia de gravação), não um vídeo
+        v = _valores(item)
+        st = v.get(cols["status"]["id"]) if cols["status"] else None
+        indice = None
+        if st is not None:
+            bateria = st.get("battery_value")
+            if bateria:
+                if len(bateria) != 1 or int(bateria[0].get("count") or 0) != 1:
+                    continue  # soma de vários filhos: também é pasta, os filhos é que ficaram fora do filtro
+                indice = str(bateria[0]["key"])
+            elif st.get("index") is not None:
+                indice = str(st["index"])
+        if indice is not None and etiquetas.get(indice, {}).get("fim"):
+            continue
+        caminho, pai = [], item.get("parent_item")
+        while pai:
+            caminho.insert(0, pai.get("name") or "")
+            pai = pai.get("parent_item")
+        gente = _pessoas(v.get(cols["pos"]["id"])) if cols["pos"] else []
+        prazo = v.get(cols["prazo"]["id"]) if cols["prazo"] else None
+        lista.append({
+            "id": str(item["id"]), "nome": item.get("name") or "", "url": item.get("url") or "",
+            "cliente": (item.get("group") or {}).get("title") or "", "caminho": caminho,
+            "status": ({"nome": etiquetas[indice]["nome"], "cor": etiquetas[indice]["cor"]} if indice in etiquetas else None),
+            "pos": gente, "posNomes": [nomes.get(p) or "?" for p in gente],
+            "prazo": _dia((prazo or {}).get("to")), "inicio": _dia((prazo or {}).get("from")),
+            "proxima": _dia((v.get(cols["proxima"]["id"]) or {}).get("date")) if cols["proxima"] else "",
+            "atualizado": item.get("updated_at") or "",
+        })
+    lista.sort(key=lambda j: (_sem_acento(j["cliente"]), [_sem_acento(c) for c in j["caminho"]], _sem_acento(j["nome"])))
+    _cache.update(jobs=lista, jobs_t=time.time())
+    return lista
+
+
+def ilha(novo: bool = False) -> list[dict]:
+    """As linhas do quadro da ilha: um vídeo, a etapa e quem está nele."""
+    numero = _quadro("ilha")
+    if not numero:
+        return []
+    if _cache["ilha"] is not None and not novo and time.time() - _cache["ilha_t"] < VALE_ILHA:
+        return _cache["ilha"]
+    quadro = _ler_quadro(numero)
+    cols = _colunas_ilha(quadro)
+    if not cols["etapa"] or not cols["jobid"]:
+        raise Erro("O quadro da ilha não tem as colunas “Etapa” (status) e “Job ID” (texto). Foi criado pelo Orbit?")
+    etiquetas = _etiquetas(cols["etapa"])
+    nomes = _usuarios()
+    lista = []
+    for item in _todos(numero, [c["id"] for c in cols.values() if c], None, quadro["niveis"]):
+        v = _valores(item)
+        indice = (v.get(cols["etapa"]["id"]) or {}).get("index")
+        etapa = etiquetas.get(str(indice), {}) if indice is not None else {}
+        gente = _pessoas(v.get(cols["editor"]["id"])) if cols["editor"] else []
+        lista.append({"id": str(item["id"]), "nome": item.get("name") or "", "url": item.get("url") or "",
+                      "job": ((v.get(cols["jobid"]["id"]) or {}).get("text") or "").strip(),
+                      "projeto": (v.get(cols["projeto"]["id"]) or {}).get("text") or "" if cols["projeto"] else "",
+                      "etapa": etapa.get("nome") or "", "cor": etapa.get("cor") or "#808080",
+                      "editores": gente, "editoresNomes": [nomes.get(p) or "?" for p in gente],
+                      "atualizado": item.get("updated_at") or ""})
+    _cache.update(ilha=lista, ilha_t=time.time())
+    return lista
+
+
+def etapas() -> list[dict]:
+    """As etapas com a cor que o quadro da ilha usa (ou a padrão, enquanto o quadro não existe)."""
+    cores = {}
+    numero = _quadro("ilha")
+    if numero and numero in _cache["quadros"]:
+        cores = {e["nome"]: e["cor"] for e in _etiquetas(_colunas_ilha(_cache["quadros"][numero])["etapa"]).values()}
+    return [{"nome": nome, "cor": cores.get(nome) or cor, "fim": fim} for nome, _, cor, fim in ETAPAS]
+
+
+# ---------- escrever (o quadro da ilha; no geral, só o Status e só com `editar` ligado) ----------
+M_CRIAR_QUADRO = """mutation OrbitCriarQuadro($nome: String!, $pasta: ID, $descricao: String) {
+  create_board(board_name: $nome, board_kind: private, workspace_id: $pasta, description: $descricao, empty: true) { id } }"""
+M_CRIAR_ETAPA = """mutation OrbitCriarEtapa($quadro: ID!, $titulo: String!, $etiquetas: [CreateStatusLabelInput!]!) {
+  create_status_column(board_id: $quadro, title: $titulo, defaults: { labels: $etiquetas }) { id } }"""
+M_CRIAR_COLUNA = """mutation OrbitCriarColuna($quadro: ID!, $titulo: String!, $tipo: ColumnType!, $padrao: JSON) {
+  create_column(board_id: $quadro, title: $titulo, column_type: $tipo, defaults: $padrao) { id } }"""
+M_CRIAR_GRUPO = "mutation OrbitCriarGrupo($quadro: ID!, $nome: String!) { create_group(board_id: $quadro, group_name: $nome) { id } }"
+M_CRIAR_ITEM = """mutation OrbitCriarItem($quadro: ID!, $grupo: String, $nome: String!, $valores: JSON) {
+  create_item(board_id: $quadro, group_id: $grupo, item_name: $nome, column_values: $valores) { id } }"""
+M_MUDAR = """mutation OrbitMudar($quadro: ID!, $item: ID!, $valores: JSON!) {
+  change_multiple_column_values(board_id: $quadro, item_id: $item, column_values: $valores) { id } }"""
+Q_PASTA = "query OrbitPasta($id: ID!) { boards(ids: [$id]) { workspace_id } }"
+
+
+def criar_ilha(nome: str = "Ilha de edição") -> dict:
+    """Cria o quadro da ilha no Monday, privado, no nome de quem está conectado, com as etapas prontas."""
+    with _trava:
+        if _quadro("ilha"):
+            raise Erro("Já existe um quadro da ilha configurado. Para criar outro, apague o número dele primeiro.")
+        pasta = None
+        if _quadro("geral"):  # no mesmo workspace do quadro geral
+            pasta = ((_chamar(Q_PASTA, {"id": _quadro("geral")}).get("boards") or [{}])[0] or {}).get("workspace_id")
+        descricao = ("Etapas da ilha de edição, vídeo a vídeo. Quem mexe aqui é o Orbit: cada linha é um vídeo do "
+                     "quadro geral de jobs (coluna Job ID). Para a ilha se enxergar, não para cobrança.")
+        numero = str(_chamar(M_CRIAR_QUADRO, {"nome": nome.strip() or "Ilha de edição", "pasta": pasta,
+                                              "descricao": descricao})["create_board"]["id"])
+        # Etiquetas nos índices 0-4 e 6-10: o 5 é o "vazio" do Monday.
+        indices = [0, 1, 2, 3, 4, 6, 7, 8, 9, 10]
+        etiquetas = [{"label": n, "color": cor, "index": i, "is_done": fim} for (n, cor, _, fim), i in zip(ETAPAS, indices)]
+        try:
+            _chamar(M_CRIAR_ETAPA, {"quadro": numero, "titulo": "Etapa", "etiquetas": etiquetas})
+        except Erro as e:
+            # Jeito antigo da API: as cores saem as do Monday para cada índice, mas os nomes ficam certos.
+            log.info("Monday: criando a coluna Etapa pelo jeito antigo (%s)", e)
+            padrao = json.dumps({"labels": {str(i): n for n, i in zip(NOMES_ETAPAS, indices)}})
+            _chamar(M_CRIAR_COLUNA, {"quadro": numero, "titulo": "Etapa", "tipo": "status", "padrao": padrao})
+        for _, titulo, tipo in COLUNAS_ILHA[1:]:
+            _chamar(M_CRIAR_COLUNA, {"quadro": numero, "titulo": titulo, "tipo": tipo, "padrao": None})
+        _cfg["ilha"] = numero
+        _salvar()
+        _combinar()
+        _cache.update(ilha=None)
+        quadro = _ler_quadro(numero, novo=True)
+        if not quadro["grupos"]:
+            _chamar(M_CRIAR_GRUPO, {"quadro": numero, "nome": "Em andamento"})
+            quadro = _ler_quadro(numero, novo=True)
+        return {"id": numero, "nome": quadro["nome"], "url": quadro["url"]}
+
+
+def _eu() -> str:
+    _carregar()
+    if not (_cfg["eu"] or {}).get("id"):
+        raise Erro("Conecte o seu Monday em Configurações › Monday.")
+    return str(_cfg["eu"]["id"])
+
+
+def definir_etapa(job: str, etapa: str, entrar: bool = True) -> dict:
+    """Põe o vídeo `job` (do quadro geral) na etapa pedida, no quadro da ilha. Cria a linha se ainda não existe.
+    `entrar` põe quem está conectado como editor da linha (sem tirar quem já estava)."""
+    job = str(job or "").strip()
+    if etapa not in NOMES_ETAPAS:
+        raise Erro(f"Etapa desconhecida: {etapa}")
+    with _trava:
+        eu = _eu()
+        numero = _quadro("ilha")
+        if not numero:
+            raise Erro("Ainda não há um quadro da ilha. Crie em Configurações › Monday.")
+        quadro = _ler_quadro(numero)
+        cols = _colunas_ilha(quadro)
+        if not cols["etapa"] or not cols["jobid"]:
+            raise Erro("O quadro da ilha não tem as colunas “Etapa” e “Job ID”.")
+        if etapa not in [e["nome"] for e in _etiquetas(cols["etapa"]).values()]:
+            raise Erro(f"O quadro da ilha não tem a etapa “{etapa}”. Crie essa etiqueta na coluna Etapa, no Monday.")
+        linha = next((i for i in ilha(novo=True) if i["job"] == job), None)
+        valores = {cols["etapa"]["id"]: {"label": etapa}}
+        editores = list(linha["editores"]) if linha else []
+        if entrar and cols["editor"] and eu not in editores:
+            editores.append(eu)
+            valores[cols["editor"]["id"]] = {"personsAndTeams": [{"id": int(p), "kind": "person"} for p in editores]}
+        if linha:
+            if linha["etapa"] == etapa and len(valores) == 1:
+                return linha
+            _chamar(M_MUDAR, {"quadro": numero, "item": linha["id"], "valores": json.dumps(valores)})
+        else:
+            origem = next((j for j in jobs() if j["id"] == job), None)
+            if origem is None:
+                raise Erro("Não achei esse vídeo entre os jobs em aberto do quadro geral.")
+            if cols["projeto"]:
+                valores[cols["projeto"]["id"]] = " › ".join([origem["cliente"], *origem["caminho"]])
+            if cols["job"] and origem["url"]:
+                valores[cols["job"]["id"]] = {"url": origem["url"], "text": "Abrir no quadro geral"}
+            valores[cols["jobid"]["id"]] = job
+            grupo = quadro["grupos"][0]["id"] if quadro["grupos"] else None
+            _chamar(M_CRIAR_ITEM, {"quadro": numero, "grupo": grupo, "nome": origem["nome"][:250],
+                                   "valores": json.dumps(valores)})
+        _cache.update(ilha=None)
+        atual = _cfg.get("atual")
+        if atual and atual.get("id") == job:
+            _cfg["atual"] = None if etapa == FIM else {**atual, "etapa": etapa}
+            _salvar()
+        return next((i for i in ilha(novo=True) if i["job"] == job), {"job": job, "etapa": etapa})
+
+
+def largar(job: str) -> dict | None:
+    """Tira quem está conectado do vídeo (a linha e a etapa ficam, para quem continuar)."""
+    job = str(job or "").strip()
+    with _trava:
+        eu = _eu()
+        numero = _quadro("ilha")
+        linha = next((i for i in ilha(novo=True) if i["job"] == job), None) if numero else None
+        if (_cfg.get("atual") or {}).get("id") == job:
+            _cfg["atual"] = None
+            _salvar()
+        if not linha or eu not in linha["editores"]:
+            return linha
+        coluna = _colunas_ilha(_ler_quadro(numero))["editor"]
+        resto = [p for p in linha["editores"] if p != eu]
+        _chamar(M_MUDAR, {"quadro": numero, "item": linha["id"], "valores": json.dumps(
+            {coluna["id"]: {"personsAndTeams": [{"id": int(p), "kind": "person"} for p in resto]}})})
+        _cache.update(ilha=None)
+        return next((i for i in ilha(novo=True) if i["job"] == job), None)
+
+
+def opcoes_status() -> list[dict]:
+    """As etiquetas do Status do quadro geral, na ordem do quadro (o que a célula oferece)."""
+    numero = _quadro("geral")
+    if not numero or not conectado():
+        return []
+    try:
+        etiquetas = _etiquetas(_colunas_geral(_ler_quadro(numero))["status"])
+    except Erro:
+        return []
+    return [etiquetas[i] for i in sorted(etiquetas, key=lambda x: int(x) if x.isdigit() else 0)]
+
+
+def definir_status(job: str, rotulo: str) -> dict:
+    """Muda o Status de um vídeo no quadro geral. Só com "editar o quadro geral" ligado nas Configurações."""
+    job, rotulo = str(job or "").strip(), str(rotulo or "").strip()
+    with _trava:
+        _eu()
+        if not _cfg["editar"]:
+            raise Erro("O quadro geral está só para leitura. Para mudar o Status daqui, ligue em Configurações › Monday.")
+        numero = _quadro("geral")
+        if not numero:
+            raise Erro("Falta dizer qual é o quadro geral de jobs (Configurações › Monday).")
+        coluna = _colunas_geral(_ler_quadro(numero))["status"]
+        if not coluna:
+            raise Erro("O quadro geral não tem uma coluna de Status.")
+        certo = next((e["nome"] for e in _etiquetas(coluna).values() if _sem_acento(e["nome"]) == _sem_acento(rotulo)), None)
+        if certo is None:
+            raise Erro(f"O quadro geral não tem o status “{rotulo}”.")
+        origem = next((j for j in jobs() if j["id"] == job), None)
+        if origem is None:
+            raise Erro("Não achei esse vídeo entre os jobs em aberto do quadro geral.")
+        if (origem["status"] or {}).get("nome") != certo:
+            _chamar(M_MUDAR, {"quadro": numero, "item": job, "valores": json.dumps({coluna["id"]: {"label": certo}})})
+            _cache.update(jobs=None)
+        return {"id": job, "status": certo}
+
+
+def _devolver(job: str, rotulo: str) -> str:
+    """A ilha avisa o quadro geral (começou, ficou pronto), para quem ligou `editar`. Uma falha aqui não desfaz o
+    que a pessoa fez na ilha: volta como aviso."""
+    if not _cfg["editar"]:
+        return ""
+    try:
+        definir_status(job, rotulo)
+        return ""
+    except Erro as e:
+        return f"A etapa mudou, mas o Status do quadro geral não: {e}"
+
+
+def comecar(job: str) -> dict:
+    """Começar (ou retomar) um vídeo: ele vira o vídeo atual de quem está conectado, que entra como editor."""
+    job = str(job or "").strip()
+    with _trava:
+        _eu()
+        linha = next((i for i in ilha(novo=True) if i["job"] == job), None)
+        antes = linha["etapa"] if linha else ""
+        definir_etapa(job, "Editando" if antes in PARADO else "Ajustes" if antes in DEVOLVIDO else antes)
+        atual = definir_atual(job)
+        return {"atual": atual, "aviso": _devolver(job, STATUS_AO_COMECAR)}
+
+
+def pausar() -> None:
+    """Parar o vídeo atual sem mudar a etapa (almoço, outra demanda): ninguém fica "editando" sem estar."""
+    definir_atual(None)
+
+
+def pronta(job: str) -> dict:
+    """Pronta para revisar: a etapa vira Revisão interna e o vídeo deixa de ser o atual."""
+    job = str(job or "").strip()
+    with _trava:
+        linha = definir_etapa(job, "Revisão interna")
+        if (_cfg.get("atual") or {}).get("id") == job:
+            definir_atual(None)
+        return {"linha": linha, "aviso": _devolver(job, STATUS_AO_APRONTAR)}
+
+
+def definir_atual(job: str | None) -> dict | None:
+    """Diz em qual vídeo a pessoa está agora ("estou neste"). Vai para o status da equipe, ao lado do DaVinci."""
+    with _trava:
+        _carregar()
+        if not job:
+            _cfg["atual"] = None
+        else:
+            job = str(job)
+            origem = next((j for j in jobs() if j["id"] == job), None)
+            linha = next((i for i in ilha() if i["job"] == job), None)
+            if origem is None and linha is None:
+                raise Erro("Não achei esse vídeo.")
+            _cfg["atual"] = {"id": job, "nome": (origem or linha)["nome"],
+                             "cliente": origem["cliente"] if origem else "", "etapa": linha["etapa"] if linha else ""}
+        _salvar()
+        _estado.update(pagina="", pagina_desde=0.0)
+        return _cfg["atual"]
+
+
+# ---------- ligar, configurar, resumir ----------
+def conectar(token: str) -> dict:
+    """Confere o token no Monday e guarda. Devolve quem é a pessoa."""
+    token = str(token or "").strip()
+    if len(token) < 20:
+        raise Erro("Isso não parece um token do Monday. Copie o token inteiro.")
+    eu = _chamar(Q_EU, token=token).get("me") or {}
+    if not eu.get("id"):
+        raise Erro("O Monday não disse quem é o dono desse token.")
+    with _trava:
+        _carregar()
+        _cfg.update(token=token, eu={"id": str(eu["id"]), "nome": eu.get("name") or ""})
+        _salvar()
+        _limpar_cache()
+    return _cfg["eu"]
+
+
+def desconectar() -> None:
+    with _trava:
+        _carregar()
+        _cfg.update(token="", eu=None, atual=None)
+        _salvar()
+        _limpar_cache()
+
+
+def _limpar_cache() -> None:
+    _cache.update(quadros={}, jobs=None, ilha=None, usuarios=None)
+    _estado["erro"] = ""
+
+
+def configurar(dados: dict) -> dict:
+    """Quadros (número ou link; vazio volta ao combinado pela equipe) e a opção de acompanhar o DaVinci."""
+    with _trava:
+        _carregar()
+        for qual in ("geral", "ilha"):
+            if qual in dados:
+                numero = _numero(dados[qual])
+                if numero and _cfg["token"]:
+                    _ler_quadro(numero, novo=True)  # confere que existe e que a conta enxerga
+                _cfg[qual] = numero
+                _cache.update(jobs=None, ilha=None)
+        if "auto" in dados:
+            _cfg["auto"] = bool(dados["auto"])
+            _estado.update(pagina="", pagina_desde=0.0)
+        if "editar" in dados:
+            _cfg["editar"] = bool(dados["editar"])
+        if "compartilhada" in dados:
+            _cfg["compartilhada"] = str(dados["compartilhada"] or "").strip()[:120]
+        _salvar()
+        _combinar()
+    return resumo()
+
+
+def conectado() -> bool:
+    _carregar()
+    return bool(_cfg["token"] and _cfg["eu"])
+
+
+def resumo() -> dict:
+    """O que as Configurações mostram: quem está conectado e quais quadros valem. Nunca devolve o token."""
+    _carregar()
+    def quadro(qual):
+        numero = _quadro(qual)
+        if not numero:
+            return None
+        guardado = _cache["quadros"].get(numero) or {}
+        return {"id": numero, "nome": guardado.get("nome") or "", "url": guardado.get("url") or "",
+                "daEquipe": not _cfg[qual]}
+    return {"conectado": conectado(), "eu": _cfg["eu"], "geral": quadro("geral"), "ilha": quadro("ilha"),
+            "auto": bool(_cfg["auto"]), "editar": bool(_cfg["editar"]), "atual": _cfg["atual"], "erro": _estado["erro"],
+            "compartilhada": str(_cfg["compartilhada"] or _combinado().get("compartilhada") or "")}
+
+
+def publico() -> dict:
+    """O que vai no status da equipe: quem sou no Monday e em qual vídeo estou. Vazio sem conexão."""
+    if not conectado():
+        return {}
+    atual = _cfg.get("atual")
+    return {"id": str(_cfg["eu"]["id"]), "job": dict(atual) if atual else None}
+
+
+def info(novo: bool = False) -> dict:
+    """Tudo o que a aba Monday mostra."""
+    dados = {**resumo(), "etapas": etapas(), "jobs": [], "ilhaItens": [], "statusOpcoes": [], "agora": time.time()}
+    if not dados["conectado"]:
+        return dados
+    try:
+        if _quadro("geral"):
+            dados["jobs"] = jobs(novo)
+        dados["ilhaItens"] = ilha(novo)
+        _estado["erro"] = ""
+    except Erro as e:
+        _estado["erro"] = str(e)
+    porjob = {i["job"]: i for i in dados["ilhaItens"] if i["job"]}
+    eu = str((_cfg["eu"] or {}).get("id") or "")
+    de_todos = _compartilhadas()
+    for j in dados["jobs"]:
+        linha = porjob.get(j["id"])
+        j["etapa"] = linha["etapa"] if linha else ""
+        j["editores"] = linha["editores"] if linha else []
+        j["editoresNomes"] = linha["editoresNomes"] if linha else []
+        j["linha"] = linha["url"] if linha else ""
+        j["meu"] = eu in j["pos"] or eu in j["editores"]
+        # Fila comum: ninguém da ilha pegou e, na pós, não há ninguém (ou só a conta de todo mundo).
+        j["livre"] = not j["editores"] and not [p for p in j["pos"] if p not in de_todos]
+    return {**dados, **resumo(), "etapas": etapas(), "statusOpcoes": opcoes_status()}
+
+
+def acompanhar(pagina: str, renderizando: bool, agora: float | None = None) -> str | None:
+    """Com "acompanhar o DaVinci" ligado e um vídeo marcado como atual: a etapa que a página do Resolve pede, depois
+    de `ESTAVEL` segundos nela. Devolve a etapa a aplicar, ou None. Não chama o Monday (quem chama é `run`)."""
+    _carregar()
+    atual = _cfg.get("atual")
+    if not (_cfg["auto"] and atual and conectado()):
+        return None
+    agora = time.time() if agora is None else agora
+    chave = "render" if renderizando else str(pagina or "").lower()
+    if chave != _estado["pagina"]:
+        _estado.update(pagina=chave, pagina_desde=agora)
+        return None
+    pedida = "Renderizando" if renderizando else PAGINA_ETAPA.get(chave)
+    if not pedida or pedida == atual.get("etapa"):
+        return None
+    # Render conta na hora; página nova só depois de um tempo nela. Nunca volta um vídeo já enviado ou aprovado.
+    if not renderizando and agora - _estado["pagina_desde"] < ESTAVEL:
+        return None
+    if atual.get("etapa") in ("Enviado", "Aprovado", "Revisão interna") and not renderizando:
+        return None
+    if atual.get("etapa") == "Decupando" and pedida == "Editando":
+        return None  # decupa-se na mesma página em que se edita: quem diz que a decupagem acabou é a pessoa
+    return pedida
+
+
+async def run() -> None:
+    """Enquanto o bot está ligado: acompanha o DaVinci para quem pediu e mantém o status da equipe em dia."""
+    import asyncio
+
+    from . import equipe, orbit
+    ligar_pasta_equipe(equipe.pasta)
+    while True:
+        try:
+            equipe.definir_extra("monday", publico())
+            if conectado() and _cfg["auto"] and _cfg.get("atual"):
+                dv = await orbit.resolve_data(playing=False)
+                if dv.get("running"):
+                    etapa = acompanhar(dv.get("page") or "", bool(dv.get("rendering")))
+                    if etapa:
+                        linha = await asyncio.to_thread(definir_etapa, _cfg["atual"]["id"], etapa)
+                        log.info("Monday: %s → %s (pela página do DaVinci)", _cfg["atual"]["nome"] if _cfg.get("atual") else linha.get("nome"), etapa)
+                        orbit.publish("monday", motivo="etapa")
+        except Erro as e:
+            _estado["erro"] = str(e)
+        except Exception:
+            log.debug("Monday: falha no acompanhamento", exc_info=True)
+        await asyncio.sleep(10)

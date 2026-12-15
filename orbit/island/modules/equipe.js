@@ -59,13 +59,16 @@ Orbit.register({
       } else if (nome) chip = `<span class="chip" style="color:${cor}">${nome}</span>`;
       if (dv.projeto || dv.renderizando) chip += `<span class="faint" style="font-size:11px;white-space:nowrap">${this.ago(agora - p.desde)}</span>`;
     }
+    // O vídeo do Monday em que a pessoa disse estar (aba Monday, "estou neste").
+    const mj = !off && p.monday && p.monday.job;
+    const job = mj ? `<div class="faint row" style="gap:5px;color:var(--dim)"><span style="display:flex;flex:none">${icon('kanban', 12)}</span><span class="ellipsis">${esc(mj.nome)}${mj.cliente ? ' · ' + esc(mj.cliente) : ''}${mj.etapa ? ' · <b style="font-weight:600">' + esc(mj.etapa) + '</b>' : ''}</span></div>` : '';
     const lic = !off && p.licenca === 'unlicensed'
       ? `<span title="DaVinci Resolve sem licença" style="color:var(--bad);display:flex;align-items:center;gap:4px;font-size:11px;white-space:nowrap">${icon('alert', 14)}Sem licença</span>` : '';
     return `<div class="item" style="${off ? 'opacity:.5' : ''}">
       <span class="team-id" style="${p.eu ? 'box-shadow:inset 0 0 0 1.5px var(--accent);color:var(--accent)' : ''}">${esc(p.id)}</span>
       <div style="flex:1;min-width:0">
         <div class="row" style="gap:6px"><span class="ellipsis" style="font-weight:600">${esc(p.nome || p.id)}</span>${p.eu ? '<span class="faint" style="font-size:11px">você</span>' : ''}${lic}</div>
-        <div class="faint ellipsis">${linha}</div>${barra}
+        <div class="faint ellipsis">${linha}</div>${job}${barra}
       </div>
       <div class="row" style="gap:8px;flex:none">${chip}</div></div>`;
   },

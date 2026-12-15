@@ -13,6 +13,9 @@ Todas as rotas exigem o cabeçalho X-Orbit: 1 e nenhum Origin, o que impede site
 - GET  /orbit/resolve         projeto aberto, fila de render e licença do DaVinci.
 - GET  /orbit/mics            microfones ligados, o padrão do sistema e o escolhido.
 - GET  /orbit/equipe          status do DaVinci de cada pessoa da equipe (pasta compartilhada no servidor).
+- GET  /orbit/monday          jobs do quadro geral e etapas da ilha (`monday.py`); `?novo=1` pergunta de novo ao Monday.
+- POST /orbit/monday/{acao}   conectar, desconectar, config, criar-ilha, etapa, atual, comecar, pausar, pronta,
+                              largar, status.
 - POST /orbit/pastas/{acao}   aba Pastas (listar, indice, templates, nova, previa, criar, caminho, escolha).
 - GET/POST /orbit/windows, GET /orbit/cleanup: energia, limpeza e alertas (winsys.py).
 - GET/POST /orbit/audio (volume por programa), /orbit/gamemode (modo jogo), /orbit/theme (claro/escuro).
@@ -662,6 +665,64 @@ async def equipe_get(request):
         return web.json_response({**equipe.resumo(), "pastaOk": False, "erro": "O servidor não respondeu.", "pessoas": []})
 
 
+async def monday_get(request):
+    """Aba Monday: os vídeos em aberto do quadro geral, as etapas da ilha e, de cada pessoa, o DaVinci agora."""
+    from . import equipe, monday
+    novo = request.query.get("novo") == "1"
+    try:
+        dados = await asyncio.wait_for(asyncio.to_thread(monday.info, novo), 40)
+    except Exception as e:
+        log.debug("Monday indisponível", exc_info=True)
+        dados = {**monday.resumo(), "etapas": monday.etapas(), "jobs": [], "ilhaItens": [], "statusOpcoes": [], "agora": time.time(),
+                 "erro": "O Monday demorou demais para responder." if isinstance(e, asyncio.TimeoutError) else str(e)}
+    # Quem é quem: número da pessoa no Monday → sigla, e o que o DaVinci dela está fazendo (do status da equipe).
+    gente = {}
+    try:
+        for p in (await asyncio.wait_for(asyncio.to_thread(equipe.info), 8))["pessoas"]:
+            m = p.get("monday") or {}
+            if m.get("id"):
+                gente[str(m["id"])] = {"sigla": p["id"], "nome": p["nome"], "online": p["online"], "eu": p["eu"],
+                                       "desde": p["desde"], "davinci": p["davinci"], "job": (m.get("job") or {}).get("id")}
+    except Exception:
+        log.debug("Monday: sem o status da equipe", exc_info=True)
+    dados["gente"] = gente
+    return web.json_response(dados)
+
+
+async def monday_post(request):
+    """Ações da aba Monday e de Configurações > Monday. Devolve {"valor": ...} ou {"erro": "texto para a pessoa"}."""
+    from . import equipe, monday
+    acao = request.match_info["acao"]
+    b = await request.json() if request.can_read_body else {}
+    chamadas = {
+        "conectar": lambda: monday.conectar(b.get("token")),
+        "desconectar": monday.desconectar,
+        "config": lambda: monday.configurar({k: b[k] for k in ("geral", "ilha", "auto", "editar", "compartilhada") if k in b}),
+        "criar-ilha": lambda: monday.criar_ilha(str(b.get("nome") or "Ilha de edição")),
+        "etapa": lambda: monday.definir_etapa(str(b.get("job") or ""), str(b.get("etapa") or "")),
+        "atual": lambda: monday.definir_atual(b.get("job")),
+        "comecar": lambda: monday.comecar(str(b.get("job") or "")),
+        "pausar": monday.pausar,
+        "pronta": lambda: monday.pronta(str(b.get("job") or "")),
+        "largar": lambda: monday.largar(str(b.get("job") or "")),
+        "status": lambda: monday.definir_status(str(b.get("job") or ""), str(b.get("status") or "")),
+    }
+    if acao not in chamadas:
+        return web.json_response({"erro": "Ação desconhecida."}, status=404)
+    try:
+        valor = await asyncio.wait_for(asyncio.to_thread(chamadas[acao]), 60)
+    except monday.Erro as e:
+        return web.json_response({"erro": str(e)})
+    except asyncio.TimeoutError:
+        return web.json_response({"erro": "O Monday demorou demais para responder."})
+    except Exception as e:
+        log.exception("Monday: falha em %s", acao)
+        return web.json_response({"erro": f"Não consegui concluir: {e}"})
+    equipe.definir_extra("monday", monday.publico())  # o status da equipe já sai com o vídeo novo
+    publish("monday", motivo=acao)
+    return web.json_response({"valor": valor, "resumo": monday.resumo()})
+
+
 async def mics_get(request):
     """Microfones ligados agora, o padrão do sistema e o escolhido para falar com a assistente."""
     from . import mics
@@ -858,6 +919,8 @@ async def start(send_to_telegram=None) -> None:
     app.router.add_get("/orbit/mics", mics_get)
     app.router.add_get("/orbit/equipe", equipe_get)
     app.router.add_post("/orbit/pastas/{acao}", pastas_post)
+    app.router.add_get("/orbit/monday", monday_get)
+    app.router.add_post("/orbit/monday/{acao}", monday_post)
     app.router.add_post("/orbit/audio/output", audio_output_post)
     app.router.add_post("/orbit/beat", beat_post)
     app.router.add_post("/orbit/confirm", confirm_post)

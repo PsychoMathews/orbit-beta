@@ -17,7 +17,7 @@ if (beta.ON) app.setPath('userData', path.join(app.getPath('appData'), 'Orbit Be
 else app.setPath('userData', path.join(app.getPath('appData'), 'orbit'));
 const PORT = Number(process.env.ORBIT_PORT || (beta.ON ? beta.PORT : 8788));
 // A janela é maior que a ilha; o que sobra é transparente e deixa o clique passar.
-const WIN_W = 1240, WIN_H = 680; // largura máxima do painel aberto (ele cresce com o número de abas)
+const WIN_W = 1240, WIN_H = 780; // altura: cabe a lista lateral com todas as abas ligadas (o hub cresce); largura: largura máxima do painel aberto (ele cresce com o número de abas)
 
 if (!app.requestSingleInstanceLock()) { app.quit(); return; }
 // Depuração: ORBIT_DEBUG=1 abre a ilha para inspeção em 127.0.0.1:9229 (DevTools).
@@ -323,7 +323,7 @@ function retry() {
 }
 
 // Rotas que podem demorar mais (varredura do disco, pergunta para a IA).
-const SLOW = { '/orbit/cleanup': 70000, '/orbit/windows/clean': 120000,
+const SLOW = { '/orbit/monday': 45000, '/orbit/monday?novo=1': 45000, '/orbit/monday/criar-ilha': 65000, '/orbit/monday/etapa': 65000, '/orbit/monday/config': 65000, '/orbit/monday/conectar': 40000, '/orbit/monday/atual': 65000, '/orbit/cleanup': 70000, '/orbit/windows/clean': 120000,
   '/orbit/pastas/criar': 180000, '/orbit/pastas/indice': 60000, '/orbit/pastas/listar': 30000, '/orbit/pastas/previa': 30000 }; // servidor por rede, às vezes lento
 
 function bridge(method, p, body) {

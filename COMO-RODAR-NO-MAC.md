@@ -103,6 +103,36 @@ projeto, timeline, página do Resolve (Edit, Color, Fairlight…), render com pr
   precisa do scripting ligado (Preferências › Sistema › Geral › External scripting using: Local).
 - Regras em `friday/equipe.py`, testes em `tests/test_equipe.py`.
 
+## Monday (board da ilha)
+A aba **Monday** é um board no jeito do Monday: uma linha por vídeo em aberto, agrupada por cliente, com as colunas
+Editor, **Etapa** (da ilha), **Status** e Prazo (do quadro geral). Visões: Meus, Ilha (por etapa), Sem editor, Todos.
+- **Macro e micro**: o quadro geral de jobs é o macro, de toda a produtora. O micro é um quadro só da ilha
+  ("Ilha de edição"), com uma linha por vídeo que alguém pegou e a etapa: Na fila, Decupando, Editando, Colorindo,
+  Áudio, Renderizando, Revisão interna, Enviado, Ajustes, Aprovado.
+- **Tarefa** (o modelo vem do Devz OS, o sistema da coordenação): cada pessoa tem um vídeo atual por vez. **▶** começa
+  (entra como editor; a etapa vira Editando, ou Ajustes se o vídeo já tinha saído da ilha), **Pausar** tira do atual
+  sem mudar a etapa e **Pronta para revisar** põe Revisão interna. O vídeo atual vai para a aba Equipe, ao lado do
+  DaVinci. Aqui não se mede tempo nem ausência.
+- **Células editáveis**: Etapa e Editor sempre (entrar ou sair do vídeo). O Status do quadro geral só com
+  **Editar o quadro geral** ligado (Configurações › Monday, desligado de fábrica); ligado, começar um vídeo também põe
+  "Em andamento" e Pronta para revisar põe "Revisão interna" no quadro geral.
+- **Automático**: com **Acompanhar o DaVinci** ligado, a etapa do vídeo atual segue a página do Resolve (Edit →
+  Editando, Color → Colorindo, Fairlight → Áudio, render → Renderizando), depois de uns minutos na página. Não mexe
+  em vídeo já enviado, nem tira alguém de Decupando para Editando (decupa-se na mesma página).
+- **Configurações › Monday**: cada pessoa cola o **próprio token** (Monday › foto › Developers › My access tokens);
+  ele fica só no computador dela (`monday.json` na pasta de dados) e o que ela muda sai no nome dela. O primeiro a
+  configurar cola o link do quadro geral e clica **Criar agora** para o quadro da ilha (nasce privado: convide a ilha
+  por ele, no Monday). Os números dos quadros e a conta compartilhada vão para `<pasta da equipe>/monday.json`, e os
+  outros Orbits só precisam do token.
+- Nenhum número de quadro ou de pessoa mora no código: as colunas são achadas pelo tipo e pelo título (Status, Pós,
+  Deadline; na ilha, Etapa, Editor, Projeto, Job, Job ID).
+- Regras em `friday/monday.py`, testes em `tests/test_monday.py`. Para ver a aba sem tocar no Monday de verdade:
+  `python -m tests.monday_falso 8791` e `ORBIT_MONDAY_URL=http://127.0.0.1:8791 ORBIT_MONDAY_FILE=/tmp/monday.json npm start`.
+- **Ainda não testado no Monday de verdade**: criar o quadro da ilha e as escritas (etapa, editor, Status). Foram
+  conferidas contra o esquema da API e contra o Monday de mentira; a leitura do quadro geral foi conferida de verdade.
+- **Devz OS**: o servidor da coordenação (tarefas, fila, revisão, tempo) é outro sistema. O Orbit ainda não conversa
+  com ele; o board daqui usa o mesmo vocabulário para um dia poder virar cliente da API dele.
+
 ## Pastas (Gerador de Pastas)
 A aba **Pastas** cria a estrutura padrão de um projeto novo, com a tela do app Gerador de Pastas:
 - **Destino**: o servidor (acha sozinho o volume que tem a pasta `CLIENTES` e trabalha em `CLIENTES/<ano>`), um SSD

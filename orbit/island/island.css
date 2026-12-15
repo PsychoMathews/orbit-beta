@@ -118,6 +118,58 @@ textarea.input { height: 100%; width: 100%; resize: none; padding: 12px 14px; bo
 .when { font-variant-numeric: tabular-nums; color: var(--dim); font-size: 12px; min-width: 64px; }
 .empty { color: var(--faint); text-align: center; padding: 30px 0; }
 .team-id { flex: none; min-width: 44px; height: 30px; padding: 0 8px; border-radius: 9px; display: flex; align-items: center; justify-content: center; background: var(--card2); color: var(--fg); font-size: 12px; font-weight: 700; letter-spacing: .06em; }
+.team-id.sm { min-width: 0; height: 22px; padding: 0 6px; border-radius: 7px; font-size: 10.5px; }
+.team-id.me { box-shadow: inset 0 0 0 1.5px var(--accent); color: var(--accent); }
+/* Aba Monday */
+.mseg { display: flex; gap: 2px; padding: 3px; border-radius: 12px; background: var(--card); box-shadow: inset 0 0 0 1px var(--line); }
+.mseg button { height: 26px; padding: 0 11px; border-radius: 9px; font-size: 12.5px; font-weight: 600; color: var(--dim); display: flex; align-items: center; gap: 6px; }
+.mseg button i { font-style: normal; font-size: 10.5px; color: var(--faint); font-variant-numeric: tabular-nums; }
+.mseg button.on { background: var(--card2); color: var(--fg); }
+.mname { font-weight: 600; cursor: pointer; flex: 0 1 auto; min-width: 40px; } .mname:hover { text-decoration: underline; }
+.mlive { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--accent); display: inline-flex; align-items: center; gap: 4px; font-size: 11px; }
+/* O board, no jeito do Monday: grupos coloridos, uma linha por vídeo, células de cor cheia que abrem um seletor. */
+.view[data-id="monday"] { overflow: hidden; }
+.mwrap { position: relative; height: 100%; display: flex; flex-direction: column; gap: 8px; --cols: 30px minmax(0, 1fr) 96px 122px 122px 52px; }
+.mq { flex: 1; min-width: 60px; height: 30px; border-radius: 15px; font-size: 12.5px; padding: 0 12px; }
+.mhead, .mrow { display: grid; grid-template-columns: var(--cols); gap: 1px; align-items: stretch; }
+.mhead { flex: none; padding: 0 2px 0 5px; font-size: 10.5px; font-weight: 600; letter-spacing: .04em; color: var(--faint); text-align: center; margin-bottom: -4px; }
+.mhead span:nth-child(2) { text-align: left; padding-left: 4px; }
+.mrows { flex: 1; min-height: 0; overflow-y: auto; overflow-x: hidden; padding: 0 2px 6px 0; }
+.mrows::-webkit-scrollbar { width: 0; height: 0; }
+.mgrp { display: flex; align-items: center; gap: 6px; width: 100%; height: 28px; margin-top: 8px; padding: 0 4px; color: var(--g); font-size: 13px; text-align: left; }
+.mgrp:first-child { margin-top: 0; }
+.mgrp svg { flex: none; transition: transform .15s; } .mgrp.shut svg { transform: rotate(-90deg); }
+.mgrp b { font-weight: 700; min-width: 0; } .mgrp i { font-style: normal; font-size: 11px; color: var(--faint); }
+.mrow { height: 34px; margin-bottom: 1px; border-left: 4px solid var(--g); background: var(--line); }
+.mgrp + .mrow { border-top-left-radius: 7px; } .mrow:has(+ .mgrp), .mrow:last-child { border-bottom-left-radius: 7px; }
+.mcell { display: flex; align-items: center; justify-content: center; min-width: 0; background: var(--card); font-size: 12px; }
+.mrow:hover .mcell:not(.fill) { background: var(--card2); }
+.mrow.cur .mcell:not(.fill) { background: color-mix(in srgb, var(--accent) 9%, var(--card)); }
+.mcell.name { justify-content: flex-start; gap: 8px; padding: 0 10px 0 6px; }
+.msub { flex: 1 1 0; min-width: 0; color: var(--faint); font-size: 11px; }
+.mcell.who { gap: 3px; padding: 0 4px; overflow: hidden; cursor: pointer; }
+.mpos { color: var(--dim); font-size: 11px; min-width: 0; }
+.mplus { color: var(--faint); opacity: 0; transition: opacity .15s; } .mrow:hover .mplus { opacity: 1; }
+.mcell.fill { background: var(--c); color: #fff; font-weight: 600; font-size: 11.5px; padding: 0 6px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; display: block; line-height: 34px; text-align: center; cursor: pointer; transition: filter .12s; text-shadow: 0 1px 1px rgba(0,0,0,.18); }
+.mcell.fill:hover { filter: brightness(1.12); }
+.mcell.fill.none { background: color-mix(in srgb, var(--fg) 10%, var(--card)); color: var(--faint); font-weight: 500; text-shadow: none; }
+.mcell.fill.ro { cursor: default; } .mcell.fill.ro:hover { filter: none; }
+.mcell.sel { box-shadow: inset 0 0 0 2px var(--fg); }
+.mcell.date { color: var(--dim); font-size: 11px; font-variant-numeric: tabular-nums; } .mcell.date.late { color: var(--bad); font-weight: 600; }
+.mgo { width: 22px; height: 22px; border-radius: 50%; display: grid; place-items: center; color: var(--dim); box-shadow: inset 0 0 0 1.5px var(--line); transition: color .15s, box-shadow .15s, background .15s; }
+.mgo svg { margin-left: 1px; } .mgo.on svg { margin-left: 0; }
+.mgo:hover { color: var(--fg); box-shadow: inset 0 0 0 1.5px var(--dim); }
+.mgo.on { background: var(--accent); color: #000; box-shadow: none; }
+.magora { flex: none; display: flex; align-items: center; gap: 8px; min-height: 40px; padding: 5px 6px 5px 12px; border-radius: 12px; background: color-mix(in srgb, var(--accent) 9%, var(--card)); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 35%, transparent); }
+.magora.off { background: var(--card); box-shadow: inset 0 0 0 1px var(--line); min-height: 34px; }
+.mdot { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--accent); animation: mpulse 1.8s ease-in-out infinite; }
+@keyframes mpulse { 50% { opacity: .35; } }
+.mcell.fill.pill { flex: none; height: 26px; line-height: 26px; border-radius: 13px; padding: 0 12px; }
+.btn.sm { height: 28px; padding: 0 11px; font-size: 12px; gap: 5px; flex: none; }
+.mpop { position: absolute; z-index: 5; padding: 8px; border-radius: 12px; background: var(--card2); box-shadow: 0 10px 30px rgba(0,0,0,.5), inset 0 0 0 1px var(--line); font-size: 12px; animation: fade .12s ease; }
+.mopts { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; width: 264px; }
+.mopt { height: 30px; border-radius: 6px; background: var(--c); color: #fff; font-weight: 600; font-size: 11.5px; padding: 0 6px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; text-shadow: 0 1px 1px rgba(0,0,0,.18); transition: filter .12s; }
+.mopt:hover { filter: brightness(1.15); } .mopt.cur { box-shadow: inset 0 0 0 2px var(--fg); }
 .chip { font-size: 11px; padding: 2px 8px; border-radius: 10px; background: var(--card2); color: var(--dim); }
 canvas.spark { width: 100%; height: 34px; display: block; margin-top: 6px; }
 
@@ -297,6 +349,10 @@ html.vlayout .tab .lbl, html.vlayout.cpanel .tab.on .lbl { display: inline; font
 html.vlayout .tab.on { box-shadow: inset 2px 0 0 var(--orb1); }
 html.vlayout .tab.on .lbl { font-weight: 600; }
 html.vlayout #tabs .spacer { flex: 1; min-height: 6px; }
+/* Fixar e Configurações ficam sempre à mão, mesmo quando as abas ligadas não cabem todas e a lista rola. */
+html.vlayout #tabs #pin-btn, html.vlayout #tabs .tab[data-id="config"] { position: sticky; flex: none; background: var(--bg); z-index: 1; }
+html.vlayout #tabs #pin-btn { bottom: 32px; } html.vlayout #tabs .tab[data-id="config"] { bottom: 0; }
+html.vlayout #tabs #pin-btn:hover, html.vlayout #tabs .tab[data-id="config"]:hover, html.vlayout #tabs .tab[data-id="config"].on { background: var(--card2); }
 html.vlayout .side-head { display: flex; align-items: center; gap: 10px; padding: 4px 8px 10px; flex: none; }
 .side-head b { display: block; font-size: 13px; line-height: 1.2; }
 .side-head span#side-state { display: block; font-size: 11px; color: var(--dim); }

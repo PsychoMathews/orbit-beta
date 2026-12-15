@@ -13,6 +13,7 @@
     { id: 'windows', soWindows: true, name: 'Windows', icon: 'bolt', desc: 'Energia (manter acordado, quando dormir, desligar depois do render), faxina de espaço e alertas do sistema.' },
     { id: 'davinci', name: 'DaVinci', icon: 'film', desc: 'Projeto aberto e fila de render do DaVinci Resolve.' },
     { id: 'equipe', name: 'Equipe', icon: 'users', desc: 'O que o DaVinci de cada pessoa da equipe está fazendo agora: projeto, página e render. Cada Orbit publica o seu numa pasta do servidor (sigla em Configurações › Equipe).' },
+    { id: 'monday', name: 'Monday', icon: 'kanban', desc: 'Os jobs em aberto do quadro geral do Monday e a etapa de cada vídeo na ilha de edição (editando, colorindo, enviado...), com o DaVinci de quem está em cada um. Cada pessoa conecta o próprio token em Configurações › Monday.' },
     { id: 'pastas', name: 'Pastas', icon: 'folderPlus', desc: 'Cria a estrutura padrão de pastas de um projeto novo no servidor, num SSD ou em outra pasta, com prévia do que vai nascer.' },
     { id: 'ia', name: 'Uso de IA', icon: 'gauge', desc: 'Cota do Claude em tempo real, aviso quando uma tarefa longa termina, tokens, valor em API e projetos.' },
     { id: 'arquivos', name: 'Arquivos', icon: 'folder', desc: 'Downloads em andamento e recentes, e a Prateleira: arraste arquivos para a ilha e solte em outro lugar depois.' },
