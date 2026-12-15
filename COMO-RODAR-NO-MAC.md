@@ -46,13 +46,13 @@ No Mac a ilha sempre liga o bot sozinha (no Windows quem liga é o Agendador de 
 quando você entra, sem janela de terminal:
 
 ```bash
-tools/abrir-no-login-mac.sh
+zsh tools/abrir-no-login-mac.sh
 ```
 
 Ele registra um item de login (`~/Library/LaunchAgents/br.com.movid.orbit.plist`) que espera a pasta do projeto
 aparecer (até 1 h, para dar tempo de o servidor montar) e abre o Orbit. Já abre na hora também. O que aconteceu em cada
 abertura fica em `~/Library/Logs/Orbit/login.log`. Se você fechar o Orbit, rodar o script de novo abre outra vez.
-Para desfazer: `tools/abrir-no-login-mac.sh remover`. A versão instalada (empacotada) não precisa disso: ela já se
+Para desfazer: `zsh tools/abrir-no-login-mac.sh remover`. A versão instalada (empacotada) não precisa disso: ela já se
 registra no login sozinha.
 
 Aberto assim, as permissões do macOS (microfone, acessibilidade) passam a ser do próprio Electron, e não mais do

@@ -1,7 +1,7 @@
 #!/bin/zsh
 # Faz o Orbit (rodando da pasta do projeto) abrir sozinho quando você entra no Mac, sem janela de terminal.
 #
-#   tools/abrir-no-login-mac.sh            instala e já abre
+#   zsh tools/abrir-no-login-mac.sh            instala e já abre
 #   tools/abrir-no-login-mac.sh remover    desfaz
 #
 # Para que serve: `npm start` morre junto com o terminal e não volta depois de reiniciar. A versão instalada
