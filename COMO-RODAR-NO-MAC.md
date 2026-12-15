@@ -41,6 +41,23 @@ Se o `npm ci` deixar o Electron sem o app (erro "Electron failed to install corr
 No Mac a ilha sempre liga o bot sozinha (no Windows quem liga é o Agendador de Tarefas). Os dados ficam em
 `~/Library/Application Support/Orbit Beta/dados` e o log do bot em `dados/memoria/bot.log`.
 
+### Abrir sozinho no login
+`npm start` fecha junto com o terminal e não volta depois de reiniciar o Mac. Para o Orbit da pasta abrir sozinho
+quando você entra, sem janela de terminal:
+
+```bash
+tools/abrir-no-login-mac.sh
+```
+
+Ele registra um item de login (`~/Library/LaunchAgents/br.com.movid.orbit.plist`) que espera a pasta do projeto
+aparecer (até 1 h, para dar tempo de o servidor montar) e abre o Orbit. Já abre na hora também. O que aconteceu em cada
+abertura fica em `~/Library/Logs/Orbit/login.log`. Se você fechar o Orbit, rodar o script de novo abre outra vez.
+Para desfazer: `tools/abrir-no-login-mac.sh remover`. A versão instalada (empacotada) não precisa disso: ela já se
+registra no login sozinha.
+
+Aberto assim, as permissões do macOS (microfone, acessibilidade) passam a ser do próprio Electron, e não mais do
+terminal: o macOS pode perguntar de novo na primeira vez.
+
 ## Voz local (Zonos)
 Sem isso a assistente fala com a voz online da Microsoft. Com `VOICE_ENGINE=zonos` no `.env` ela fala com o
 ZONOS3-Mini (Zyphra, licença MIT), que roda no próprio Mac (Apple Silicon) e não manda o texto para fora.
