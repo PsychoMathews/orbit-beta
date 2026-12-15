@@ -323,7 +323,7 @@ function retry() {
 }
 
 // Rotas que podem demorar mais (varredura do disco, pergunta para a IA).
-const SLOW = { '/orbit/monday': 45000, '/orbit/monday?novo=1': 45000, '/orbit/monday/criar-ilha': 65000, '/orbit/monday/etapa': 65000, '/orbit/monday/config': 65000, '/orbit/monday/conectar': 40000, '/orbit/monday/atual': 65000, '/orbit/cleanup': 70000, '/orbit/windows/clean': 120000,
+const SLOW = { '/orbit/monday': 45000, '/orbit/monday?novo=1': 45000, '/orbit/monday/criar-ilha': 65000, '/orbit/monday/etapa': 65000, '/orbit/monday/config': 65000, '/orbit/monday/conectar': 40000, '/orbit/monday/atual': 65000, '/orbit/monday/quadros': 45000, '/orbit/monday/quadros?novo=1': 45000, '/orbit/cleanup': 70000, '/orbit/windows/clean': 120000,
   '/orbit/pastas/criar': 180000, '/orbit/pastas/indice': 60000, '/orbit/pastas/listar': 30000, '/orbit/pastas/previa': 30000 }; // servidor por rede, às vezes lento
 
 function bridge(method, p, body) {
@@ -640,11 +640,60 @@ function ollamaPs() {
   });
 }
 
+// ---------- Monday: conectar sem colar ----------
+// A pessoa clica em Conectar: o Orbit abre a página do token no navegador e olha a área de transferência por alguns
+// minutos. Quando aparece um token do Monday, ele vai direto para o bot (não passa pela tela) e a área de
+// transferência é limpa. Só serve texto com o formato e os campos de um token do Monday; o resto nem sai daqui.
+function mondayToken(text) {
+  const t = String(text || '').trim();
+  if (t.length < 60 || t.length > 2000 || !/^[\w-]+\.[\w-]+\.[\w-]+$/.test(t)) return false;
+  try {
+    const p = JSON.parse(Buffer.from(t.split('.')[1], 'base64url').toString('utf8'));
+    return ['tid', 'uid', 'actid', 'aai', 'rgn', 'per', 'iad'].filter((k) => p && k in p).length >= 3;
+  } catch { return false; }
+}
+const MONDAY_WAIT = 5 * 60000;
+let mondayCap = null;
+function mondayCapTell(state, erro) { for (const w of [island, settingsWin]) sendAll(w, 'monday-captura', { state, erro: erro || '' }); }
+function mondayCapStop(state, erro) {
+  if (mondayCap) clearInterval(mondayCap.timer);
+  mondayCap = null;
+  mondayCapTell(state || 'parado', erro);
+}
+function mondayCapStart(url) {
+  if (mondayCap) clearInterval(mondayCap.timer);
+  if (/^https:\/\/(?:[a-z0-9-]+\.)?monday\.com\//.test(String(url))) shell.openExternal(url);
+  const cap = { until: Date.now() + MONDAY_WAIT, busy: false, tried: new Set(), timer: null };
+  cap.timer = setInterval(async () => {
+    if (mondayCap !== cap || cap.busy) return;
+    if (Date.now() > cap.until) return mondayCapStop('tempo');
+    const text = clipboard.readText().trim();
+    if (!text || cap.tried.has(text) || !mondayToken(text)) return;
+    cap.tried.add(text); cap.busy = true;
+    lastClip = clipboard.readText();
+    mondayCapTell('conferindo');
+    const r = await bridge('POST', '/orbit/monday/conectar', { token: text });
+    cap.busy = false;
+    if (mondayCap !== cap) return;
+    if (r && !r.erro) {
+      if (clipboard.readText().trim() === text) clipboard.clear();
+      mondayCapStop('conectado');
+    } else mondayCapTell('esperando', r ? r.erro : 'O assistente está fora do ar.');
+  }, 700);
+  mondayCap = cap;
+  mondayCapTell('esperando');
+}
+
 // ---------- Área de transferência ----------
 
 const CLIP_FILE = path.join(app.getPath('userData'), 'clipboard.json');
 let clips = [];
 try { clips = JSON.parse(fs.readFileSync(CLIP_FILE, 'utf8')); } catch {}
+// Token do Monday copiado antes de o Orbit aprender a não guardar: sai do histórico (e do arquivo).
+if (Array.isArray(clips) && clips.some((c) => mondayToken(c && c.text))) {
+  clips = clips.filter((c) => !mondayToken(c && c.text));
+  try { fs.writeFileSync(CLIP_FILE, JSON.stringify(clips)); } catch {}
+}
 let lastClip = clipboard.readText();
 let clipSaveTimer = null;
 function watchClipboard() {
@@ -653,7 +702,7 @@ function watchClipboard() {
     const text = clipboard.readText();
     if (!text || text === lastClip) return;
     lastClip = text;
-    if (text.length > 20000) return;
+    if (text.length > 20000 || mondayToken(text)) return; // um token copiado nunca entra no histórico
     clips = [{ text, t: Date.now() }, ...clips.filter((c) => c.text !== text)].slice(0, config.clipboard.max);
     toIsland({ type: 'clipboard', clips });
     clearTimeout(clipSaveTimer);
@@ -902,6 +951,8 @@ function micShortcut() {
 ipcMain.on('menu', () => Menu.buildFromTemplate(menuTemplate()).popup({ window: island }));
 ipcMain.on('open-settings', (_e, page) => openSettings(page));
 ipcMain.on('open-url', (_e, url) => { if (/^https:\/\//.test(url)) shell.openExternal(url); });
+ipcMain.on('monday-captura', (_e, url) => (url ? mondayCapStart(url) : mondayCapStop()));
+ipcMain.handle('monday-captura-estado', () => (mondayCap ? 'esperando' : 'parado'));
 ipcMain.handle('bridge', (_e, method, p, body) => (p.startsWith('/orbit/') ? bridge(method, p, body) : null));
 ipcMain.handle('status', () => status);
 ipcMain.handle('theme', () => effectiveTheme());

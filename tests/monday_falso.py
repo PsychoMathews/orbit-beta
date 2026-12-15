@@ -4,6 +4,7 @@ tela sem tocar no Monday de verdade (`ORBIT_MONDAY_URL=http://127.0.0.1:<porta>`
 """
 from __future__ import annotations
 
+import base64
 import json
 import re
 
@@ -18,13 +19,26 @@ def _status(rotulos: dict, fins=(), cores=None) -> str:
                        "labels_colors": {str(i): {"color": cores.get(i, "#579bfc")} for i in rotulos}})
 
 
+def _jwt(pessoa: int) -> str:
+    """Um token com o formato dos do Monday (três pedaços, com os campos de lá), para testar a captura da área de
+    transferência. A assinatura é de mentira."""
+    b64 = lambda d: base64.urlsafe_b64encode(json.dumps(d, separators=(",", ":")).encode()).decode().rstrip("=")
+    return ".".join([b64({"alg": "HS256"}), b64({"tid": 1000 + pessoa, "aai": 11, "uid": pessoa, "iad": "2030-01-01T00:00:00.000Z",
+                                                   "per": "me:write", "actid": 1, "rgn": "teste"}),
+                     "assinatura-de-mentira-do-orbit-%04d" % pessoa])
+
+
 class Falso:
     TOKEN = "token-de-teste-do-orbit-0001"       # a pessoa 1
     TOKEN2 = "token-de-teste-do-orbit-0002"      # a pessoa 2
+    TOKEN_COPIADO = _jwt(1)                       # a pessoa 1, no formato que a pessoa copia do Monday
+    TOKEN2_COPIADO = _jwt(2)
+    CONTA = "exemplo"
 
     def __init__(self):
         self.usuarios = {"1": "Ana Editora", "2": "Beto Colorista", "3": "Caio Atendimento", "9": "edicao ilha"}
-        self.tokens = {self.TOKEN: "1", self.TOKEN2: "2"}
+        self.tokens = {self.TOKEN: "1", self.TOKEN2: "2", self.TOKEN_COPIADO: "1", self.TOKEN2_COPIADO: "2"}
+        self.pode_convidar = True   # falso: o Monday recusa incluir gente no quadro (quem pede não é dono)
         self.proximo = 5000
         self.chamadas = []  # nomes das operações, na ordem (os testes contam as escritas)
         self.falhar_etapa_nova = False
@@ -151,7 +165,24 @@ class Falso:
         eu = self.tokens[token]
         v = variaveis or {}
         if nome == "OrbitEu":
-            return {"data": {"me": {"id": eu, "name": self.usuarios[eu]}}}
+            return {"data": {"me": {"id": eu, "name": self.usuarios[eu], "account": {"slug": self.CONTA}}}}
+        if nome == "OrbitQuadros":
+            if v.get("pagina", 1) > 1:
+                return {"data": {"boards": []}}
+            lista = [{"id": n, "name": q["name"], "type": "board", "board_kind": "private" if q.get("privado") else "public",
+                      "workspace": {"name": "Produção"}} for n, q in self.quadros.items()
+                     if not q.get("privado") or eu in q["membros"]]
+            # o que a conta também devolve e não é quadro de trabalho
+            lista += [{"id": "9001", "name": "Subelementos de Jobs (geral)", "type": "sub_items_board", "board_kind": "public", "workspace": None},
+                      {"id": "9002", "name": "Roteiro dos jobs", "type": "document", "board_kind": "public", "workspace": None}]
+            return {"data": {"boards": lista}}
+        if nome == "OrbitMembros":
+            q = self.quadros.get(str(v["id"]))
+            if not q or (q.get("privado") and eu not in q["membros"]):
+                return {"data": {"boards": []}}
+            return {"data": {"boards": [{"board_kind": "private" if q.get("privado") else "public",
+                                         "owners": [{"id": i} for i in sorted(q.get("membros") or [])][:1],
+                                         "subscribers": [{"id": i} for i in sorted(q.get("membros") or [])]}]}}
         if nome == "OrbitUsuarios":
             return {"data": {"users": [{"id": i, "name": n} for i, n in self.usuarios.items()]}}
         if nome in ("OrbitQuadro", "OrbitPasta"):
@@ -174,6 +205,11 @@ class Falso:
                                     "columns": [{"id": "name", "title": "Name", "type": "name", "settings_str": "{}"}], "itens": []}
             return {"data": {"create_board": {"id": numero}}}
         q = self.quadros[str(v["quadro"])]
+        if nome == "OrbitIncluir":
+            if not self.pode_convidar:
+                return {"errors": [{"message": "User unauthorized to perform action"}]}
+            q["membros"] |= {str(i) for i in v["pessoas"]}
+            return {"data": {"add_users_to_board": [{"id": str(i)} for i in v["pessoas"]]}}
         if nome == "OrbitCriarEtapa":
             if self.falhar_etapa_nova:
                 return {"errors": [{"message": "Cannot query field create_status_column"}]}

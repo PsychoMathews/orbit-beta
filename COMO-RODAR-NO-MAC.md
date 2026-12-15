@@ -119,19 +119,30 @@ Editor, **Etapa** (da ilha), **Status** e Prazo (do quadro geral). Visões: Meus
 - **Automático**: com **Acompanhar o DaVinci** ligado, a etapa do vídeo atual segue a página do Resolve (Edit →
   Editando, Color → Colorindo, Fairlight → Áudio, render → Renderizando), depois de uns minutos na página. Não mexe
   em vídeo já enviado, nem tira alguém de Decupando para Editando (decupa-se na mesma página).
-- **Configurações › Monday**: cada pessoa cola o **próprio token** (Monday › foto › Developers › My access tokens);
-  ele fica só no computador dela (`monday.json` na pasta de dados) e o que ela muda sai no nome dela. O primeiro a
-  configurar cola o link do quadro geral e clica **Criar agora** para o quadro da ilha (nasce privado: convide a ilha
-  por ele, no Monday). Os números dos quadros e a conta compartilhada vão para `<pasta da equipe>/monday.json`, e os
-  outros Orbits só precisam do token.
+- **Configurações › Monday** é um passo só por pessoa: **Conectar minha conta**. O Orbit abre a página do token no
+  navegador e fica olhando a área de transferência por 5 minutos; quando a pessoa clica em Copiar, ele conecta
+  sozinho, limpa a área de transferência e não guarda o token no histórico de cópias. Só aceita texto com o formato
+  e os campos de um token do Monday. O token fica só no computador dela (`monday.json` na pasta de dados) e o que ela
+  muda sai no nome dela. "Prefiro colar o token" continua existindo.
+- **O resto o Orbit acha**: os quadros, a conta compartilhada e o endereço da conta vão para
+  `<pasta da equipe>/monday.json`, e os outros Orbits só conectam. Sem nada combinado, ele procura pelo nome entre os
+  quadros que a conta enxerga (o geral: o único com "job" no nome; o da ilha: "Ilha de edição" com as colunas certas)
+  e, na dúvida, oferece a lista em **Ajustes da equipe** (quadros e conta compartilhada escolhidos de uma lista,
+  sem colar link). Quem cuida da ilha clica **Criar agora** uma vez para o quadro da ilha.
+- **Quadro da ilha privado, sem convite na mão**: quem já está no quadro inclui sozinho quem da equipe ligou o Monday
+  no Orbit (o número da pessoa vem do status da equipe). Confere no máximo a cada 2 minutos e só quando aparece
+  alguém novo.
+- **OAuth ("Autorizar" em vez de copiar o token)** ficou de fora de propósito: no Monday ele pede um app criado e
+  instalado por um administrador, um segredo que teria de ir para cada computador, e o acesso vence a cada 24 h.
 - Nenhum número de quadro ou de pessoa mora no código: as colunas são achadas pelo tipo e pelo título (Status, Pós,
   Deadline; na ilha, Etapa, Editor, Projeto, Job, Job ID).
 - Regras em `friday/monday.py`, testes em `tests/test_monday.py`. Para ver a aba sem tocar no Monday de verdade:
   `python -m tests.monday_falso 8791` e `ORBIT_MONDAY_URL=http://127.0.0.1:8791 ORBIT_MONDAY_FILE=/tmp/monday.json npm start`.
-- **Ainda não testado no Monday de verdade**: criar o quadro da ilha e as escritas (etapa, editor, Status). Foram
-  conferidas contra o esquema da API e contra o Monday de mentira; a leitura do quadro geral foi conferida de verdade.
-- **Devz OS**: o servidor da coordenação (tarefas, fila, revisão, tempo) é outro sistema. O Orbit ainda não conversa
-  com ele; o board daqui usa o mesmo vocabulário para um dia poder virar cliente da API dele.
+- **Ainda não testado no Monday de verdade**: criar o quadro da ilha, as escritas (etapa, editor, Status), incluir
+  gente no quadro da ilha e o endereço direto da página do token (`<conta>.monday.com/apps/manage/tokens`). Foram
+  conferidos contra o esquema da API e contra o Monday de mentira; a leitura do quadro geral foi conferida de verdade.
+- **Devz OS**: o servidor da coordenação (tarefas, fila, revisão, tempo) é outro sistema, e fica separado: o Orbit
+  não conversa com ele. Os dois se encontram no Monday. Daqui só veio o jeito de trabalhar a tarefa.
 
 ## Pastas (Gerador de Pastas)
 A aba **Pastas** cria a estrutura padrão de um projeto novo, com a tela do app Gerador de Pastas:

@@ -9,8 +9,12 @@
   comum, e qualquer um da ilha pode pegar. Aqui não se mede tempo nem ausência.
 - Cada pessoa usa o **próprio token** do Monday (Configurações > Monday): o que ela muda sai no nome dela. O token
   fica só neste computador (`monday.json` na pasta de dados, como o login do Google).
-- Os números dos dois quadros são combinados pela pasta da equipe no servidor (`<pasta da equipe>/monday.json`):
-  quem configura primeiro grava, os outros Orbits só precisam do token.
+- Para a pessoa, ligar o Monday é **um passo só**: conectar a conta. O resto o Orbit acha sozinho:
+  - os dois quadros, a conta compartilhada e o endereço da conta são combinados pela pasta da equipe no servidor
+    (`<pasta da equipe>/monday.json`): quem configura primeiro grava, os outros só conectam;
+  - sem nada combinado, o Orbit procura os quadros pelo nome entre os que a conta enxerga (`_achar`) e, na dúvida,
+    oferece a lista para escolher (`quadros`), sem ninguém colar link;
+  - o quadro da ilha é privado: quem já está nele inclui sozinho quem da equipe ligou o Monday (`incluir_na_ilha`).
 - O vídeo em que a pessoa diz estar ("estou neste") vai junto no status da equipe, ao lado do DaVinci. Com a opção
   ligada, a etapa acompanha a página do Resolve (Edit → Editando, Color → Colorindo...).
 
@@ -64,12 +68,18 @@ COLUNAS_ILHA = [("etapa", "Etapa", "status"), ("editor", "Editor", "people"), ("
 VALE_JOBS = 45   # segundos que a lista do quadro geral vale sem perguntar de novo
 VALE_ILHA = 12
 VALE_QUADRO = 600
+VALE_LISTA = 300  # a lista de quadros da conta (para escolher nas Configurações)
+NOME_ILHA = "Ilha de edição"
+ESPERA_INCLUIR = 120  # segundos entre uma conferida e outra de quem falta no quadro da ilha
 
 _trava = threading.RLock()
 _cfg = {"token": "", "eu": None, "geral": "", "ilha": "", "auto": False, "atual": None, "editar": False,
-        "compartilhada": ""}
-_cache = {"quadros": {}, "jobs": None, "jobs_t": 0.0, "ilha": None, "ilha_t": 0.0, "usuarios": None, "usuarios_t": 0.0}
-_estado = {"erro": "", "carregado": False, "pagina": "", "pagina_desde": 0.0}
+        "compartilhada": "", "conta": ""}
+COMBINADO = ("geral", "ilha", "compartilhada", "conta")  # o que vai para a pasta da equipe (nunca o token)
+_cache = {"quadros": {}, "jobs": None, "jobs_t": 0.0, "ilha": None, "ilha_t": 0.0, "usuarios": None, "usuarios_t": 0.0,
+          "lista": None, "lista_t": 0.0, "membros": None}
+_estado = {"erro": "", "carregado": False, "pagina": "", "pagina_desde": 0.0, "incluir_t": 0.0, "recusados": set(),
+           "procurado": False}
 _pasta_equipe = None  # função que devolve a pasta da equipe; quem liga é o bot (aqui não se importa o resto)
 
 
@@ -133,15 +143,15 @@ def _combinado() -> dict:
 
 
 def _combinar() -> None:
-    """Grava os quadros na pasta da equipe, se ela existe. Só os números dos quadros: nunca o token."""
-    if _pasta_equipe is None or not (_cfg["geral"] or _cfg["ilha"] or _cfg["compartilhada"]):
+    """Grava na pasta da equipe, se ela existe, o que vale para todos (`COMBINADO`): nunca o token."""
+    if _pasta_equipe is None or not any(_cfg[k] for k in COMBINADO):
         return
     try:
         pasta = Path(_pasta_equipe())
         if not pasta.is_dir():
             return
         atual = _combinado()
-        novo = {k: _cfg[k] or atual.get(k) for k in ("geral", "ilha", "compartilhada") if _cfg[k] or atual.get(k)}
+        novo = {k: _cfg[k] or atual.get(k) for k in COMBINADO if _cfg[k] or atual.get(k)}
         if novo != atual:
             temporario = pasta / f".monday.{os.getpid()}.tmp"
             temporario.write_text(json.dumps(novo), encoding="utf-8")
@@ -154,6 +164,20 @@ def _quadro(qual: str) -> str:
     """O número do quadro `geral` ou `ilha`: o deste computador ou, se não tiver, o combinado pela equipe."""
     _carregar()
     return str(_cfg[qual] or _combinado().get(qual) or "")
+
+
+def _conta() -> str:
+    """O endereço da conta no Monday (o "nome" em nome.monday.com): o deste computador ou o combinado pela equipe."""
+    _carregar()
+    conta = str(_cfg["conta"] or _combinado().get("conta") or "").lower()
+    return conta if re.fullmatch(r"[a-z0-9][a-z0-9-]{0,62}", conta) else ""
+
+
+def pagina_do_token() -> str:
+    """Onde a pessoa copia o próprio token: o Centro de Desenvolvedores da conta. Sem saber a conta ainda (o
+    primeiro Orbit da equipe), a entrada do Monday, e de lá é foto › Desenvolvedores."""
+    conta = _conta()
+    return f"https://{conta}.monday.com/apps/manage/tokens" if conta else "https://auth.monday.com/login"
 
 
 def _compartilhadas() -> set:
@@ -215,7 +239,10 @@ def _sem_acento(texto: str) -> str:
     return "".join(c for c in unicodedata.normalize("NFD", str(texto or "")) if unicodedata.category(c) != "Mn").lower().strip()
 
 
-Q_EU = "query OrbitEu { me { id name } }"
+Q_EU = "query OrbitEu { me { id name account { slug } } }"
+Q_QUADROS = """query OrbitQuadros($pagina: Int!) { boards(limit: 100, page: $pagina, state: active, order_by: used_at) {
+  id name type board_kind workspace { name } } }"""
+Q_MEMBROS = "query OrbitMembros($id: ID!) { boards(ids: [$id]) { board_kind owners { id } subscribers { id } } }"
 Q_USUARIOS = "query OrbitUsuarios { users(limit: 300) { id name } }"
 Q_QUADRO = """query OrbitQuadro($id: ID!) { boards(ids: [$id]) { id name url hierarchy_type
   columns { id title type settings_str } groups { id title } } }"""
@@ -266,6 +293,53 @@ def _ler_quadro(numero: str, novo: bool = False) -> dict:
               "grupos": [{"id": g["id"], "titulo": g.get("title") or ""} for g in q.get("groups") or []]}
     _cache["quadros"][numero] = quadro
     return quadro
+
+
+def quadros(novo: bool = False) -> list[dict]:
+    """Os quadros que a conta enxerga, do mais usado para o menos: para escolher da lista, sem colar link.
+    `provavel` marca os que têm cara de quadro geral de jobs."""
+    if _cache["lista"] is not None and not novo and time.time() - _cache["lista_t"] < VALE_LISTA:
+        return _cache["lista"]
+    lista = []
+    for pagina in (1, 2, 3):  # até 300 quadros: os mais usados vêm primeiro
+        lote = _chamar(Q_QUADROS, {"pagina": pagina}).get("boards") or []
+        for q in lote:
+            if (q.get("type") or "board") != "board":
+                continue  # documentos e os quadros escondidos de subelementos
+            lista.append({"id": str(q["id"]), "nome": q.get("name") or "", "pasta": (q.get("workspace") or {}).get("name") or "",
+                          "privado": q.get("board_kind") == "private", "provavel": "job" in _sem_acento(q.get("name") or "")})
+        if len(lote) < 100:
+            break
+    _cache.update(lista=lista, lista_t=time.time())
+    return lista
+
+
+def pessoas() -> list[dict]:
+    """Quem está na conta do Monday, por nome (para escolher a conta compartilhada)."""
+    return sorted(({"id": i, "nome": n} for i, n in _usuarios().items() if n), key=lambda p: _sem_acento(p["nome"]))
+
+
+def _achar() -> None:
+    """Logo depois de conectar: se ninguém disse ainda quais são os quadros, procura pelo nome entre os que a conta
+    enxerga. Só decide sozinho quando há um candidato só; na dúvida, fica para a pessoa escolher da lista."""
+    if _quadro("geral") and _quadro("ilha"):
+        return
+    try:
+        lista = quadros(novo=True)
+        if not _quadro("ilha"):  # um quadro com o nome e as colunas que o Orbit cria
+            for q in lista:
+                if _sem_acento(q["nome"]) != _sem_acento(NOME_ILHA):
+                    continue
+                cols = _colunas_ilha(_ler_quadro(q["id"]))
+                if cols["etapa"] and cols["jobid"]:
+                    _cfg["ilha"] = q["id"]
+                    break
+        if not _quadro("geral"):
+            candidatos = [q for q in lista if q["provavel"] and q["id"] != _quadro("ilha")]
+            if len(candidatos) == 1:
+                _cfg["geral"] = candidatos[0]["id"]
+    except Erro as e:
+        log.info("Monday: não procurei os quadros sozinho (%s)", e)
 
 
 def _coluna(quadro: dict, tipo: str, *titulos: str) -> dict | None:
@@ -397,7 +471,13 @@ def ilha(novo: bool = False) -> list[dict]:
         return []
     if _cache["ilha"] is not None and not novo and time.time() - _cache["ilha_t"] < VALE_ILHA:
         return _cache["ilha"]
-    quadro = _ler_quadro(numero)
+    try:
+        quadro = _ler_quadro(numero)
+    except Erro as e:
+        if "não achei o quadro" in str(e).lower() and not _cfg["ilha"]:  # o da equipe, que é privado
+            raise Erro("Você ainda não está no quadro da ilha. O Orbit de quem já está nele te inclui sozinho em "
+                       "um ou dois minutos; se demorar, peça para te convidarem no quadro, no Monday.")
+        raise
     cols = _colunas_ilha(quadro)
     if not cols["etapa"] or not cols["jobid"]:
         raise Erro("O quadro da ilha não tem as colunas “Etapa” (status) e “Job ID” (texto). Foi criado pelo Orbit?")
@@ -441,9 +521,11 @@ M_CRIAR_ITEM = """mutation OrbitCriarItem($quadro: ID!, $grupo: String, $nome: S
 M_MUDAR = """mutation OrbitMudar($quadro: ID!, $item: ID!, $valores: JSON!) {
   change_multiple_column_values(board_id: $quadro, item_id: $item, column_values: $valores) { id } }"""
 Q_PASTA = "query OrbitPasta($id: ID!) { boards(ids: [$id]) { workspace_id } }"
+M_INCLUIR = """mutation OrbitIncluir($quadro: ID!, $pessoas: [ID!]!) {
+  add_users_to_board(board_id: $quadro, user_ids: $pessoas, kind: subscriber) { id } }"""
 
 
-def criar_ilha(nome: str = "Ilha de edição") -> dict:
+def criar_ilha(nome: str = NOME_ILHA) -> dict:
     """Cria o quadro da ilha no Monday, privado, no nome de quem está conectado, com as etapas prontas."""
     with _trava:
         if _quadro("ilha"):
@@ -453,7 +535,7 @@ def criar_ilha(nome: str = "Ilha de edição") -> dict:
             pasta = ((_chamar(Q_PASTA, {"id": _quadro("geral")}).get("boards") or [{}])[0] or {}).get("workspace_id")
         descricao = ("Etapas da ilha de edição, vídeo a vídeo. Quem mexe aqui é o Orbit: cada linha é um vídeo do "
                      "quadro geral de jobs (coluna Job ID). Para a ilha se enxergar, não para cobrança.")
-        numero = str(_chamar(M_CRIAR_QUADRO, {"nome": nome.strip() or "Ilha de edição", "pasta": pasta,
+        numero = str(_chamar(M_CRIAR_QUADRO, {"nome": nome.strip() or NOME_ILHA, "pasta": pasta,
                                               "descricao": descricao})["create_board"]["id"])
         # Etiquetas nos índices 0-4 e 6-10: o 5 é o "vazio" do Monday.
         indices = [0, 1, 2, 3, 4, 6, 7, 8, 9, 10]
@@ -476,6 +558,46 @@ def criar_ilha(nome: str = "Ilha de edição") -> dict:
             _chamar(M_CRIAR_GRUPO, {"quadro": numero, "nome": "Em andamento"})
             quadro = _ler_quadro(numero, novo=True)
         return {"id": numero, "nome": quadro["nome"], "url": quadro["url"]}
+
+
+def incluir_na_ilha(ids, agora: float | None = None) -> list[str]:
+    """O quadro da ilha é privado. Aqui, quem já está nele inclui quem da equipe ligou o Monday no Orbit (os
+    números vêm do status da equipe) e ainda não enxerga o quadro: ninguém precisa convidar um a um no Monday.
+    Devolve quem foi incluído agora. Quase sempre não chama o Monday: só quando aparece alguém novo."""
+    agora = time.time() if agora is None else agora
+    with _trava:
+        if not conectado():
+            return []
+        numero = _quadro("ilha")
+        pedidos = {str(i) for i in ids or [] if i} - {str(_cfg["eu"]["id"])}
+        if not numero or not pedidos:
+            return []
+        if _cache["membros"] is not None and pedidos <= _cache["membros"] | _estado["recusados"]:
+            return []
+        if agora - _estado["incluir_t"] < ESPERA_INCLUIR:
+            return []
+        _estado["incluir_t"] = agora
+        quadro = ((_chamar(Q_MEMBROS, {"id": numero}).get("boards") or [None])[0])
+        if not quadro:
+            return []  # nem eu enxergo o quadro: não sou eu quem inclui
+        membros = {str(u["id"]) for u in (quadro.get("owners") or []) + (quadro.get("subscribers") or [])}
+        if quadro.get("board_kind") == "public":
+            membros |= pedidos  # quadro aberto: a conta inteira já enxerga
+        conhecidos = set(_usuarios())  # só gente desta conta do Monday (o status da equipe é só um arquivo)
+        _estado["recusados"] |= {i for i in pedidos if conhecidos and i not in conhecidos}
+        _cache["membros"] = membros
+        faltam = sorted(pedidos - membros - _estado["recusados"])
+        if not faltam:
+            return []
+        try:
+            _chamar(M_INCLUIR, {"quadro": numero, "pessoas": faltam})
+        except Erro as e:  # sem permissão para convidar: outro Orbit (o do dono do quadro) faz
+            _estado["recusados"] |= set(faltam)
+            log.info("Monday: não incluí %s no quadro da ilha (%s)", ", ".join(faltam), e)
+            return []
+        _cache["membros"] = membros | set(faltam)
+        log.info("Monday: incluí no quadro da ilha: %s", ", ".join(faltam))
+        return faltam
 
 
 def _eu() -> str:
@@ -658,9 +780,13 @@ def conectar(token: str) -> dict:
         raise Erro("O Monday não disse quem é o dono desse token.")
     with _trava:
         _carregar()
-        _cfg.update(token=token, eu={"id": str(eu["id"]), "nome": eu.get("name") or ""})
-        _salvar()
+        _cfg.update(token=token, eu={"id": str(eu["id"]), "nome": eu.get("name") or ""},
+                    conta=str((eu.get("account") or {}).get("slug") or _cfg["conta"] or ""))
         _limpar_cache()
+        _estado["procurado"] = True
+        _achar()  # os quadros, se a equipe ainda não combinou
+        _salvar()
+        _combinar()
     return _cfg["eu"]
 
 
@@ -673,8 +799,8 @@ def desconectar() -> None:
 
 
 def _limpar_cache() -> None:
-    _cache.update(quadros={}, jobs=None, ilha=None, usuarios=None)
-    _estado["erro"] = ""
+    _cache.update(quadros={}, jobs=None, ilha=None, usuarios=None, lista=None, membros=None)
+    _estado.update(erro="", incluir_t=0.0, recusados=set(), procurado=False)
 
 
 def configurar(dados: dict) -> dict:
@@ -695,9 +821,26 @@ def configurar(dados: dict) -> dict:
             _cfg["editar"] = bool(dados["editar"])
         if "compartilhada" in dados:
             _cfg["compartilhada"] = str(dados["compartilhada"] or "").strip()[:120]
+            if not _cfg["compartilhada"]:
+                _esquecer_combinado("compartilhada")  # "nenhuma" vale para a equipe, não só para este computador
         _salvar()
         _combinar()
     return resumo()
+
+
+def _esquecer_combinado(chave: str) -> None:
+    """Tira uma chave do arquivo da equipe (o vazio daqui, sozinho, voltaria a valer o combinado)."""
+    if _pasta_equipe is None:
+        return
+    try:
+        atual = _combinado()
+        if chave in atual:
+            pasta = Path(_pasta_equipe())
+            temporario = pasta / f".monday.{os.getpid()}.tmp"
+            temporario.write_text(json.dumps({k: v for k, v in atual.items() if k != chave}), encoding="utf-8")
+            os.replace(temporario, pasta / "monday.json")
+    except OSError:
+        log.debug("Monday: não mexi no arquivo da equipe", exc_info=True)
 
 
 def conectado() -> bool:
@@ -712,12 +855,13 @@ def resumo() -> dict:
         numero = _quadro(qual)
         if not numero:
             return None
-        guardado = _cache["quadros"].get(numero) or {}
+        guardado = _cache["quadros"].get(numero) or next((q for q in _cache["lista"] or [] if q["id"] == numero), {})
         return {"id": numero, "nome": guardado.get("nome") or "", "url": guardado.get("url") or "",
                 "daEquipe": not _cfg[qual]}
     return {"conectado": conectado(), "eu": _cfg["eu"], "geral": quadro("geral"), "ilha": quadro("ilha"),
             "auto": bool(_cfg["auto"]), "editar": bool(_cfg["editar"]), "atual": _cfg["atual"], "erro": _estado["erro"],
-            "compartilhada": str(_cfg["compartilhada"] or _combinado().get("compartilhada") or "")}
+            "compartilhada": str(_cfg["compartilhada"] or _combinado().get("compartilhada") or ""),
+            "conta": _conta(), "paginaToken": pagina_do_token()}
 
 
 def publico() -> dict:
@@ -733,6 +877,21 @@ def info(novo: bool = False) -> dict:
     dados = {**resumo(), "etapas": etapas(), "jobs": [], "ilhaItens": [], "statusOpcoes": [], "agora": time.time()}
     if not dados["conectado"]:
         return dados
+    if not _estado["procurado"] and not (_quadro("geral") and _quadro("ilha") and _conta()):
+        # Quem já estava conectado (de uma versão antiga, ou a pasta da equipe estava fora): procura uma vez.
+        with _trava:
+            _estado["procurado"] = True
+            antes = (_cfg["geral"], _cfg["ilha"], _cfg["conta"])
+            if not _conta():
+                try:
+                    _cfg["conta"] = str((((_chamar(Q_EU).get("me") or {}).get("account")) or {}).get("slug") or "")
+                except Erro:
+                    pass
+            _achar()
+            if (_cfg["geral"], _cfg["ilha"], _cfg["conta"]) != antes:
+                _salvar()
+                _combinar()
+                dados.update(resumo())
     try:
         if _quadro("geral"):
             dados["jobs"] = jobs(novo)
@@ -789,6 +948,10 @@ async def run() -> None:
     while True:
         try:
             equipe.definir_extra("monday", publico())
+            if conectado() and _quadro("ilha"):  # quem da equipe ligou o Monday e ainda não está no quadro da ilha
+                gente = [(p.get("monday") or {}).get("id") for p in (await asyncio.to_thread(equipe.info))["pessoas"] if p["online"] and not p["eu"]]
+                if any(gente) and await asyncio.to_thread(incluir_na_ilha, gente):
+                    orbit.publish("monday", motivo="equipe")
             if conectado() and _cfg["auto"] and _cfg.get("atual"):
                 dv = await orbit.resolve_data(playing=False)
                 if dv.get("running"):

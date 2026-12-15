@@ -25,9 +25,10 @@ class Base(unittest.TestCase):
 
     def zerar(self):
         """Como um Orbit recém-aberto (outro computador, mesma pasta da equipe)."""
-        monday._cfg.update(token="", eu=None, geral="", ilha="", auto=False, atual=None, editar=False, compartilhada="")
+        monday._cfg.update(token="", eu=None, geral="", ilha="", auto=False, atual=None, editar=False, compartilhada="",
+                           conta="")
         monday._limpar_cache()
-        monday._estado.update(carregado=True, pagina="", pagina_desde=0.0)
+        monday._estado.update(carregado=True, pagina="", pagina_desde=0.0, procurado=False)
         monday.ligar_pasta_equipe(lambda: self.equipe)
 
     def pronto(self, token=Falso.TOKEN):
@@ -194,7 +195,7 @@ class Equipe(Base):
         self.pronto()
         criado = monday.criar_ilha()
         monday.definir_etapa("12", "Editando")
-        self.assertEqual(json.loads((self.equipe / "monday.json").read_text()), {"geral": "100", "ilha": criado["id"]})
+        self.assertEqual(json.loads((self.equipe / "monday.json").read_text()), {"geral": "100", "ilha": criado["id"], "conta": "exemplo"})
         self.assertNotIn("token", (self.equipe / "monday.json").read_text())
         self.zerar()  # outro computador
         # O quadro da ilha é privado: a segunda pessoa precisa ser convidada no Monday para enxergar.
@@ -212,7 +213,7 @@ class Equipe(Base):
         self.zerar()
         monday.conectar(Falso.TOKEN2)
         d = monday.info()
-        self.assertIn("não tem acesso", d["erro"])
+        self.assertIn("ainda não está no quadro da ilha", d["erro"])
         self.assertEqual(len(d["jobs"]), 4)  # o geral continua aparecendo
 
     def test_estou_neste_vai_para_o_status_da_equipe(self):
@@ -229,6 +230,134 @@ class Equipe(Base):
         monday.definir_atual("13")
         monday.definir_atual(None)
         self.assertIsNone(monday.publico()["job"])
+
+
+class Sozinho(Base):
+    """Ligar o Monday é um passo só: conectar. O resto o Orbit acha."""
+
+    def test_conectar_acha_o_quadro_geral(self):
+        monday.conectar(Falso.TOKEN)
+        r = monday.resumo()
+        self.assertEqual((r["geral"]["id"], r["geral"]["nome"], r["ilha"]), ("100", "Jobs (geral)", None))
+        self.assertEqual(json.loads((self.equipe / "monday.json").read_text()), {"geral": "100", "conta": "exemplo"})
+        self.assertEqual(len(monday.info()["jobs"]), 4)
+
+    def test_com_dois_candidatos_a_pessoa_escolhe_da_lista(self):
+        self.falso.quadros["200"] = {**self.falso.quadros["100"], "name": "Jobs do ano passado", "itens": []}
+        monday.conectar(Falso.TOKEN)
+        self.assertIsNone(monday.resumo()["geral"])
+        lista = monday.quadros()
+        self.assertEqual([(q["id"], q["provavel"]) for q in lista], [("100", True), ("200", True)])  # sem subelementos nem documentos
+        self.assertEqual(lista[0]["pasta"], "Produção")
+        monday.configurar({"geral": "200"})
+        self.assertEqual(monday.resumo()["geral"]["nome"], "Jobs do ano passado")
+
+    def test_a_lista_de_quadros_vale_por_um_tempo(self):
+        monday.conectar(Falso.TOKEN)
+        antes = self.falso.chamadas.count("OrbitQuadros")
+        monday.quadros(); monday.quadros()
+        self.assertEqual(self.falso.chamadas.count("OrbitQuadros"), antes)
+        monday.quadros(novo=True)
+        self.assertEqual(self.falso.chamadas.count("OrbitQuadros"), antes + 1)
+
+    def test_acha_o_quadro_da_ilha_que_ja_existe(self):
+        monday.conectar(Falso.TOKEN)
+        criado = monday.criar_ilha()
+        self.falso.quadros[criado["id"]]["membros"].add("2")
+        (self.equipe / "monday.json").unlink()   # sem nada combinado (a pasta da equipe estava fora do ar)
+        self.zerar()
+        monday.conectar(Falso.TOKEN2)
+        r = monday.resumo()
+        self.assertEqual((r["geral"]["id"], r["ilha"]["id"]), ("100", criado["id"]))
+
+    def test_quadro_com_o_nome_mas_sem_as_colunas_nao_serve(self):
+        self.falso.quadros["300"] = {**self.falso.quadros["100"], "name": "Ilha de Edicao", "itens": []}
+        monday.conectar(Falso.TOKEN)
+        self.assertIsNone(monday.resumo()["ilha"])
+
+    def test_quem_ja_estava_conectado_tambem_acha(self):
+        monday.conectar(Falso.TOKEN)
+        (self.equipe / "monday.json").unlink()
+        monday._cfg.update(geral="", conta="")  # conectou numa versão que ainda não procurava
+        monday._estado["procurado"] = False   # o Orbit foi reaberto
+        d = monday.info()
+        self.assertEqual((d["geral"]["id"], len(d["jobs"])), ("100", 4))
+        self.assertEqual(json.loads((self.equipe / "monday.json").read_text()), {"geral": "100", "conta": "exemplo"})
+        antes = self.falso.chamadas.count("OrbitQuadros")
+        monday._cfg.update(geral="")
+        (self.equipe / "monday.json").unlink()
+        monday.info()                          # só procura uma vez por vez que o Orbit abre
+        self.assertEqual(self.falso.chamadas.count("OrbitQuadros"), antes)
+
+    def test_a_pagina_do_token(self):
+        self.assertEqual(monday.pagina_do_token(), "https://auth.monday.com/login")   # o primeiro Orbit da equipe
+        monday.conectar(Falso.TOKEN)
+        self.assertEqual(monday.resumo()["paginaToken"], "https://exemplo.monday.com/apps/manage/tokens")
+        self.zerar()   # outro computador, antes de conectar: o endereço da conta veio da pasta da equipe
+        self.assertEqual(monday.resumo()["paginaToken"], "https://exemplo.monday.com/apps/manage/tokens")
+        (self.equipe / "monday.json").write_text(json.dumps({"conta": "outro.site/x?"}))
+        self.assertEqual(monday.pagina_do_token(), "https://auth.monday.com/login")   # endereço estranho não vira link
+
+    def test_o_token_copiado_do_monday_conecta(self):
+        self.assertEqual(monday.conectar(Falso.TOKEN_COPIADO)["nome"], "Ana Editora")
+
+    def test_nenhuma_conta_compartilhada_vale_para_a_equipe(self):
+        self.pronto()
+        monday.configurar({"compartilhada": "edicao ilha"})
+        self.assertEqual(json.loads((self.equipe / "monday.json").read_text())["compartilhada"], "edicao ilha")
+        monday.configurar({"compartilhada": ""})
+        self.assertNotIn("compartilhada", json.loads((self.equipe / "monday.json").read_text()))
+        self.assertEqual(monday.resumo()["compartilhada"], "")
+        self.assertEqual([p["nome"] for p in monday.pessoas()], ["Ana Editora", "Beto Colorista", "Caio Atendimento", "edicao ilha"])
+
+
+class Incluir(Base):
+    """O quadro da ilha é privado: quem já está nele inclui quem da equipe ligou o Monday."""
+
+    def setUp(self):
+        super().setUp()
+        self.pronto()
+        self.ilha = monday.criar_ilha()["id"]
+
+    def test_quem_esta_no_quadro_inclui_quem_falta(self):
+        self.assertEqual(monday.incluir_na_ilha(["2", None, "1"], agora=1000), ["2"])
+        self.assertEqual(self.falso.quadros[self.ilha]["membros"], {"1", "2"})
+        self.zerar()
+        monday.conectar(Falso.TOKEN2)   # o segundo Orbit não fez nada além de conectar
+        d = monday.info()
+        self.assertEqual((d["erro"], d["ilha"]["id"]), ("", self.ilha))
+
+    def test_sem_gente_nova_nao_chama_o_monday(self):
+        monday.incluir_na_ilha(["2"], agora=1000)
+        antes = len(self.falso.chamadas)
+        self.assertEqual(monday.incluir_na_ilha(["2"], agora=5000), [])
+        self.assertEqual(monday.incluir_na_ilha([], agora=5000), [])
+        self.assertEqual(len(self.falso.chamadas), antes)
+
+    def test_confere_no_maximo_a_cada_dois_minutos(self):
+        self.assertEqual(monday.incluir_na_ilha(["2"], agora=1000), ["2"])
+        self.assertEqual(monday.incluir_na_ilha(["3"], agora=1050), [])
+        self.assertEqual(monday.incluir_na_ilha(["3"], agora=1000 + monday.ESPERA_INCLUIR), ["3"])
+
+    def test_numero_que_nao_e_da_conta_fica_de_fora(self):
+        self.assertEqual(monday.incluir_na_ilha(["777", "2"], agora=1000), ["2"])
+        self.assertNotIn("777", self.falso.quadros[self.ilha]["membros"])
+        antes = len(self.falso.chamadas)
+        self.assertEqual(monday.incluir_na_ilha(["777"], agora=9000), [])
+        self.assertEqual(len(self.falso.chamadas), antes)
+
+    def test_quem_nao_pode_convidar_nao_insiste(self):
+        self.falso.pode_convidar = False
+        self.assertEqual(monday.incluir_na_ilha(["2"], agora=1000), [])
+        antes = len(self.falso.chamadas)
+        self.assertEqual(monday.incluir_na_ilha(["2"], agora=9000), [])
+        self.assertEqual(len(self.falso.chamadas), antes)
+
+    def test_quem_nao_enxerga_o_quadro_nao_inclui_ninguem(self):
+        self.zerar()
+        monday.conectar(Falso.TOKEN2)
+        self.assertEqual(monday.incluir_na_ilha(["3"], agora=1000), [])
+        self.assertNotIn("OrbitIncluir", self.falso.chamadas)
 
 
 class DaVinci(Base):

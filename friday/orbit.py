@@ -14,6 +14,7 @@ Todas as rotas exigem o cabeçalho X-Orbit: 1 e nenhum Origin, o que impede site
 - GET  /orbit/mics            microfones ligados, o padrão do sistema e o escolhido.
 - GET  /orbit/equipe          status do DaVinci de cada pessoa da equipe (pasta compartilhada no servidor).
 - GET  /orbit/monday          jobs do quadro geral e etapas da ilha (`monday.py`); `?novo=1` pergunta de novo ao Monday.
+- GET  /orbit/monday/quadros  os quadros e as pessoas da conta, para as Configurações escolherem da lista.
 - POST /orbit/monday/{acao}   conectar, desconectar, config, criar-ilha, etapa, atual, comecar, pausar, pronta,
                               largar, status.
 - POST /orbit/pastas/{acao}   aba Pastas (listar, indice, templates, nova, previa, criar, caminho, escolha).
@@ -689,6 +690,21 @@ async def monday_get(request):
     return web.json_response(dados)
 
 
+async def monday_quadros(request):
+    """Configurações > Monday: os quadros que a conta enxerga e as pessoas da conta, para escolher da lista."""
+    from . import monday
+    try:
+        lista, gente = await asyncio.wait_for(asyncio.gather(asyncio.to_thread(monday.quadros, request.query.get("novo") == "1"),
+                                                             asyncio.to_thread(monday.pessoas)), 40)
+        return web.json_response({"quadros": lista, "pessoas": gente})
+    except monday.Erro as e:
+        return web.json_response({"quadros": [], "pessoas": [], "erro": str(e)})
+    except Exception as e:
+        log.debug("Monday: sem a lista de quadros", exc_info=True)
+        return web.json_response({"quadros": [], "pessoas": [], "erro": "O Monday demorou demais para responder."
+                                  if isinstance(e, asyncio.TimeoutError) else str(e)})
+
+
 async def monday_post(request):
     """Ações da aba Monday e de Configurações > Monday. Devolve {"valor": ...} ou {"erro": "texto para a pessoa"}."""
     from . import equipe, monday
@@ -920,6 +936,7 @@ async def start(send_to_telegram=None) -> None:
     app.router.add_get("/orbit/equipe", equipe_get)
     app.router.add_post("/orbit/pastas/{acao}", pastas_post)
     app.router.add_get("/orbit/monday", monday_get)
+    app.router.add_get("/orbit/monday/quadros", monday_quadros)
     app.router.add_post("/orbit/monday/{acao}", monday_post)
     app.router.add_post("/orbit/audio/output", audio_output_post)
     app.router.add_post("/orbit/beat", beat_post)

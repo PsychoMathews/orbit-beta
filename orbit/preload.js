@@ -49,4 +49,7 @@ contextBridge.exposeInMainWorld('orbit', {
   configExport: () => ipcRenderer.invoke('config-export'),
   configImport: () => ipcRenderer.invoke('config-import'),
   permissions: () => ipcRenderer.invoke('permissions'),
+  mondayCapture: (url) => ipcRenderer.send('monday-captura', url || ''),
+  mondayCaptureState: () => ipcRenderer.invoke('monday-captura-estado'),
+  onMondayCapture: (fn) => ipcRenderer.on('monday-captura', (_e, s) => fn(s)),
 });

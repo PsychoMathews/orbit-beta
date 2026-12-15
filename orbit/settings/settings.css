@@ -81,3 +81,9 @@ select.pick:disabled { opacity: .6; cursor: default; }
 input.field { height: 32px; padding: 0 12px; border: 0; border-radius: 16px; background: var(--card2); color: inherit; font: inherit; font-size: 13px; font-weight: 600; outline: none; flex: none; }
 input.field:focus { box-shadow: inset 0 0 0 1.5px var(--accent); }
 input.field::placeholder { color: var(--faint, #777); font-weight: 400; text-transform: none; letter-spacing: 0; }
+.btn.go { background: var(--accent); color: #fff; } .btn.go:hover { background: var(--accent); filter: brightness(1.12); }
+.btn.link { background: none; padding: 0; height: auto; color: var(--dim); font-weight: 500; text-decoration: underline; text-underline-offset: 3px; }
+.btn.link:hover { background: none; color: inherit; }
+.opt.sub { padding-left: 30px; } .embed .opt.sub { padding-left: 26px; }
+.wait { flex: none; width: 14px; height: 14px; border-radius: 50%; border: 2px solid var(--line); border-top-color: var(--accent); animation: spin .9s linear infinite; }
+@keyframes spin { to { transform: rotate(360deg); } }

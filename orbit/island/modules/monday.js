@@ -200,7 +200,7 @@ Orbit.register({
     if (!d.conectado) {
       this.view.innerHTML = `<div class="empty" style="padding:44px 30px"><div style="color:var(--dim);margin-bottom:10px">${icon('kanban', 30)}</div>
         <div class="title" style="color:var(--fg);margin-bottom:6px">Conecte o seu Monday</div>
-        Os jobs da produtora e as etapas da ilha aparecem aqui.<br>Cada pessoa usa o próprio token, que fica só neste computador.<br><br>
+        Os jobs da produtora e as etapas da ilha aparecem aqui.<br>É um passo só: você conecta a sua conta e o Orbit acha os quadros da equipe.<br><br>
         <button class="btn primary tint" data-config>Conectar</button></div>`;
       return;
     }

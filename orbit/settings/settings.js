@@ -146,14 +146,35 @@ const TEAM_OPTS = [
 
 // ---------- Monday ----------
 // Tudo aqui conversa direto com o bot (o token não passa pelas opções do Orbit nem volta para a tela).
-const mondayUi = { note: '', busy: false, typing: false };
+// Para a pessoa é um passo só: "Conectar minha conta". O Orbit abre o Monday e pega o token quando ela copia; os
+// quadros vêm da pasta da equipe ou são achados pelo nome. O que é da equipe toda fica em "Ajustes da equipe".
+const mondayUi = { note: '', busy: false, typing: false, cap: '', capErro: '', manual: false, aberto: false, lista: null, pedindo: false };
 async function mondayDo(acao, body) {
   mondayUi.busy = true; mondayUi.note = '';
   const r = await window.orbit.post('/orbit/monday/' + acao, body).catch(() => null);
   mondayUi.busy = false;
   mondayUi.note = !r ? 'O assistente está fora do ar.' : (r.erro || '');
+  if (acao === 'conectar' || acao === 'desconectar' || acao === 'criar-ilha') mondayUi.lista = null;
   renderMonday();
   return r && !r.erro;
+}
+if (window.orbit.onMondayCapture) {
+  window.orbit.onMondayCapture((c) => {
+    mondayUi.cap = c.state === 'esperando' || c.state === 'conferindo' ? c.state : '';
+    mondayUi.capErro = c.erro || '';
+    if (c.state === 'conectado') { mondayUi.note = ''; mondayUi.manual = false; mondayUi.lista = null; }
+    if (c.state === 'tempo') mondayUi.note = 'Parei de esperar o token. Clique em Conectar de novo quando quiser.';
+    renderMonday();
+  });
+  window.orbit.mondayCaptureState().then((st) => { if (st === 'esperando' && !mondayUi.cap) { mondayUi.cap = st; renderMonday(); } }).catch(() => {});
+}
+async function mondayLista() {
+  if (mondayUi.lista || mondayUi.pedindo) return;
+  mondayUi.pedindo = true;
+  const r = await window.orbit.get('/orbit/monday/quadros').catch(() => null);
+  mondayUi.pedindo = false;
+  mondayUi.lista = r || { quadros: [], pessoas: [], erro: 'O assistente está fora do ar.' };
+  renderMonday();
 }
 async function renderMonday() {
   const box = document.getElementById('monday-opts');
@@ -161,44 +182,72 @@ async function renderMonday() {
   const s = await window.orbit.get('/orbit/monday').catch(() => null);
   const h = (v) => String(v == null ? '' : v).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
   if (!s) { box.innerHTML = '<div class="opt"><div><b>Monday</b><span>O assistente está fora do ar.</span></div></div>'; return; }
-  const quadro = (q, vazio) => !q ? vazio : `${q.nome ? h(q.nome) + ' · ' : ''}quadro ${h(q.id)}${q.daEquipe ? ' (combinado pela equipe)' : ''}`;
-  const conta = s.conectado
-    ? `<div class="opt"><div><b>Conta</b><span>Conectado como ${h(s.eu.nome)}.</span></div><span class="pill ok">Conectado</span><button class="btn" id="mo-off">Desconectar</button></div>`
-    : `<div class="opt" style="flex-wrap:wrap"><div style="flex:1 1 100%"><b>Conta</b><span>No Monday, clique na sua foto › Desenvolvedores (Developers) › Meus tokens de acesso (My access tokens), copie o token e cole aqui.</span></div>
-        <input type="password" class="field" id="mo-token" placeholder="Token do Monday" autocomplete="off" spellcheck="false" style="flex:1;min-width:200px"><button class="btn" id="mo-on">Conectar</button></div>`;
-  const campos = !s.conectado ? '' : `
-    <div class="opt"><div><b>Quadro geral de jobs</b><span>${quadro(s.geral, 'Cole o link do quadro (ou o número).')}</span></div>
-      <input type="text" class="field" id="mo-geral" placeholder="Link ou número" value="${s.geral && !s.geral.daEquipe ? h(s.geral.id) : ''}" style="width:170px" autocomplete="off" spellcheck="false"></div>
-    <div class="opt"><div><b>Quadro da ilha</b><span>${quadro(s.ilha, 'Ainda não existe. O Orbit cria para você, privado e já com as etapas, ou cole o link de um que já exista.')}</span></div>
-      ${s.ilha ? '' : '<button class="btn" id="mo-criar">Criar agora</button>'}
-      <input type="text" class="field" id="mo-ilha" placeholder="Link ou número" value="${s.ilha && !s.ilha.daEquipe ? h(s.ilha.id) : ''}" style="width:170px" autocomplete="off" spellcheck="false"></div>
+  const nome = (q) => (q.nome ? h(q.nome) : 'quadro ' + h(q.id));
+  let html;
+  if (!s.conectado) {
+    const onde = s.conta ? 'O Orbit abre o Monday já na página certa.' : 'O Orbit abre o Monday; lá, clique na sua foto › Desenvolvedores (Developers) › API token.';
+    html = mondayUi.cap
+      ? `<div class="opt"><i class="wait"></i><div><b>${mondayUi.cap === 'conferindo' ? 'Conferindo com o Monday…' : 'Esperando você copiar o token no Monday…'}</b><span>No Monday, clique em “Copiar” (Copy) ao lado do seu token. Não precisa colar em lugar nenhum: o Orbit percebe e conecta. Se a página não abriu no token: sua foto › Desenvolvedores (Developers) › API token.</span></div><button class="btn" id="mo-cancelar">Cancelar</button></div>`
+      : `<div class="opt"><div><b>Sua conta do Monday</b><span>${onde} Clique em “Copiar” (Copy) ao lado do seu token e pronto: o Orbit conecta sozinho e acha os quadros da equipe.</span></div><button class="btn go" id="mo-ligar">Conectar minha conta</button></div>`;
+    html += mondayUi.manual
+      ? `<div class="opt sub"><div><span>Já tem o token copiado? Cole aqui.</span></div><input type="password" class="field" id="mo-token" placeholder="Token do Monday" autocomplete="off" spellcheck="false" style="width:220px"><button class="btn" id="mo-on">Conectar</button></div>`
+      : `<div class="opt sub"><div><button class="btn link" id="mo-manual">Prefiro colar o token</button></div></div>`;
+  } else {
+    const falta = !s.geral ? 'Falta escolher o quadro geral de jobs, logo abaixo.' : !s.ilha ? 'Falta o quadro da ilha, logo abaixo.' : '';
+    const daEquipe = s.geral && s.ilha && s.geral.daEquipe && s.ilha.daEquipe;
+    const aberto = mondayUi.aberto || !!falta;
+    if (aberto) mondayLista();
+    const L = mondayUi.lista;
+    const escolher = (id, atual, vazio) => {
+      if (!L) return `<select class="pick" id="${id}" disabled><option>Carregando…</option></select>`;
+      const qs = [...L.quadros].sort((a, b) => (b.provavel ? 1 : 0) - (a.provavel ? 1 : 0));
+      if (atual && !qs.some((q) => q.id === atual.id)) qs.unshift({ id: atual.id, nome: atual.nome || 'quadro ' + atual.id, pasta: '' });
+      return `<select class="pick" id="${id}"><option value="" ${atual ? 'hidden' : 'selected'} disabled>${h(vazio)}</option>${qs.map((q) => `<option value="${h(q.id)}" ${atual && q.id === atual.id ? 'selected' : ''}>${h(q.nome)}${q.pasta ? ' · ' + h(q.pasta) : ''}</option>`).join('')}</select>`;
+    };
+    const comp = () => {
+      if (!L) return '<select class="pick" id="mo-comp" disabled><option>Carregando…</option></select>';
+      const nomes = L.pessoas.map((p) => p.nome);
+      if (s.compartilhada && !nomes.includes(s.compartilhada)) nomes.unshift(s.compartilhada);
+      return `<select class="pick" id="mo-comp"><option value="">Nenhuma</option>${nomes.map((n) => `<option value="${h(n)}" ${n === s.compartilhada ? 'selected' : ''}>${h(n)}</option>`).join('')}</select>`;
+    };
+    html = `<div class="opt"><div><b>Sua conta do Monday</b><span>Conectado como ${h(s.eu.nome)}.</span></div><span class="pill ok">Conectado</span><button class="btn" id="mo-off">Desconectar</button></div>
+    <div class="opt"><div><b>Quadros</b><span>${falta || `${nome(s.geral)} e ${nome(s.ilha)}${daEquipe ? ', os mesmos da equipe' : ''}.`}</span></div><span class="pill ${falta ? 'warn' : 'ok'}">${falta ? 'Falta um passo' : 'Tudo certo'}</span></div>
     <div class="opt"><div><b>Acompanhar o DaVinci</b><span>No vídeo que você começou (▶), a etapa segue a página do Resolve: Edit vira Editando, Color vira Colorindo, Fairlight vira Áudio e o render vira Renderizando. Só troca depois de uns minutos na página e nunca mexe num vídeo já enviado.</span></div>
       <label class="switch"><input type="checkbox" id="mo-auto" ${s.auto ? 'checked' : ''}><i></i></label></div>
     <div class="opt"><div><b>Editar o quadro geral</b><span>Desligado, o quadro geral é só leitura. Ligado, a célula de Status vira editável e a ilha avisa o quadro: começar um vídeo põe “Em andamento” e “Pronta para revisar” põe “Revisão interna”. Sai no seu nome, para toda a produtora.</span></div>
       <label class="switch"><input type="checkbox" id="mo-editar" ${s.editar ? 'checked' : ''}><i></i></label></div>
-    <div class="opt"><div><b>Conta compartilhada</b><span>O nome, no Monday, da conta que é de todo mundo (se houver). Vídeo só com ela na pós conta como “sem editor”. Vale para a equipe toda.</span></div>
-      <input type="text" class="field" id="mo-comp" placeholder="Nome da conta" value="${h(s.compartilhada || '')}" style="width:170px" autocomplete="off" spellcheck="false"></div>
-    <div class="opt"><div><b>Etapas da ilha</b><span>${s.etapas.map((e) => `<i style="font-style:normal;white-space:nowrap"><i style="display:inline-block;width:7px;height:7px;border-radius:50%;background:${h(e.cor)};margin-right:5px"></i>${h(e.nome)}</i>`).join(' &nbsp; ')}</span></div></div>`;
-  const aviso = mondayUi.note || s.erro;
-  box.innerHTML = conta + campos + (aviso ? `<div class="opt"><div><b>Atenção</b><span style="color:var(--warn, #ffb020)">${h(aviso)}</span></div></div>` : '')
-    + (mondayUi.busy ? '<div class="opt"><div><span>Falando com o Monday…</span></div></div>' : '');
+    <div class="opt"><div><b>Ajustes da equipe</b><span>Quais são os quadros e a conta compartilhada. Quem cuida da ilha mexe aqui uma vez e vale para todo mundo.</span></div>${falta ? '' : `<button class="btn" id="mo-abrir">${aberto ? 'Fechar' : 'Abrir'}</button>`}</div>`;
+    if (aberto) html += `
+    <div class="opt sub"><div><b>Quadro geral de jobs</b><span>O quadro que a produtora inteira usa. Escolha da lista dos quadros que a sua conta enxerga.</span></div>${escolher('mo-geral', s.geral, 'Escolher…')}</div>
+    <div class="opt sub"><div><b>Quadro da ilha</b><span>${s.ilha ? 'As etapas dos vídeos da ilha. Privado: quem liga o Monday no Orbit entra nele sozinho.' : 'Ainda não existe. O Orbit cria para você, privado e já com as etapas.'}</span></div>
+      ${s.ilha ? escolher('mo-ilha', s.ilha, 'Escolher…') : '<button class="btn go" id="mo-criar">Criar agora</button>'}</div>
+    <div class="opt sub"><div><b>Conta compartilhada</b><span>A conta do Monday que é de todo mundo, se houver. Vídeo só com ela na pós conta como “sem editor”.</span></div>${comp()}</div>
+    <div class="opt sub"><div><b>Etapas da ilha</b><span>${s.etapas.map((e) => `<i style="font-style:normal;white-space:nowrap"><i style="display:inline-block;width:7px;height:7px;border-radius:50%;background:${h(e.cor)};margin-right:5px"></i>${h(e.nome)}</i>`).join(' &nbsp; ')}</span></div></div>`;
+  }
+  const aviso = mondayUi.note || mondayUi.capErro || (mondayUi.aberto && mondayUi.lista && mondayUi.lista.erro) || s.erro;
+  box.innerHTML = html + (aviso ? `<div class="opt"><div><b>Atenção</b><span style="color:var(--warn, #ffb020)">${h(aviso)}</span></div></div>` : '')
+    + (mondayUi.busy ? '<div class="opt"><i class="wait"></i><div><span>Falando com o Monday…</span></div></div>' : '');
   const $ = (id) => document.getElementById(id);
   for (const i of box.querySelectorAll('input.field')) {
     i.onfocus = () => { mondayUi.typing = true; };
     i.onblur = () => { mondayUi.typing = false; };
     i.onkeydown = (e) => { if (e.key === 'Enter') i.blur(); };
   }
+  if ($('mo-ligar')) $('mo-ligar').onclick = () => { mondayUi.note = ''; mondayUi.capErro = ''; window.orbit.mondayCapture(s.paginaToken); };
+  if ($('mo-cancelar')) $('mo-cancelar').onclick = () => window.orbit.mondayCapture('');
+  if ($('mo-manual')) $('mo-manual').onclick = () => { mondayUi.manual = true; renderMonday(); };
   if ($('mo-on')) {
-    const entrar = async () => { const t = $('mo-token').value.trim(); if (!t) return; $('mo-token').value = ''; mondayUi.typing = false; await mondayDo('conectar', { token: t }); };
+    const entrar = async () => { const t = $('mo-token').value.trim(); if (!t) return; $('mo-token').value = ''; mondayUi.typing = false; window.orbit.mondayCapture(''); await mondayDo('conectar', { token: t }); };
     $('mo-on').onclick = entrar;
     $('mo-token').onkeydown = (e) => { if (e.key === 'Enter') entrar(); };
   }
   if ($('mo-off')) $('mo-off').onclick = () => mondayDo('desconectar');
-  if ($('mo-geral')) $('mo-geral').onchange = () => { mondayUi.typing = false; mondayDo('config', { geral: $('mo-geral').value }); };
-  if ($('mo-ilha')) $('mo-ilha').onchange = () => { mondayUi.typing = false; mondayDo('config', { ilha: $('mo-ilha').value }); };
+  if ($('mo-abrir')) $('mo-abrir').onclick = () => { mondayUi.aberto = !mondayUi.aberto; renderMonday(); };
+  if ($('mo-geral')) $('mo-geral').onchange = () => mondayDo('config', { geral: $('mo-geral').value });
+  if ($('mo-ilha')) $('mo-ilha').onchange = () => mondayDo('config', { ilha: $('mo-ilha').value });
   if ($('mo-auto')) $('mo-auto').onchange = () => mondayDo('config', { auto: $('mo-auto').checked });
   if ($('mo-editar')) $('mo-editar').onchange = () => mondayDo('config', { editar: $('mo-editar').checked });
-  if ($('mo-comp')) $('mo-comp').onchange = () => { mondayUi.typing = false; mondayDo('config', { compartilhada: $('mo-comp').value }); };
+  if ($('mo-comp')) $('mo-comp').onchange = () => mondayDo('config', { compartilhada: $('mo-comp').value });
   if ($('mo-criar')) $('mo-criar').onclick = () => { $('mo-criar').disabled = true; $('mo-criar').textContent = 'Criando…'; mondayDo('criar-ilha', {}); };
 }
 
