@@ -48,8 +48,11 @@ class Falso:
             "columns": [
                 {"id": "name", "title": "Elemento", "type": "name", "settings_str": "{}"},
                 {"id": "st", "title": "Status", "type": "status", "settings_str": _status(
-                    {0: "Fila", 1: "Em validação", 3: "Editar/ Ajustar", 4: "Revisão interna", 7: "Em andamento", 101: "Finalizado"},
-                    fins=[101], cores={0: "#ffadad", 1: "#fdab3d", 3: "#007eb5", 4: "#a25ddc", 7: "#579bfc", 101: "#9cd326"})},
+                    {0: "Fila", 1: "Em validação", 2: "Aguardando cliente", 3: "Editar/ Ajustar", 4: "Revisão interna",
+                     6: "Aprovado", 7: "Em andamento", 8: "Link disponível", 9: "Stand by", 10: "Editar", 11: "Ajustar",
+                     101: "Finalizado"},
+                    fins=[101], cores={0: "#ffadad", 1: "#fdab3d", 3: "#007eb5", 4: "#a25ddc", 6: "#00c875", 7: "#579bfc",
+                                       8: "#66ccff", 10: "#ffcb00", 11: "#e2445c", 101: "#9cd326"})},
                 {"id": "atend", "title": "Atendimento", "type": "people", "settings_str": "{}"},
                 {"id": "pos", "title": "Pós", "type": "people", "settings_str": "{}"},
                 {"id": "prazo", "title": "Deadline", "type": "timeline", "settings_str": "{}"},

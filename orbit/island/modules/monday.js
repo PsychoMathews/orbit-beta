@@ -53,6 +53,7 @@ Orbit.register({
     if ((el = t('[data-st]'))) return this.act('status', { job: this.pop.job, status: el.dataset.st }, this.pop.job);
     if ((el = t('[data-join]'))) return this.act('etapa', { job: this.pop.job, etapa: el.dataset.join }, this.pop.job);
     if (t('[data-leave]')) return this.act('largar', { job: this.pop.job }, this.pop.job);
+    if ((el = t('[data-assign]'))) return this.act('atribuir', { job: this.pop.job, pessoa: el.dataset.assign }, this.pop.job);
     if ((el = t('[data-pop]'))) {
       const same = this.pop && this.pop.job === el.dataset.job && this.pop.kind === el.dataset.pop;
       this.pop = same ? null : { job: el.dataset.job, kind: el.dataset.pop, at: el.dataset.at || '' };
@@ -84,17 +85,29 @@ Orbit.register({
     if (q) lista = lista.filter((j) => this.norm([j.nome, j.cliente, ...j.caminho, ...j.posNomes, ...(j.editoresNomes || []), j.etapa, j.status && j.status.nome].join(' ')).includes(q));
     return lista;
   },
-  // Agrupa como o Monday: por cliente; na visão da ilha, pela etapa (na ordem do trabalho).
+  // Agrupa como o Monday: por cliente. Na visão da ilha, por pessoa: o que cada um está fazendo (um vídeo com dois
+  // editores aparece nos dois), com o vídeo de agora em cima e o resto na ordem do trabalho.
   groups(lista) {
-    const porEtapa = this.tab === 'ilha', ordem = this.data.etapas.map((x) => x.nome), mapa = new Map();
-    for (const j of lista) {
-      const chave = porEtapa ? (j.etapa || 'Sem etapa') : (j.cliente || 'Sem cliente');
-      if (!mapa.has(chave)) mapa.set(chave, []);
-      mapa.get(chave).push(j);
+    const d = this.data, mapa = new Map();
+    const por = (chave, j) => { if (!mapa.has(chave)) mapa.set(chave, []); mapa.get(chave).push(j); };
+    if (this.tab !== 'ilha') {
+      for (const j of lista) por(j.cliente || 'Sem cliente', j);
+      return [...mapa].map(([nome, itens]) => ({ nome, itens, cor: this.corGrupo(nome) }));
     }
-    const grupos = [...mapa].map(([nome, itens]) => ({ nome, itens, cor: porEtapa ? this.cor(nome) : this.corGrupo(nome) }));
-    if (porEtapa) grupos.sort((a, b) => ordem.indexOf(a.nome) - ordem.indexOf(b.nome));
-    return grupos;
+    const ordem = d.etapas.map((x) => x.nome), nomes = new Map();
+    for (const j of lista) {
+      if (!j.editores.length) por('', j);
+      j.editores.forEach((id, i) => { por(id, j); nomes.set(id, (j.editoresNomes || [])[i] || '?'); });
+    }
+    const grupos = [...mapa].map(([id, itens]) => {
+      const g = d.gente[id], agora = g && g.job, eu = d.eu && d.eu.id === id;
+      itens.sort((a, b) => (b.id === agora) - (a.id === agora) || ordem.indexOf(a.etapa) - ordem.indexOf(b.etapa));
+      const nome = !id ? 'Sem editor' : (g ? g.sigla + ' · ' : '') + nomes.get(id).split(' ')[0] + (eu ? ' (você)' : '');
+      const atual = agora && itens.find((j) => j.id === agora);
+      const nota = !id ? '' : atual ? 'agora: ' + atual.nome : g && g.online ? 'sem vídeo em andamento' : g ? 'Orbit fechado' : '';
+      return { nome, itens, nota, cor: id ? this.corGrupo(id) : '#808080', ordem: !id ? 2 : eu ? 0 : 1 };
+    });
+    return grupos.sort((a, b) => a.ordem - b.ordem || a.nome.localeCompare(b.nome));
   },
   // Quem está no vídeo: a sigla da equipe quando o Orbit da pessoa publicou o Monday dela; senão, o primeiro nome.
   who(j) {
@@ -128,7 +141,7 @@ Orbit.register({
       ? `<button class="mcell fill${sel('etapa')}" data-pop="etapa" data-job="${id}" style="--c:${this.cor(j.etapa)}" title="Etapa na ilha: clique para trocar">${esc(j.etapa)}</button>`
       : `<button class="mcell fill none${sel('etapa')}" data-pop="etapa" data-job="${id}" title="Pôr este vídeo no quadro da ilha"></button>`;
     const status = j.status
-      ? `<button class="mcell fill${d.editar ? '' : ' ro'}${sel('status')}" data-pop="status" data-job="${id}" style="--c:${j.status.cor}" title="Status no quadro geral${d.editar ? ': clique para trocar' : ' (só leitura)'}">${esc(j.status.nome)}</button>`
+      ? `<button class="mcell fill${sel('status')}" data-pop="status" data-job="${id}" style="--c:${j.status.cor}" title="Status no quadro geral: clique para trocar">${esc(j.status.nome)}</button>`
       : `<span class="mcell fill none ro" title="${j.fora ? 'Este vídeo já saiu dos jobs em aberto do quadro geral' : 'Sem status no quadro geral'}">${j.fora ? 'fechado' : ''}</span>`;
     const tarde = j.prazo && j.prazo < hoje;
     const sub = this.aoVivo(j) || (j.caminho.length ? `<span class="msub ellipsis">${esc(j.caminho.join(' › '))}</span>` : '');
@@ -142,7 +155,7 @@ Orbit.register({
   board(lista) {
     return this.groups(lista).map((g) => {
       const fechado = this.closed.has(this.tab + '/' + g.nome);
-      return `<button class="mgrp${fechado ? ' shut' : ''}" data-grp="${esc(this.tab + '/' + g.nome)}" style="--g:${g.cor}">${icon('down', 12)}<b class="ellipsis">${esc(g.nome)}</b><i>${g.itens.length}</i></button>
+      return `<button class="mgrp${fechado ? ' shut' : ''}" data-grp="${esc(this.tab + '/' + g.nome)}" style="--g:${g.cor}">${icon('down', 12)}<b class="ellipsis">${esc(g.nome)}</b><i>${g.itens.length}</i>${g.nota ? `<em class="ellipsis">${esc(g.nota)}</em>` : ''}</button>
         ${fechado ? '' : g.itens.map((j) => this.row(j, g.cor)).join('')}`;
     }).join('');
   },
@@ -158,13 +171,19 @@ Orbit.register({
       corpo = d.ilha ? `<div class="mopts">${d.etapas.map((x) => opt('data-set', x, x.nome === j.etapa)).join('')}</div>`
         : `<div class="faint">Ainda não há um quadro da ilha.</div><button class="btn" data-config style="margin-top:8px">Criar em Configurações</button>`;
     } else if (p.kind === 'status') {
-      corpo = d.editar ? `<div class="mopts">${d.statusOpcoes.map((x) => opt('data-st', x, j.status && x.nome === j.status.nome)).join('')}</div>`
-        : `<div class="faint" style="max-width:230px">O quadro geral está só para leitura. Para mudar o Status daqui, ligue “Editar o quadro geral”.</div><button class="btn" data-config style="margin-top:8px">Abrir Configurações</button>`;
+      corpo = `<div class="mopts">${d.statusOpcoes.map((x) => opt('data-st', x, j.status && x.nome === j.status.nome)).join('')}</div>`;
     } else {
       const eu = d.eu && d.eu.id, dentro = j.editores.includes(eu);
       const nomes = (rotulo, lista) => (lista.length ? `<div class="faint" style="font-size:11px">${rotulo}</div><div style="margin:2px 0 8px">${lista.map(esc).join('<br>')}</div>` : '');
+      // Para quem repassar: quem está com o Monday ligado no Orbit e quem já aparece em algum vídeo da ilha.
+      const gente = new Map();
+      for (const [id, g] of Object.entries(d.gente)) gente.set(id, g.sigla + ' · ' + (g.nome || '').split(' ')[0]);
+      for (const x of d.ilhaItens) x.editores.forEach((id, i) => { if (!gente.has(id)) gente.set(id, (x.editoresNomes[i] || '?').split(' ').slice(0, 2).join(' ')); });
+      for (const x of d.jobs) x.pos.forEach((id, i) => { if (!gente.has(id)) gente.set(id, (x.posNomes[i] || '?').split(' ').slice(0, 2).join(' ')); });
+      const outros = [...gente].filter(([id]) => id !== eu && !j.editores.includes(id) && !(d.deTodos || []).includes(id)).sort((a, b) => a[1].localeCompare(b[1]));
       corpo = `${nomes('Na ilha', j.editoresNomes || [])}${nomes('Pós, no quadro geral', j.posNomes)}`
-        + (!d.ilha ? '' : dentro ? '<button class="btn" data-leave>Sair deste vídeo</button>' : `<button class="btn primary" data-join="${esc(j.etapa || 'Na fila')}">Entrar neste vídeo</button>`);
+        + (!d.ilha ? '' : (dentro ? '<button class="btn" data-leave>Sair deste vídeo</button>' : `<button class="btn primary" data-join="${esc(j.etapa || 'Na fila')}">Entrar neste vídeo</button>`)
+          + (outros.length ? `<div class="faint" style="font-size:11px;margin:10px 0 4px">Repassar para</div><div class="mwho">${outros.map(([id, n]) => `<button class="btn sm" data-assign="${esc(id)}">${esc(n)}</button>`).join('')}</div>` : ''));
     }
     return `<div class="mpop" style="visibility:hidden">${corpo}</div>`;
   },
@@ -209,7 +228,7 @@ Orbit.register({
       return;
     }
     const conta = { meus: d.jobs.filter((j) => j.meu).length, ilha: d.ilhaItens.filter((i) => i.etapa !== 'Aprovado').length, fila: d.jobs.filter((j) => j.livre).length, todos: d.jobs.length };
-    const abas = [['meus', 'Meus', 'Vídeos em aberto com você'], ['ilha', 'Ilha', 'O que a ilha pegou, por etapa'], ['fila', 'Sem editor', 'Fila comum: ninguém pegou ainda'], ['todos', 'Todos', 'Todos os vídeos em aberto do quadro geral']];
+    const abas = [['meus', 'Meus', 'Vídeos em aberto com você'], ['ilha', 'Ilha', 'O que cada um da ilha está fazendo'], ['fila', 'Sem editor', 'Fila comum: ninguém pegou ainda'], ['todos', 'Todos', 'Todos os vídeos em aberto do quadro geral']];
     const lista = this.rows(), erro = this.note || d.erro;
     const vazio = this.q ? 'Nada com esse nome.' : { meus: 'Nenhum vídeo em aberto com você.<br>Em “Sem editor” ou “Todos” dá para começar um.', ilha: 'Ninguém pegou um vídeo ainda.<br>Aperte ▶ num vídeo para começar.', fila: 'Nenhum vídeo em aberto sem editor.', todos: 'Nenhum job em aberto no quadro geral.' }[this.tab];
     const antes = this.view.querySelector('.mrows'), rolagem = antes ? antes.scrollTop : 0;

@@ -113,9 +113,19 @@ Editor, **Etapa** (da ilha), **Status** e Prazo (do quadro geral). Visões: Meus
   (entra como editor; a etapa vira Editando, ou Ajustes se o vídeo já tinha saído da ilha), **Pausar** tira do atual
   sem mudar a etapa e **Pronta para revisar** põe Revisão interna. O vídeo atual vai para a aba Equipe, ao lado do
   DaVinci. Aqui não se mede tempo nem ausência.
-- **Células editáveis**: Etapa e Editor sempre (entrar ou sair do vídeo). O Status do quadro geral só com
-  **Editar o quadro geral** ligado (Configurações › Monday, desligado de fábrica); ligado, começar um vídeo também põe
-  "Em andamento" e Pronta para revisar põe "Revisão interna" no quadro geral.
+- **Ligação ilha ↔ quadro geral** (`ligar` em `friday/monday.py`, pelo fluxo da coordenação): o Status do geral tem
+  dois donos. A **edição** marca Em andamento, Revisão interna e Link disponível; o **atendimento** marca Editar,
+  Ajustar, Em validação, Aguardando cliente, Aprovado, Stand by e Caiu. **Editar e Ajustar são coisas diferentes**:
+  editar é trabalho novo para a ilha, ajustar é vídeo que já saiu e voltou (o rótulo antigo "Editar/ Ajustar" ainda
+  é entendido).
+  - Ilha → geral, na hora: Decupando, Editando, Colorindo, Áudio, Renderizando e Ajustes põem "Em andamento";
+    Revisão interna põe "Revisão interna"; Enviado põe "Link disponível". Na fila e Aprovado não mexem no geral.
+  - Geral → ilha, em até 2 minutos (`conciliar`, pelo Orbit de quem está no vídeo): "Ajustar" vira Ajustes; "Editar"
+    devolve para Na fila o que já tinha saído; "Em validação" vira Enviado; "Aprovado" vira Aprovado. Também acerta
+    o que alguém mudou direto no Monday, sem o Orbit.
+- **Células editáveis**: Etapa, Status e Editor. No menu do Editor dá para entrar, sair e **repassar** o vídeo para
+  outra pessoa (ela entra na linha da ilha e na pós do quadro geral). A visão **Ilha** agrupa por pessoa, com o vídeo
+  de agora em cima.
 - **Automático**: com **Acompanhar o DaVinci** ligado, a etapa do vídeo atual segue a página do Resolve (Edit →
   Editando, Color → Colorindo, Fairlight → Áudio, render → Renderizando), depois de uns minutos na página. Não mexe
   em vídeo já enviado, nem tira alguém de Decupando para Editando (decupa-se na mesma página).
@@ -138,7 +148,7 @@ Editor, **Etapa** (da ilha), **Status** e Prazo (do quadro geral). Visões: Meus
   Deadline; na ilha, Etapa, Editor, Projeto, Job, Job ID).
 - Regras em `friday/monday.py`, testes em `tests/test_monday.py`. Para ver a aba sem tocar no Monday de verdade:
   `python -m tests.monday_falso 8791` e `ORBIT_MONDAY_URL=http://127.0.0.1:8791 ORBIT_MONDAY_FILE=/tmp/monday.json npm start`.
-- **Ainda não testado no Monday de verdade**: criar o quadro da ilha, as escritas (etapa, editor, Status), incluir
+- **Ainda não testado no Monday de verdade**: criar o quadro da ilha, as escritas (etapa, editor, Status, pós), incluir
   gente no quadro da ilha e o endereço direto da página do token (`<conta>.monday.com/apps/manage/tokens`). Foram
   conferidos contra o esquema da API e contra o Monday de mentira; a leitura do quadro geral foi conferida de verdade.
 - **Devz OS**: o servidor da coordenação (tarefas, fila, revisão, tempo) é outro sistema, e fica separado: o Orbit

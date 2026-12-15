@@ -721,6 +721,7 @@ async def monday_post(request):
         "pausar": monday.pausar,
         "pronta": lambda: monday.pronta(str(b.get("job") or "")),
         "largar": lambda: monday.largar(str(b.get("job") or "")),
+        "atribuir": lambda: monday.atribuir(str(b.get("job") or ""), str(b.get("pessoa") or "")),
         "status": lambda: monday.definir_status(str(b.get("job") or ""), str(b.get("status") or "")),
     }
     if acao not in chamadas:

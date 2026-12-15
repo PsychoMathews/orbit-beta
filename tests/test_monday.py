@@ -99,7 +99,7 @@ class Geral(Base):
         monday.jobs(novo=True)
         self.assertEqual(self.falso.chamadas.count("OrbitItens"), antes + 1)
 
-    def test_o_quadro_geral_nunca_e_escrito(self):
+    def test_o_quadro_geral_nao_ganha_nem_perde_linhas(self):
         self.pronto()
         monday.criar_ilha()
         monday.definir_etapa("12", "Editando")
@@ -467,33 +467,20 @@ class Tarefa(Base):
         self.assertEqual(linha["etapa"], "Editando")
         self.assertIsNone(monday.resumo()["atual"])
 
-    def test_quadro_geral_so_leitura_de_fabrica(self):
-        with self.assertRaises(monday.Erro):
-            monday.definir_status("12", "Fila")
-        self.falso.chamadas.clear()
-        monday.comecar("13")
-        monday.pronta("13")
-        self.assertEqual(self.status("13"), "Fila")  # nada foi devolvido ao quadro geral
-        self.assertFalse(monday.info()["editar"])
-
-    def test_status_editavel_com_a_opcao_ligada(self):
-        monday.configurar({"editar": True})
+    def test_status_editavel_pela_aba(self):
         monday.definir_status("13", "em validacao")  # sem acento e minúsculo: acha a etiqueta certa
         self.assertEqual(self.status("13"), "Em validação")
         with self.assertRaises(monday.Erro):
             monday.definir_status("13", "Inventado")
-        self.assertEqual([o["nome"] for o in monday.info()["statusOpcoes"]],
-                         ["Fila", "Em validação", "Editar/ Ajustar", "Revisão interna", "Em andamento", "Finalizado"])
+        self.assertEqual([o["nome"] for o in monday.info()["statusOpcoes"]][:4], ["Fila", "Em validação", "Aguardando cliente", "Editar/ Ajustar"])
 
-    def test_com_a_opcao_ligada_a_ilha_devolve_dois_status(self):
-        monday.configurar({"editar": True})
+    def test_comecar_e_aprontar_mudam_o_quadro_geral(self):
         self.assertEqual(monday.comecar("13")["aviso"], "")
         self.assertEqual(self.status("13"), "Em andamento")
-        monday.pronta("13")
+        self.assertEqual(monday.pronta("13")["aviso"], "")
         self.assertEqual(self.status("13"), "Revisão interna")
 
     def test_status_que_o_quadro_nao_tem_vira_aviso(self):
-        monday.configurar({"editar": True})
         coluna = next(c for c in self.falso.quadros["100"]["columns"] if c["id"] == "st")
         ajustes = json.loads(coluna["settings_str"])
         del ajustes["labels"]["7"]
@@ -524,3 +511,132 @@ class Tarefa(Base):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class Ligacao(Base):
+    """A etapa da ilha e o Status do quadro geral andam juntos. A edição marca Em andamento, Revisão interna e Link
+    disponível; o atendimento marca Editar, Ajustar, Em validação, Aprovado."""
+    ST = {"Fila": 0, "Em validação": 1, "Aguardando cliente": 2, "Editar/ Ajustar": 3, "Revisão interna": 4, "Aprovado": 6,
+          "Em andamento": 7, "Link disponível": 8, "Stand by": 9, "Editar": 10, "Ajustar": 11}
+
+    def setUp(self):
+        super().setUp()
+        self.pronto()
+        monday.criar_ilha()
+
+    def etapa(self, job):
+        return next(i["etapa"] for i in monday.ilha(novo=True) if i["job"] == job)
+
+    def status(self, job):
+        return next(j["status"]["nome"] for j in monday.jobs(novo=True) if j["id"] == job)
+
+    def atendimento(self, job, rotulo):
+        """Alguém muda o Status direto no Monday."""
+        next(i for i in self.falso.quadros["100"]["itens"] if i["id"] == job)["v"]["st"] = self.ST[rotulo]
+
+    def test_a_regra(self):
+        casos = {("Editando", "Fila"): (None, "Em andamento"), ("Na fila", "Editar"): (None, None),
+                 ("Enviado", "Editar"): ("Na fila", None), ("Enviado", "Ajustar"): ("Ajustes", None),
+                 ("Na fila", "Ajustar"): ("Ajustes", None), ("Ajustes", "Ajustar"): (None, None),
+                 ("Colorindo", "Em andamento"): (None, None), ("Ajustes", "Em andamento"): (None, None),
+                 ("Revisão interna", "Em andamento"): (None, "Revisão interna"), ("Enviado", "Revisão interna"): (None, "Link disponível"),
+                 ("Na fila", "Link disponível"): ("Enviado", None), ("Aprovado", "Em andamento"): ("Editando", None),
+                 ("Editando", "Em validação"): ("Enviado", None), ("Na fila", "Em validação"): (None, None),
+                 ("Enviado", "Aprovado"): ("Aprovado", None), ("Aprovado", "Aprovado"): (None, None),
+                 ("Editando", "Stand by"): (None, None), ("Enviado", "Aguardando cliente"): (None, None),
+                 ("Enviado", "Editar/ Ajustar"): ("Ajustes", None), ("Na fila", "Editar / Ajustar"): (None, None),
+                 ("Editando", "EM ANDAMENTO"): (None, None), ("Enviado", "link disponivel"): (None, None)}
+        for (etapa, status), esperado in casos.items():
+            self.assertEqual(monday.ligar(etapa, status), esperado, (etapa, status))
+
+    def test_mudar_a_etapa_muda_o_status_na_hora(self):
+        for etapa, status in [("Colorindo", "Em andamento"), ("Revisão interna", "Revisão interna"), ("Enviado", "Link disponível"),
+                              ("Ajustes", "Em andamento")]:
+            self.assertEqual(monday.definir_etapa("13", etapa)["aviso"], "")
+            self.assertEqual(self.status("13"), status, etapa)
+        monday.definir_etapa("13", "Aprovado")   # aprovar é do atendimento: a ilha não mexe no geral
+        self.assertEqual(self.status("13"), "Em andamento")
+        self.atendimento("13", "Editar")
+        monday.definir_etapa("13", "Na fila")
+        self.assertEqual(self.status("13"), "Editar")
+
+    def test_o_atendimento_pede_ajuste_e_a_ilha_acompanha(self):
+        monday.comecar("13"); monday.definir_etapa("13", "Enviado")
+        self.atendimento("13", "Ajustar")
+        self.assertEqual(monday.conciliar(agora=1000), [{"job": "13", "nome": "vídeo 2 - Depoimentos", "etapa": "Ajustes"}])
+        self.assertEqual((self.etapa("13"), self.status("13")), ("Ajustes", "Ajustar"))   # pedido, ainda não começado
+        monday.comecar("13")
+        self.assertEqual((self.etapa("13"), self.status("13")), ("Ajustes", "Em andamento"))
+        self.assertEqual(monday.conciliar(agora=5000), [])
+
+    def test_editar_e_ajustar_sao_coisas_diferentes(self):
+        monday.definir_etapa("13", "Enviado"); monday.definir_etapa("12", "Enviado")
+        self.atendimento("13", "Editar"); self.atendimento("12", "Ajustar")
+        monday.conciliar(agora=1000)
+        self.assertEqual((self.etapa("13"), self.etapa("12")), ("Na fila", "Ajustes"))
+
+    def test_validacao_e_aprovado_vem_do_atendimento(self):
+        monday.comecar("13")
+        self.atendimento("13", "Em validação")
+        monday.conciliar(agora=1000)
+        self.assertEqual(self.etapa("13"), "Enviado")
+        self.atendimento("13", "Aprovado")
+        monday.conciliar(agora=2000)
+        self.assertEqual((self.etapa("13"), self.status("13")), ("Aprovado", "Aprovado"))
+
+    def test_mudanca_feita_direto_no_quadro_da_ilha_chega_ao_geral(self):
+        monday.comecar("13")
+        ilha = self.falso.quadros[monday.resumo()["ilha"]["id"]]
+        coluna = next(c for c in ilha["columns"] if c["title"] == "Etapa")
+        indice = next(int(i) for i, n in json.loads(coluna["settings_str"])["labels"].items() if n == "Revisão interna")
+        ilha["itens"][0]["v"][coluna["id"]] = indice   # alguém trocou a etapa pelo Monday, sem o Orbit
+        self.assertEqual(monday.conciliar(agora=1000), [{"job": "13", "nome": "vídeo 2 - Depoimentos", "status": "Revisão interna"}])
+        self.assertEqual(self.status("13"), "Revisão interna")
+
+    def test_cada_orbit_cuida_so_das_linhas_do_dono(self):
+        monday.definir_etapa("13", "Enviado")
+        self.falso.quadros[monday.resumo()["ilha"]["id"]]["membros"].add("2")
+        self.atendimento("13", "Ajustar")
+        self.zerar()
+        monday.conectar(Falso.TOKEN2)   # o Beto não está no vídeo 13
+        self.assertEqual(monday.conciliar(agora=1000), [])
+        self.assertEqual(self.etapa("13"), "Enviado")
+
+    def test_confere_no_maximo_a_cada_dois_minutos_e_nao_insiste_no_que_falhou(self):
+        monday.definir_etapa("13", "Enviado")
+        self.atendimento("13", "Ajustar")
+        self.assertEqual(len(monday.conciliar(agora=1000)), 1)
+        self.atendimento("13", "Aprovado")
+        self.assertEqual(monday.conciliar(agora=1050), [])
+        self.assertEqual(len(monday.conciliar(agora=1000 + monday.ESPERA_CONCILIAR)), 1)
+        # o quadro geral sem o rótulo que a etapa pede: tenta uma vez só
+        monday.definir_etapa("12", "Editando")
+        coluna = next(c for c in self.falso.quadros["100"]["columns"] if c["id"] == "st")
+        ajustes = json.loads(coluna["settings_str"]); del ajustes["labels"]["4"]
+        coluna["settings_str"] = json.dumps(ajustes)
+        ilha = self.falso.quadros[monday.resumo()["ilha"]["id"]]
+        etapa = next(c for c in ilha["columns"] if c["title"] == "Etapa")
+        linha = next(i for i in ilha["itens"] if i["name"].startswith("vídeo 1"))
+        linha["v"][etapa["id"]] = next(int(i) for i, n in json.loads(etapa["settings_str"])["labels"].items() if n == "Revisão interna")
+        monday._cache.update(quadros={})
+        self.assertEqual(monday.conciliar(agora=9000), [])
+        antes = self.falso.chamadas.count("OrbitMudar")
+        self.assertEqual(monday.conciliar(agora=19000), [])
+        self.assertEqual(self.falso.chamadas.count("OrbitMudar"), antes)
+
+    def test_repassar_um_video_para_outra_pessoa(self):
+        r = monday.atribuir("21", "2")   # "Reels de verão": só a conta compartilhada na pós
+        self.assertEqual((r["etapa"], r["editores"], r["aviso"]), ("Na fila", ["2"], ""))
+        job = next(j for j in monday.jobs(novo=True) if j["id"] == "21")
+        self.assertEqual((job["pos"], job["status"]["nome"]), (["9", "2"], "Fila"))   # entrou na pós; o Status não mudou
+        self.assertFalse(next(j for j in monday.info(novo=True)["jobs"] if j["id"] == "21")["livre"])
+        monday.configurar({"compartilhada": "edicao ilha"})
+        self.assertEqual(monday.info()["deTodos"], ["9"])   # a conta de todo mundo não entra na lista de repasse
+        monday.atribuir("21", "2")   # de novo: não duplica
+        self.assertEqual(next(j for j in monday.jobs(novo=True) if j["id"] == "21")["pos"], ["9", "2"])
+        with self.assertRaises(monday.Erro):
+            monday.atribuir("21", "777")
+
+    def test_comecar_tambem_poe_na_pos(self):
+        monday.comecar("21")
+        self.assertEqual(next(j for j in monday.jobs(novo=True) if j["id"] == "21")["pos"], ["9", "1"])

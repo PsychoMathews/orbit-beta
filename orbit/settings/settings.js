@@ -211,11 +211,9 @@ async function renderMonday() {
       return `<select class="pick" id="mo-comp"><option value="">Nenhuma</option>${nomes.map((n) => `<option value="${h(n)}" ${n === s.compartilhada ? 'selected' : ''}>${h(n)}</option>`).join('')}</select>`;
     };
     html = `<div class="opt"><div><b>Sua conta do Monday</b><span>Conectado como ${h(s.eu.nome)}.</span></div><span class="pill ok">Conectado</span><button class="btn" id="mo-off">Desconectar</button></div>
-    <div class="opt"><div><b>Quadros</b><span>${falta || `${nome(s.geral)} e ${nome(s.ilha)}${daEquipe ? ', os mesmos da equipe' : ''}.`}</span></div><span class="pill ${falta ? 'warn' : 'ok'}">${falta ? 'Falta um passo' : 'Tudo certo'}</span></div>
+    <div class="opt"><div><b>Quadros</b><span>${falta || `${nome(s.geral)} e ${nome(s.ilha)}${daEquipe ? ', os mesmos da equipe' : ''}. Os dois andam juntos: mudou a etapa na ilha, muda o Status no quadro geral, no seu nome.`}</span></div><span class="pill ${falta ? 'warn' : 'ok'}">${falta ? 'Falta um passo' : 'Tudo certo'}</span></div>
     <div class="opt"><div><b>Acompanhar o DaVinci</b><span>No vídeo que você começou (▶), a etapa segue a página do Resolve: Edit vira Editando, Color vira Colorindo, Fairlight vira Áudio e o render vira Renderizando. Só troca depois de uns minutos na página e nunca mexe num vídeo já enviado.</span></div>
       <label class="switch"><input type="checkbox" id="mo-auto" ${s.auto ? 'checked' : ''}><i></i></label></div>
-    <div class="opt"><div><b>Editar o quadro geral</b><span>Desligado, o quadro geral é só leitura. Ligado, a célula de Status vira editável e a ilha avisa o quadro: começar um vídeo põe “Em andamento” e “Pronta para revisar” põe “Revisão interna”. Sai no seu nome, para toda a produtora.</span></div>
-      <label class="switch"><input type="checkbox" id="mo-editar" ${s.editar ? 'checked' : ''}><i></i></label></div>
     <div class="opt"><div><b>Ajustes da equipe</b><span>Quais são os quadros e a conta compartilhada. Quem cuida da ilha mexe aqui uma vez e vale para todo mundo.</span></div>${falta ? '' : `<button class="btn" id="mo-abrir">${aberto ? 'Fechar' : 'Abrir'}</button>`}</div>`;
     if (aberto) html += `
     <div class="opt sub"><div><b>Quadro geral de jobs</b><span>O quadro que a produtora inteira usa. Escolha da lista dos quadros que a sua conta enxerga.</span></div>${escolher('mo-geral', s.geral, 'Escolher…')}</div>
@@ -246,7 +244,6 @@ async function renderMonday() {
   if ($('mo-geral')) $('mo-geral').onchange = () => mondayDo('config', { geral: $('mo-geral').value });
   if ($('mo-ilha')) $('mo-ilha').onchange = () => mondayDo('config', { ilha: $('mo-ilha').value });
   if ($('mo-auto')) $('mo-auto').onchange = () => mondayDo('config', { auto: $('mo-auto').checked });
-  if ($('mo-editar')) $('mo-editar').onchange = () => mondayDo('config', { editar: $('mo-editar').checked });
   if ($('mo-comp')) $('mo-comp').onchange = () => mondayDo('config', { compartilhada: $('mo-comp').value });
   if ($('mo-criar')) $('mo-criar').onclick = () => { $('mo-criar').disabled = true; $('mo-criar').textContent = 'Criando…'; mondayDo('criar-ilha', {}); };
 }

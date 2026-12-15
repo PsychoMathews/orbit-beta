@@ -1,7 +1,11 @@
 """Monday: os jobs da produtora (quadro geral, o macro) e as etapas da ilha de edição (quadro da ilha, o micro).
 
 - **Macro**: o quadro geral de jobs, que toda a produtora usa. O Orbit lê: nome, cliente, status, prazo, quem
-  está na pós. Só escreve o Status, e só para quem ligou "editar o quadro geral" (`editar`, desligado de fábrica).
+  está na pós. Escreve só o Status (pela ligação abaixo) e quem está na pós (ao repassar ou começar um vídeo).
+- **Ligação** (`ligar`): a etapa da ilha e o Status do geral andam juntos. O Status tem dois donos, como no fluxo
+  da coordenação: a **edição** marca Em andamento, Revisão interna e Link disponível; o **atendimento** marca
+  Editar, Ajustar, Em validação, Aprovado e o resto. Mudou a etapa, o Status muda na hora; mudou o Status no
+  Monday, o Orbit de quem está no vídeo acerta a etapa (`conciliar`).
 - **Micro**: um quadro só da ilha, com uma linha por vídeo em que alguém da ilha pegou e a etapa do trabalho
   (`ETAPAS`). Quem está de fora da ilha não precisa ver.
 - **Tarefa**: o modelo vem do Devz OS (o sistema da coordenação): cada pessoa tem um vídeo atual por vez, e os
@@ -57,8 +61,19 @@ PAGINA_ETAPA = {"cut": "Editando", "edit": "Editando", "color": "Colorindo", "fa
 # Começar um vídeo: parado ou novo vira Editando; o que já tinha saído da ilha (revisão, enviado, aprovado) volta
 # como Ajustes; no meio do trabalho, fica onde está.
 PARADO, DEVOLVIDO = ("", "Na fila"), ("Revisão interna", "Enviado", "Aprovado")
-# O que a ilha devolve ao quadro geral, para quem ligou "editar o quadro geral" (a mesma regra do Devz OS).
-STATUS_AO_COMECAR, STATUS_AO_APRONTAR = "Em andamento", "Revisão interna"
+# ---- A ligação entre a etapa (ilha) e o Status (quadro geral) ----
+# O que cada etapa pede ao quadro geral. São os três status que a edição marca; Na fila e Aprovado não pedem nada
+# (quem diz que um vídeo vai ser editado, ou que foi aprovado, é o atendimento).
+TRABALHANDO = ("Decupando", "Editando", "Colorindo", "Áudio", "Renderizando", "Ajustes")
+ETAPA_STATUS = {**{e: "Em andamento" for e in TRABALHANDO}, "Revisão interna": "Revisão interna", "Enviado": "Link disponível"}
+# O papel de cada rótulo de Status, pelo nome sem acento. "Editar" e "Ajustar" são coisas diferentes: editar é
+# trabalho novo para a ilha, ajustar é um vídeo que já saiu e voltou. O rótulo antigo, com os dois juntos, ainda vale.
+PAPEIS = {"em andamento": "andamento", "revisao interna": "revisao", "link disponivel": "link",
+          "editar": "editar", "fila": "editar", "ajustar": "ajustar", "ajuste": "ajustar", "ajustes": "ajustar",
+          "editar/ajustar": "editar_ajustar", "em validacao": "validacao", "aprovado": "aprovado"}
+DA_EDICAO = {"andamento": "Editando", "revisao": "Revisão interna", "link": "Enviado"}  # papel → etapa
+SAIU = ("Revisão interna", "Enviado", "Aprovado")  # etapas em que o vídeo já saiu da mão do editor
+ESPERA_CONCILIAR = 120  # segundos entre uma conferida e outra das minhas linhas contra o quadro geral
 ESTAVEL = 150  # segundos na mesma página antes de mudar a etapa sozinho (ninguém vira "Colorindo" por espiar o Color)
 
 # Colunas do quadro da ilha: (chave, título, tipo no Monday)
@@ -79,7 +94,7 @@ COMBINADO = ("geral", "ilha", "compartilhada", "conta")  # o que vai para a past
 _cache = {"quadros": {}, "jobs": None, "jobs_t": 0.0, "ilha": None, "ilha_t": 0.0, "usuarios": None, "usuarios_t": 0.0,
           "lista": None, "lista_t": 0.0, "membros": None}
 _estado = {"erro": "", "carregado": False, "pagina": "", "pagina_desde": 0.0, "incluir_t": 0.0, "recusados": set(),
-           "procurado": False}
+           "procurado": False, "conciliar_t": 0.0, "falhou": set()}
 _pasta_equipe = None  # função que devolve a pasta da equipe; quem liga é o bot (aqui não se importa o resto)
 
 
@@ -398,6 +413,32 @@ def _dia(texto) -> str:
     return str(texto or "")[:10]
 
 
+def _papel(status) -> str:
+    """O papel de um rótulo de Status do quadro geral ("" para os que a ligação não usa: Stand by, Caiu...)."""
+    return PAPEIS.get(re.sub(r"\s*/\s*", "/", _sem_acento(status)), "")
+
+
+def ligar(etapa: str, status: str) -> tuple[str | None, str | None]:
+    """A regra da ligação, sem chamar o Monday. Para a linha de um vídeo na ilha (`etapa`) e o Status dele no quadro
+    geral, devolve (etapa nova, status novo), com None onde nada muda. Nunca devolve os dois."""
+    papel, pede = _papel(status), ETAPA_STATUS.get(etapa)
+    if papel in DA_EDICAO:  # status da edição: vale a ilha; se a etapa não pede nada, a ilha acompanha o geral
+        if pede:
+            return (None, None if _papel(pede) == papel else pede)
+        return (DA_EDICAO[papel], None)
+    if papel == "editar":  # trabalho novo: o que já tinha saído volta para a fila; o que está na mão segue
+        return ("Na fila", None) if etapa in SAIU else (None, pede if etapa in TRABALHANDO else None)
+    if papel == "ajustar":
+        return (None, None) if etapa == "Ajustes" else ("Ajustes", None)
+    if papel == "editar_ajustar":  # rótulo antigo: depois de sair da ilha é ajuste; antes, é edição
+        return ("Ajustes", None) if etapa in SAIU else (None, None)
+    if papel == "validacao":  # foi para o cliente: a parte da ilha acabou
+        return ("Enviado", None) if etapa in TRABALHANDO or etapa == "Revisão interna" else (None, None)
+    if papel == "aprovado":
+        return (None, None) if etapa == "Aprovado" else ("Aprovado", None)
+    return (None, None)
+
+
 def _usuarios() -> dict:
     """Número → nome de quem está na conta do Monday. Vale por uma hora."""
     if _cache["usuarios"] is None or time.time() - _cache["usuarios_t"] > 3600:
@@ -607,14 +648,16 @@ def _eu() -> str:
     return str(_cfg["eu"]["id"])
 
 
-def definir_etapa(job: str, etapa: str, entrar: bool = True) -> dict:
+def definir_etapa(job: str, etapa: str, entrar: bool = True, quem: str | None = None, espelhar: bool = True) -> dict:
     """Põe o vídeo `job` (do quadro geral) na etapa pedida, no quadro da ilha. Cria a linha se ainda não existe.
-    `entrar` põe quem está conectado como editor da linha (sem tirar quem já estava)."""
+    `entrar` põe quem está conectado (ou `quem`) como editor da linha, sem tirar quem já estava. Com `espelhar`, o
+    Status do quadro geral acompanha (`ETAPA_STATUS`); se o geral recusar, a etapa fica e volta um `aviso`."""
     job = str(job or "").strip()
     if etapa not in NOMES_ETAPAS:
         raise Erro(f"Etapa desconhecida: {etapa}")
     with _trava:
-        eu = _eu()
+        eu = str(quem or _eu())
+        _eu()
         numero = _quadro("ilha")
         if not numero:
             raise Erro("Ainda não há um quadro da ilha. Crie em Configurações › Monday.")
@@ -632,7 +675,7 @@ def definir_etapa(job: str, etapa: str, entrar: bool = True) -> dict:
             valores[cols["editor"]["id"]] = {"personsAndTeams": [{"id": int(p), "kind": "person"} for p in editores]}
         if linha:
             if linha["etapa"] == etapa and len(valores) == 1:
-                return linha
+                return {**linha, "aviso": _devolver(job, etapa) if espelhar else ""}
             _chamar(M_MUDAR, {"quadro": numero, "item": linha["id"], "valores": json.dumps(valores)})
         else:
             origem = next((j for j in jobs() if j["id"] == job), None)
@@ -651,7 +694,8 @@ def definir_etapa(job: str, etapa: str, entrar: bool = True) -> dict:
         if atual and atual.get("id") == job:
             _cfg["atual"] = None if etapa == FIM else {**atual, "etapa": etapa}
             _salvar()
-        return next((i for i in ilha(novo=True) if i["job"] == job), {"job": job, "etapa": etapa})
+        nova = next((i for i in ilha(novo=True) if i["job"] == job), {"job": job, "etapa": etapa})
+        return {**nova, "aviso": _devolver(job, etapa) if espelhar else ""}
 
 
 def largar(job: str) -> dict | None:
@@ -687,19 +731,18 @@ def opcoes_status() -> list[dict]:
 
 
 def definir_status(job: str, rotulo: str) -> dict:
-    """Muda o Status de um vídeo no quadro geral. Só com "editar o quadro geral" ligado nas Configurações."""
+    """Muda o Status de um vídeo no quadro geral (sai no nome de quem está conectado)."""
     job, rotulo = str(job or "").strip(), str(rotulo or "").strip()
     with _trava:
         _eu()
-        if not _cfg["editar"]:
-            raise Erro("O quadro geral está só para leitura. Para mudar o Status daqui, ligue em Configurações › Monday.")
         numero = _quadro("geral")
         if not numero:
             raise Erro("Falta dizer qual é o quadro geral de jobs (Configurações › Monday).")
         coluna = _colunas_geral(_ler_quadro(numero))["status"]
         if not coluna:
             raise Erro("O quadro geral não tem uma coluna de Status.")
-        certo = next((e["nome"] for e in _etiquetas(coluna).values() if _sem_acento(e["nome"]) == _sem_acento(rotulo)), None)
+        nomes = [e["nome"] for e in _etiquetas(coluna).values()]
+        certo = next((n for n in nomes if _sem_acento(n) == _sem_acento(rotulo)), None)
         if certo is None:
             raise Erro(f"O quadro geral não tem o status “{rotulo}”.")
         origem = next((j for j in jobs() if j["id"] == job), None)
@@ -711,16 +754,88 @@ def definir_status(job: str, rotulo: str) -> dict:
         return {"id": job, "status": certo}
 
 
-def _devolver(job: str, rotulo: str) -> str:
-    """A ilha avisa o quadro geral (começou, ficou pronto), para quem ligou `editar`. Uma falha aqui não desfaz o
-    que a pessoa fez na ilha: volta como aviso."""
-    if not _cfg["editar"]:
+def _devolver(job: str, etapa: str) -> str:
+    """A ligação ilha → geral: o Status que a etapa pede (`ETAPA_STATUS`). Uma falha aqui não desfaz o que a pessoa
+    fez na ilha: volta como aviso. Vídeo que não está entre os abertos do geral não tem o que espelhar."""
+    rotulo = ETAPA_STATUS.get(etapa)
+    if not rotulo or not _quadro("geral"):
         return ""
     try:
+        if next((j for j in jobs() if j["id"] == job), None) is None:
+            return ""
         definir_status(job, rotulo)
         return ""
     except Erro as e:
         return f"A etapa mudou, mas o Status do quadro geral não: {e}"
+
+
+def _por_na_pos(job: str, pessoa: str) -> str:
+    """Põe a pessoa na coluna de pós do vídeo, no quadro geral (sem tirar ninguém). Falha vira aviso."""
+    try:
+        numero = _quadro("geral")
+        origem = next((j for j in jobs() if j["id"] == job), None) if numero else None
+        coluna = _colunas_geral(_ler_quadro(numero))["pos"] if origem else None
+        if not coluna or pessoa in origem["pos"]:
+            return ""
+        gente = [*origem["pos"], pessoa]
+        _chamar(M_MUDAR, {"quadro": numero, "item": job, "valores": json.dumps(
+            {coluna["id"]: {"personsAndTeams": [{"id": int(p), "kind": "person"} for p in gente]}})})
+        _cache.update(jobs=None)
+        return ""
+    except Erro as e:
+        return f"Entrou na ilha, mas não na pós do quadro geral: {e}"
+
+
+def atribuir(job: str, pessoa: str) -> dict:
+    """Repassar um vídeo: a pessoa entra como editora na linha da ilha (que nasce em Na fila, se não existe) e na
+    pós do quadro geral. Quem repassa é quem está conectado; quem recebe vê o vídeo em "Meus"."""
+    job, pessoa = str(job or "").strip(), str(pessoa or "").strip()
+    with _trava:
+        _eu()
+        if pessoa not in _usuarios():
+            raise Erro("Não achei essa pessoa na conta do Monday.")
+        linha = next((i for i in ilha(novo=True) if i["job"] == job), None)
+        nova = definir_etapa(job, (linha or {}).get("etapa") or "Na fila", quem=pessoa, espelhar=False)
+        return {**nova, "aviso": _por_na_pos(job, pessoa)}
+
+
+def conciliar(agora: float | None = None) -> list[dict]:
+    """A ligação geral → ilha, e o conserto do que foi mudado direto no Monday: confere as linhas da ilha em que
+    quem está conectado é editor contra o Status do quadro geral e aplica `ligar`. Cada Orbit cuida só das linhas
+    do seu dono, então a mudança sai no nome de quem está no vídeo e dois Orbits não escrevem a mesma coisa.
+    Devolve o que mudou: [{"job", "nome", "etapa" ou "status"}]."""
+    agora = time.time() if agora is None else agora
+    with _trava:
+        if not conectado() or not _quadro("ilha") or not _quadro("geral"):
+            return []
+        if agora - _estado["conciliar_t"] < ESPERA_CONCILIAR:
+            return []
+        _estado["conciliar_t"] = agora
+        eu = str(_cfg["eu"]["id"])
+        minhas = [i for i in ilha(novo=True) if eu in i["editores"] and i["job"]]
+        if not minhas:
+            return []
+        geral = {j["id"]: j for j in jobs(novo=True)}
+        mudou = []
+        for linha in minhas:
+            origem = geral.get(linha["job"])
+            if not origem or not origem["status"]:
+                continue
+            etapa, status = ligar(linha["etapa"], origem["status"]["nome"])
+            chave = (linha["job"], etapa or status)
+            if not (etapa or status) or chave in _estado["falhou"]:
+                continue
+            try:
+                if etapa:
+                    definir_etapa(linha["job"], etapa, entrar=False, espelhar=False)
+                    mudou.append({"job": linha["job"], "nome": linha["nome"], "etapa": etapa})
+                else:
+                    definir_status(linha["job"], status)
+                    mudou.append({"job": linha["job"], "nome": linha["nome"], "status": status})
+            except Erro as e:  # sem permissão, rótulo que o quadro não tem: não insiste a cada volta
+                _estado["falhou"].add(chave)
+                log.info("Monday: não acertei %s (%s)", linha["nome"], e)
+        return mudou
 
 
 def comecar(job: str) -> dict:
@@ -730,9 +845,9 @@ def comecar(job: str) -> dict:
         _eu()
         linha = next((i for i in ilha(novo=True) if i["job"] == job), None)
         antes = linha["etapa"] if linha else ""
-        definir_etapa(job, "Editando" if antes in PARADO else "Ajustes" if antes in DEVOLVIDO else antes)
+        nova = definir_etapa(job, "Editando" if antes in PARADO else "Ajustes" if antes in DEVOLVIDO else antes)
         atual = definir_atual(job)
-        return {"atual": atual, "aviso": _devolver(job, STATUS_AO_COMECAR)}
+        return {"atual": atual, "aviso": nova.get("aviso") or _por_na_pos(job, str(_cfg["eu"]["id"]))}
 
 
 def pausar() -> None:
@@ -747,7 +862,7 @@ def pronta(job: str) -> dict:
         linha = definir_etapa(job, "Revisão interna")
         if (_cfg.get("atual") or {}).get("id") == job:
             definir_atual(None)
-        return {"linha": linha, "aviso": _devolver(job, STATUS_AO_APRONTAR)}
+        return {"linha": linha, "aviso": linha.get("aviso") or ""}
 
 
 def definir_atual(job: str | None) -> dict | None:
@@ -800,7 +915,7 @@ def desconectar() -> None:
 
 def _limpar_cache() -> None:
     _cache.update(quadros={}, jobs=None, ilha=None, usuarios=None, lista=None, membros=None)
-    _estado.update(erro="", incluir_t=0.0, recusados=set(), procurado=False)
+    _estado.update(erro="", incluir_t=0.0, recusados=set(), procurado=False, conciliar_t=0.0, falhou=set())
 
 
 def configurar(dados: dict) -> dict:
@@ -911,7 +1026,7 @@ def info(novo: bool = False) -> dict:
         j["meu"] = eu in j["pos"] or eu in j["editores"]
         # Fila comum: ninguém da ilha pegou e, na pós, não há ninguém (ou só a conta de todo mundo).
         j["livre"] = not j["editores"] and not [p for p in j["pos"] if p not in de_todos]
-    return {**dados, **resumo(), "etapas": etapas(), "statusOpcoes": opcoes_status()}
+    return {**dados, **resumo(), "etapas": etapas(), "statusOpcoes": opcoes_status(), "deTodos": sorted(de_todos)}
 
 
 def acompanhar(pagina: str, renderizando: bool, agora: float | None = None) -> str | None:
@@ -952,6 +1067,11 @@ async def run() -> None:
                 gente = [(p.get("monday") or {}).get("id") for p in (await asyncio.to_thread(equipe.info))["pessoas"] if p["online"] and not p["eu"]]
                 if any(gente) and await asyncio.to_thread(incluir_na_ilha, gente):
                     orbit.publish("monday", motivo="equipe")
+            if conectado() and time.time() - _estado["conciliar_t"] >= ESPERA_CONCILIAR:
+                mudou = await asyncio.to_thread(conciliar)  # o atendimento pediu ajuste, aprovou, mandou editar...
+                if mudou:
+                    log.info("Monday: acertei pela ligação com o quadro geral: %s", mudou)
+                    orbit.publish("monday", motivo="ligacao")
             if conectado() and _cfg["auto"] and _cfg.get("atual"):
                 dv = await orbit.resolve_data(playing=False)
                 if dv.get("running"):
