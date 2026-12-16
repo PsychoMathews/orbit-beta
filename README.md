@@ -4,6 +4,7 @@ Uma assistente de IA pessoal para Windows, numa ilha preta no topo da tela. Voc�
 
 - **Para instalar e testar:** baixe o instalador na página de [Releases](../../releases) e siga o [COMO-INSTALAR-BETA.md](COMO-INSTALAR-BETA.md).
 - **Exemplo de assistente pronta:** [exemplos/sexta-feira](exemplos/sexta-feira).
+- **Branch `mac`:** a versão para macOS e as ferramentas da produtora. Ver [COMO-RODAR-NO-MAC.md](COMO-RODAR-NO-MAC.md) e, para levar tudo ao Windows, [CONTINUAR-NO-WINDOWS.md](CONTINUAR-NO-WINDOWS.md).
 
 ## Como o projeto é organizado
 
