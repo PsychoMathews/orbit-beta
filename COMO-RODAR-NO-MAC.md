@@ -199,8 +199,8 @@ navegador e pronto: a aba Agenda mostra as reuniões e o aviso chega 5 minutos a
 - O login pede só a agenda. O Gmail (triagem e resposta de e-mail pela assistente) é um pedido à parte:
   `POST /orbit/google/conectar {"email": true}`; ainda sem botão.
 - Instalação sozinha, sem pasta da equipe: o arquivo vai para `dados/credentials.json`, como antes.
-- **Ainda não testado com o Google de verdade**: o login em si (falta o app da produtora). O resto foi conferido com
-  um fluxo de login de mentira nos testes.
+- Testado com o Google de verdade em uma conta só (16/12/2026); falta outra pessoa da equipe entrar pelo próprio
+  Orbit. Os testes automáticos usam um fluxo de login de mentira.
 
 ## Pastas (Gerador de Pastas)
 A aba **Pastas** cria a estrutura padrão de um projeto novo, com a tela do app Gerador de Pastas:
