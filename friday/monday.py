@@ -325,7 +325,7 @@ def quadros(novo: bool = False) -> list[dict]:
             if (q.get("type") or "board") != "board":
                 continue  # documentos e os quadros escondidos de subelementos
             lista.append({"id": str(q["id"]), "nome": q.get("name") or "", "pasta": (q.get("workspace") or {}).get("name") or "",
-                          "privado": q.get("board_kind") == "private", "provavel": "job" in _sem_acento(q.get("name") or "")})
+                          "privado": q.get("board_kind") in ("private", "share"), "provavel": "job" in _sem_acento(q.get("name") or "")})
         if len(lote) < 100:
             break
     _cache.update(lista=lista, lista_t=time.time())
@@ -583,8 +583,8 @@ def etapas() -> list[dict]:
 
 
 # ---------- escrever (o quadro da ilha; no geral, só o Status e só com `editar` ligado) ----------
-M_CRIAR_QUADRO = """mutation OrbitCriarQuadro($nome: String!, $pasta: ID, $descricao: String) {
-  create_board(board_name: $nome, board_kind: private, workspace_id: $pasta, description: $descricao, empty: true) { id } }"""
+M_CRIAR_QUADRO = """mutation OrbitCriarQuadro($nome: String!, $tipo: BoardKind!, $pasta: ID, $descricao: String) {
+  create_board(board_name: $nome, board_kind: $tipo, workspace_id: $pasta, description: $descricao, empty: true) { id } }"""
 M_CRIAR_ETAPA = """mutation OrbitCriarEtapa($quadro: ID!, $titulo: String!, $etiquetas: [CreateStatusLabelInput!]!) {
   create_status_column(board_id: $quadro, title: $titulo, defaults: { labels: $etiquetas }) { id } }"""
 M_CRIAR_COLUNA = """mutation OrbitCriarColuna($quadro: ID!, $titulo: String!, $tipo: ColumnType!, $padrao: JSON) {
@@ -600,7 +600,9 @@ M_INCLUIR = """mutation OrbitIncluir($quadro: ID!, $pessoas: [ID!]!) {
 
 
 def criar_ilha(nome: str = NOME_ILHA) -> dict:
-    """Cria o quadro da ilha no Monday, privado, no nome de quem está conectado, com as etapas prontas."""
+    """Cria o quadro da ilha no Monday, fechado, no nome de quem está conectado, com as etapas prontas. Fechado quer
+    dizer privado; num plano do Monday sem quadro privado (o Standard), compartilhável, que também só aparece para
+    quem foi incluído. Nunca cria um quadro aberto para a conta inteira por conta própria."""
     with _trava:
         if _quadro("ilha"):
             raise Erro("Já existe um quadro da ilha configurado. Para criar outro, apague o número dele primeiro.")
@@ -609,8 +611,18 @@ def criar_ilha(nome: str = NOME_ILHA) -> dict:
             pasta = ((_chamar(Q_PASTA, {"id": _quadro("geral")}).get("boards") or [{}])[0] or {}).get("workspace_id")
         descricao = ("Etapas da ilha de edição, vídeo a vídeo. Quem mexe aqui é o Orbit: cada linha é um vídeo do "
                      "quadro geral de jobs (coluna Job ID). Para a ilha se enxergar, não para cobrança.")
-        numero = str(_chamar(M_CRIAR_QUADRO, {"nome": nome.strip() or NOME_ILHA, "pasta": pasta,
-                                              "descricao": descricao})["create_board"]["id"])
+        pedido = {"nome": nome.strip() or NOME_ILHA, "pasta": pasta, "descricao": descricao}
+        try:
+            numero = str(_chamar(M_CRIAR_QUADRO, {**pedido, "tipo": "private"})["create_board"]["id"])
+        except Erro as e:
+            if "unauthorized" not in str(e).lower():
+                raise
+            log.info("Monday: a conta não cria quadro privado (%s); criando compartilhável", e)
+            try:
+                numero = str(_chamar(M_CRIAR_QUADRO, {**pedido, "tipo": "share"})["create_board"]["id"])
+            except Erro as e2:
+                raise Erro("O Monday não deixou a sua conta criar um quadro fechado (nem privado, nem compartilhável). "
+                           f"Peça a um administrador, ou crie o quadro lá e escolha ele aqui. ({e2})") from e2
         # Etiquetas nos índices 0-4 e 6-10: o 5 é o "vazio" do Monday.
         indices = [0, 1, 2, 3, 4, 6, 7, 8, 9, 10]
         etiquetas = [{"label": n, "color": cor, "index": i, "is_done": fim} for (n, cor, _, fim), i in zip(ETAPAS, indices)]

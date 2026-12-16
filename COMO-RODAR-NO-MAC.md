@@ -147,7 +147,8 @@ Editor, **Etapa** (da ilha), **Status** e Prazo (do quadro geral). Visões: Meus
   quadros que a conta enxerga (o geral: o único com "job" no nome; o da ilha: "Ilha de edição" com as colunas certas)
   e, na dúvida, oferece a lista em **Ajustes da equipe** (quadros e conta compartilhada escolhidos de uma lista,
   sem colar link). Quem cuida da ilha clica **Criar agora** uma vez para o quadro da ilha.
-- **Quadro da ilha privado, sem convite na mão**: quem já está no quadro inclui sozinho quem da equipe ligou o Monday
+- **Quadro da ilha fechado, sem convite na mão** (privado; num plano do Monday sem quadro privado, como o Standard,
+  o Orbit cria compartilhável, que também só aparece para quem foi incluído; nunca cria aberto para a conta toda): quem já está no quadro inclui sozinho quem da equipe ligou o Monday
   no Orbit (o número da pessoa vem do status da equipe). Confere no máximo a cada 2 minutos e só quando aparece
   alguém novo.
 - **OAuth ("Autorizar" em vez de copiar o token)** ficou de fora de propósito: no Monday ele pede um app criado e
@@ -156,7 +157,7 @@ Editor, **Etapa** (da ilha), **Status** e Prazo (do quadro geral). Visões: Meus
   Deadline; na ilha, Etapa, Editor, Projeto, Job, Job ID).
 - Regras em `friday/monday.py`, testes em `tests/test_monday.py`. Para ver a aba sem tocar no Monday de verdade:
   `python -m tests.monday_falso 8791` e `ORBIT_MONDAY_URL=http://127.0.0.1:8791 ORBIT_MONDAY_FILE=/tmp/monday.json npm start`.
-- **Ainda não testado no Monday de verdade**: criar o quadro da ilha, as escritas (etapa, editor, Status, pós), incluir
+- **Ainda não testado no Monday de verdade**: as escritas (etapa, editor, Status, pós), incluir
   gente no quadro da ilha e o endereço direto da página do token (`<conta>.monday.com/apps/manage/tokens`). Foram
   conferidos contra o esquema da API e contra o Monday de mentira; a leitura do quadro geral foi conferida de verdade.
 - **Devz OS**: o servidor da coordenação (tarefas, fila, revisão, tempo) é outro sistema, e fica separado: o Orbit

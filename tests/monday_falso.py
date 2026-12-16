@@ -39,6 +39,8 @@ class Falso:
         self.usuarios = {"1": "Ana Editora", "2": "Beto Colorista", "3": "Caio Atendimento", "9": "edicao ilha"}
         self.tokens = {self.TOKEN: "1", self.TOKEN2: "2", self.TOKEN_COPIADO: "1", self.TOKEN2_COPIADO: "2"}
         self.equipes = [{"id": "t1", "name": "Atendimento", "users": ["3"]}]
+        self.pode_privado = True   # False: plano sem quadro privado (o Standard do Monday)
+        self.pode_compartilhavel = True
         self.pode_convidar = True   # falso: o Monday recusa incluir gente no quadro (quem pede não é dono)
         self.proximo = 5000
         self.chamadas = []  # nomes das operações, na ordem (os testes contam as escritas)
@@ -206,9 +208,12 @@ class Falso:
         if nome == "OrbitMais":
             return {"data": {"next_items_page": {"cursor": None, "items": []}}}
         if nome == "OrbitCriarQuadro":
+            if (v["tipo"] == "private" and not self.pode_privado) or (v["tipo"] == "share" and not self.pode_compartilhavel):
+                return {"errors": [{"message": "User unauthorized to perform action"}]}
+            assert v["tipo"] in ("private", "share"), v["tipo"]
             numero = self._novo()
             self.quadros[numero] = {"name": v["nome"], "url": f"https://exemplo.monday.com/boards/{numero}", "hierarchy_type": None,
-                                    "workspace_id": v.get("pasta"), "privado": True, "membros": {eu}, "groups": [],
+                                    "workspace_id": v.get("pasta"), "privado": True, "tipo": v["tipo"], "membros": {eu}, "groups": [],
                                     "columns": [{"id": "name", "title": "Name", "type": "name", "settings_str": "{}"}], "itens": []}
             return {"data": {"create_board": {"id": numero}}}
         q = self.quadros[str(v["quadro"])]

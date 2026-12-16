@@ -126,6 +126,23 @@ class Ilha(Base):
         with self.assertRaises(monday.Erro):
             monday.criar_ilha()  # já existe
 
+    def test_plano_sem_quadro_privado_cria_compartilhavel(self):
+        self.pronto()
+        self.falso.pode_privado = False
+        criado = monday.criar_ilha()
+        self.assertEqual(self.falso.quadros[criado["id"]]["tipo"], "share")
+        self.assertEqual(len(monday.etapas()), 10)
+
+    def test_sem_poder_criar_quadro_fechado_explica_e_nao_cria_aberto(self):
+        self.pronto()
+        self.falso.pode_privado = self.falso.pode_compartilhavel = False
+        antes = set(self.falso.quadros)
+        with self.assertRaises(monday.Erro) as e:
+            monday.criar_ilha()
+        self.assertIn("quadro fechado", str(e.exception))
+        self.assertEqual(set(self.falso.quadros), antes)
+        self.assertIsNone(monday.resumo()["ilha"])
+
     def test_criar_pelo_jeito_antigo_quando_o_novo_falha(self):
         self.pronto()
         self.falso.falhar_etapa_nova = True
