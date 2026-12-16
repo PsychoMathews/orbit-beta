@@ -59,6 +59,7 @@ def is_on() -> bool:
 
 def allows(kind: str) -> bool:
     s = _load()
+    kind = "meeting" if kind == "agenda" else kind  # evento da agenda segue a mesma escolha das reuniões
     return not s["on"] or kind in s["allow"]
 
 

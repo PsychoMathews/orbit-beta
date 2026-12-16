@@ -9,6 +9,7 @@ Todas as rotas exigem o cabeçalho X-Orbit: 1 e nenhum Origin, o que impede site
 - GET  /orbit/media           música tocando (qualquer player do Windows).
 - POST /orbit/media/{action}  play_pause, next, previous, seek_forward, seek_back, seek_to ({"id", "position"}), volume_up, volume_down.
 - GET  /orbit/agenda          próximos eventos da agenda Google.
+- POST /orbit/agenda/tipo     corrige se um evento é reunião (call) ou evento.
 - GET  /orbit/google          conta Google: conectada? como quem? existe o app da produtora? POST /orbit/google/conectar|sair|app.
 - GET  /orbit/reminders       lembretes pendentes.
 - GET  /orbit/resolve         projeto aberto, fila de render e licença do DaVinci.
@@ -294,11 +295,15 @@ def _done() -> dict:
         return {}
 
 
-def _event(e: dict) -> dict:
+def _event(e: dict, correcoes: dict | None = None) -> dict:
+    """`kind` diz se é reunião (call) ou evento; o link de entrar só acompanha a reunião (`proactive.tipo_evento`)."""
+    from . import proactive
+    kind = proactive.tipo_evento(e, correcoes)
     return {"id": e.get("id", ""), "title": e.get("summary", "(sem título)"),
             "start": e["start"].get("dateTime") or e["start"].get("date"),
             "end": e["end"].get("dateTime") or e["end"].get("date"),
-            "link": e.get("hangoutLink", ""),
+            "kind": kind, "serie": proactive.chave_evento(e),
+            "link": proactive.meeting_link(e) if kind == "reuniao" else "",
             "page": e.get("htmlLink", ""), "where": e.get("location", "")}
 
 
@@ -334,7 +339,9 @@ async def agenda(request: web.Request) -> web.Response:
     if not cached or time.time() - cached[0] > 120:
         try:
             raw = await asyncio.to_thread(tools.list_events_raw, start, end, limit)
-            events = [_event(e) for e in raw]
+            from . import proactive
+            correcoes = proactive._correcoes()
+            events = [_event(e, correcoes) for e in raw]
             if month:
                 try:
                     events += await asyncio.to_thread(_holidays, start, end)
@@ -346,6 +353,21 @@ async def agenda(request: web.Request) -> web.Response:
             cached = cached or (0.0, [])
     done = _done()
     return web.json_response({"connected": True, "events": [{**e, "done": e.get("id") in done} for e in cached[1]]})
+
+
+async def agenda_tipo(request: web.Request) -> web.Response:
+    """A pessoa corrige na aba Agenda: isto é reunião (call) ou é evento. Vale para a série toda e fica só no PC."""
+    from . import proactive
+    try:
+        corpo = await request.json()
+    except Exception:
+        corpo = {}
+    chave = str(corpo.get("serie") or "")[:200]
+    if not chave:
+        return web.json_response({"erro": "Falta dizer qual evento."}, status=400)
+    await asyncio.to_thread(proactive.corrigir_tipo, chave, str(corpo.get("tipo") or ""))
+    _agenda_cache.clear()
+    return web.json_response({"ok": True})
 
 
 async def google_get(request: web.Request) -> web.Response:
@@ -1015,6 +1037,7 @@ async def start(send_to_telegram=None) -> None:
     app.router.add_post("/orbit/media/{action}", media_post)
     app.router.add_get("/orbit/agenda", agenda)
     app.router.add_post("/orbit/agenda/done", agenda_done)
+    app.router.add_post("/orbit/agenda/tipo", agenda_tipo)
     app.router.add_get("/orbit/google", google_get)
     app.router.add_post("/orbit/google/{acao}", google_post)
     app.router.add_get("/orbit/reminders", reminders)

@@ -345,9 +345,69 @@ def meeting_link(ev: dict) -> str:
     return achado.group(0).rstrip(".,;)") if achado and re.search(r"zoom\.us|teams\.(microsoft|live)|meet\.google|whereby|webex", achado.group(0)) else ""
 
 
+# ---------- Reunião ou evento? ----------
+# Na conta de uma empresa o Google põe link do Meet em todo convite, até no churrasco. Então ter link não diz que
+# é reunião: quem diz é o título, a duração e o endereço. Quando a regra erra, a pessoa corrige na aba Agenda.
+
+TIPO_FILE = MEMORIA / "agenda_tipo.json"  # correções feitas na aba Agenda ("isto é reunião" / "isto é evento")
+TIPOS = ("reuniao", "presencial", "evento", "compromisso")
+_E_REUNIAO = re.compile(r"reuni[aã]o|\bcall\b|alinhamento|\bsync\b|\bdaily\b|\bweekly\b|\b1[:x]1\b|kick[- ]?off|briefing|"
+                        r"brainstorm|\breview\b|\bretro\b|planning|entrevista|bate[- ]papo|\bpauta\b", re.I)
+_E_EVENTO = re.compile(r"save the date|confra|festa|churrasc|happy ?hour|anivers[aá]rio|almo[cç]o|jantar|caf[eé] da manh[aã]|"
+                       r"feriado|folga|f[eé]rias|recesso|viagem|\bvoo\b|lan[cç]amento|estreia|premia[cç][aã]o|"
+                       r"formatura|casamento|\bshow\b|\bevento\b|amigo secreto|coquetel|inaugura[cç][aã]o", re.I)
+_E_ONLINE = re.compile(r"https?://|\bonline\b|remot[oa]|virtual|\bmeet\b|zoom|teams|whereby|webex", re.I)
+EVENTO_LONGO = 3 * 3600  # de três horas para cima não é call: é diária, festa, treinamento...
+
+
+def _correcoes() -> dict:
+    return _load(TIPO_FILE, {})
+
+
+def chave_evento(ev: dict) -> str:
+    """A série inteira (a reunião de toda segunda) é corrigida de uma vez."""
+    return str(ev.get("recurringEventId") or ev.get("id") or "")
+
+
+def corrigir_tipo(chave: str, tipo: str) -> None:
+    """Guarda o que a pessoa disse na aba Agenda. Tipo vazio volta para a regra."""
+    dados = _correcoes()
+    if tipo in ("reuniao", "evento"):
+        dados[chave] = tipo
+    else:
+        dados.pop(chave, None)
+    _save(TIPO_FILE, dados)
+
+
+def tipo_evento(ev: dict, correcoes: dict | None = None) -> str:
+    """reuniao: call com link para entrar | presencial: tem endereço | evento: uma data marcada (festa, save the
+    date, folga, dia inteiro) | compromisso: horário sem link nem endereço."""
+    corrigido = (_correcoes() if correcoes is None else correcoes).get(chave_evento(ev))
+    if corrigido:
+        return corrigido
+    inicio, fim = (ev.get("start") or {}).get("dateTime"), (ev.get("end") or {}).get("dateTime")
+    if not inicio or ev.get("eventType") in ("outOfOffice", "focusTime", "workingLocation", "birthday"):
+        return "evento"
+    titulo, link = ev.get("summary") or "", meeting_link(ev)
+    if link and _E_REUNIAO.search(titulo):
+        return "reuniao"
+    if _E_EVENTO.search(titulo):
+        return "evento"
+    try:
+        if fim and (_parse_when(fim) - _parse_when(inicio)).total_seconds() >= EVENTO_LONGO:
+            return "evento"
+    except ValueError:
+        pass
+    local = (ev.get("location") or "").strip()
+    if local and not _E_ONLINE.search(local):
+        return "presencial"
+    return "reuniao" if link else "compromisso"
+
+
 async def _meeting_alerts(now: datetime, state: dict, notify) -> None:
     from .tools import list_events_raw  # import tardio: evita ciclo
     alerted = state.setdefault("meetings", {})
+    correcoes = _correcoes()
     for ev in await asyncio.to_thread(list_events_raw, now, now + timedelta(minutes=config.MEETING_ALERT_MIN + 1)):
         start = ev["start"].get("dateTime")
         if not start:
@@ -359,8 +419,14 @@ async def _meeting_alerts(now: datetime, state: dict, notify) -> None:
         alerted[key] = now.isoformat()
         title = ev.get("summary", "um compromisso")
         when = "agora" if minutes <= 1 else f"em {minutes} minutos"
-        offer = " Quer que eu grave? Diga 'grava a reunião'." if minutes >= 2 else ""
-        await notify(f"📅 {title} começa {when}.{offer}", f"Chefe, {title} começa {when}.{offer}", kind="meeting", link=meeting_link(ev))
+        if tipo_evento(ev, correcoes) == "reuniao":
+            offer = " Quer que eu grave? Diga 'grava a reunião'." if minutes >= 2 else ""
+            await notify(f"📅 {title} começa {when}.{offer}", f"Chefe, {title} começa {when}.{offer}", kind="meeting", link=meeting_link(ev))
+            continue
+        # Evento, presencial ou compromisso: avisa a hora, sem botão de entrar nem oferta de gravar.
+        local = (ev.get("location") or "").strip()
+        onde = f" Local: {local.split(',')[0][:60]}." if local and not _E_ONLINE.search(local) else ""
+        await notify(f"📅 {title} começa {when}.{onde}", f"Chefe, {title} começa {when}.", kind="agenda")
     # limpa avisos antigos
     for k in [k for k, v in alerted.items() if _parse_when(v) < now - timedelta(days=2)]:
         alerted.pop(k)

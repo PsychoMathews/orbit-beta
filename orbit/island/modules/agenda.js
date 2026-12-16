@@ -27,7 +27,11 @@ Orbit.register({
     view.innerHTML = `<div class="row" style="gap:6px;margin-bottom:8px">
       <button class="ptab on" data-av="next">Próximos</button><button class="ptab" data-av="month">Mês</button></div><div data-body></div>`;
     this.body = view.querySelector('[data-body]');
-    view.addEventListener('click', (e) => { const b = e.target.closest('[data-done]'); if (b) { e.stopPropagation(); this.toggleDone(b.dataset.done); } }, true);
+    view.addEventListener('click', (e) => {
+      const b = e.target.closest('[data-done]'), k = e.target.closest('[data-serie]');
+      if (b) { e.stopPropagation(); this.toggleDone(b.dataset.done); }
+      if (k) { e.stopPropagation(); this.trocarTipo(k.dataset.serie, k.dataset.tipo); }
+    }, true);
     view.querySelectorAll('[data-av]').forEach((b) => b.onclick = () => {
       this.mode = b.dataset.av;
       view.querySelectorAll('[data-av]').forEach((x) => x.classList.toggle('on', x === b));
@@ -39,6 +43,20 @@ Orbit.register({
   // Evento de dia inteiro (que não seja feriado) vira tarefa: dá para marcar como feito.
   isTask(e) { return !e.holiday && e.start.length <= 10 && e.id; },
   chk(e) { return this.isTask(e) ? `<button class="chk${e.done ? ' on' : ''}" data-done="${esc(e.id)}" title="${e.done ? 'Desmarcar' : 'Marcar como feito'}">${icon('check', 11)}</button>` : ''; },
+  // Reunião é call (tem botão de entrar); evento é uma data marcada. O bot decide, e o chip corrige quando ele erra.
+  TIPOS: { reuniao: 'Reunião', presencial: 'Presencial', evento: 'Evento' },
+  tipoChip(e) {
+    const nome = this.TIPOS[e.kind];
+    if (!nome || e.holiday || e.start.length <= 10 || !e.serie) return '';
+    const vira = e.kind === 'reuniao' ? 'evento' : 'reuniao';
+    return `<button class="chip tipo ${e.kind}" data-serie="${esc(e.serie)}" data-tipo="${vira}" title="${e.kind === 'reuniao' ? 'Não é uma chamada? Clique para marcar como evento.' : 'É uma chamada? Clique para marcar como reunião.'}">${nome}</button>`;
+  },
+  async trocarTipo(serie, tipo) {
+    await api.post('/orbit/agenda/tipo', { serie, tipo });
+    this.months = {};
+    await this.refresh();
+    if (this.mode === 'month') this.loadMonth();
+  },
   async toggleDone(id) {
     const all = [...(this.data?.events || []), ...Object.values(this.months).flat()].filter((e) => e.id === id);
     if (!all.length) return;
@@ -94,7 +112,7 @@ Orbit.register({
           if (e.holiday) return `<div class="item holi-item"><span class="when">${this.sel ? '' : new Date(this.dayOf(e)).toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit' }) + ' '}${e.holiday === 'feriado' ? 'Feriado' : 'Data'}</span>
             <span class="ellipsis" style="flex:1">${esc(e.title)}</span></div>`;
           return `<div class="item${e.page ? ' click' : ''}${e.done ? ' done' : ''}" data-page="${esc(e.page || '')}">${this.chk(e)}<span class="when">${this.sel ? '' : new Date(this.dayOf(e)).toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit' }) + ' '}${allDay ? 'Dia todo' : hhmm(e.start)}</span>
-            <span class="ellipsis strike" style="flex:1">${esc(e.title)}${e.where ? `<span class="faint"> · ${esc(e.where)}</span>` : ''}</span></div>`;
+            <span class="ellipsis strike" style="flex:1">${esc(e.title)}${e.where ? `<span class="faint"> · ${esc(e.where)}</span>` : ''}</span>${this.tipoChip(e)}</div>`;
         }).join('') || '<div class="empty" style="padding:20px 0">Nada marcado.</div>'}</div></div></div>`;
     this.body.querySelectorAll('[data-day]').forEach((b) => b.onclick = () => { this.sel = this.sel === b.dataset.day ? null : b.dataset.day; this.renderMonth(); });
     this.body.querySelectorAll('[data-mv]').forEach((b) => b.onclick = () => this.loadMonth(+b.dataset.mv));
@@ -130,17 +148,19 @@ Orbit.register({
     if (!d.events.length) { view.innerHTML = '<div class="empty">Nada na agenda hoje nem amanhã. 🎉</div>'; return; }
     let lastDay = '';
     const nx = d.events.find((e) => e.start.length > 10 && new Date(e.end) > Date.now());
-    view.innerHTML = (nx ? nextHero('calendar', new Date(nx.start) <= Date.now() ? 'Acontecendo agora' : 'Próximo compromisso', nx.title, new Date(nx.start).getTime()) : '') + '<div class="list">' + d.events.map((e) => {
+    view.innerHTML = (nx ? nextHero('calendar', new Date(nx.start) <= Date.now() ? 'Acontecendo agora' : ({ reuniao: 'Próxima reunião', evento: 'Próximo evento' })[nx.kind] || 'Próximo compromisso', nx.title, new Date(nx.start).getTime()) : '') + '<div class="list">' + d.events.map((e) => {
       const allDay = e.start.length <= 10;
       const day = dayLabel(allDay ? e.start + 'T12:00' : e.start);
       const head = day !== lastDay ? `<div class="faint" style="margin:${lastDay ? 8 : 0}px 4px 2px">${day}</div>` : '';
       lastDay = day;
       const now = Date.now(), live = !allDay && new Date(e.start) <= now && new Date(e.end) > now;
-      return head + `<div class="item ${e.link ? 'click' : ''} ${live ? 'hero' : ''}${e.done ? ' done' : ''}" data-link="${esc(e.link)}">${this.chk(e)}
+      const abre = e.link || e.page || ''; // reunião abre a chamada; evento abre a página dele no Google Agenda
+      return head + `<div class="item ${abre ? 'click' : ''} ${live ? 'hero' : ''}${e.done ? ' done' : ''}" data-link="${esc(abre)}">${this.chk(e)}
         <span class="when">${allDay ? 'Dia todo' : hhmm(e.start) + '–' + hhmm(e.end)}</span>
         <span class="ellipsis strike" style="flex:1">${esc(e.title)}</span>
         ${live ? '<span class="chip" style="color:var(--ok)">agora</span>' : ''}
-        ${e.link ? `<span class="muted-text">${icon('link', 15)}</span>` : ''}
+        ${this.tipoChip(e)}
+        ${e.link ? `<span class="muted-text" title="Entrar na reunião">${icon('link', 15)}</span>` : ''}
       </div>`;
     }).join('') + '</div>';
     view.querySelectorAll('[data-link]').forEach((it) => { if (it.dataset.link) it.onclick = () => api.openUrl(it.dataset.link); });

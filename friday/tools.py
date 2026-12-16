@@ -44,6 +44,9 @@ def list_events(days: int = 1, start_date: str = "") -> str:
     lines = []
     from .orbit import _done
     done = _done()
+    correcoes = proactive._correcoes()
+    # Sem isto a assistente chama a confraternização de "reunião" e manda entrar no Meet.
+    rotulos = {"reuniao": " [reunião por chamada]", "presencial": " [presencial]", "evento": " [evento, não é reunião]"}
     for e in items:
         raw = e["start"].get("dateTime", e["start"].get("date"))
         when = datetime.fromisoformat(raw)
@@ -51,6 +54,7 @@ def list_events(days: int = 1, start_date: str = "") -> str:
         rel = {0: "hoje", 1: "amanhã"}.get(delta, f"daqui a {delta} dias")
         hour = f" às {when:%H:%M}" if "dateTime" in e["start"] else " (dia inteiro)"
         lines.append(f"- {rel}, {dias[when.weekday()]} {when:%d/%m}{hour}: {e.get('summary', '(sem título)')}"
+                     + rotulos.get(proactive.tipo_evento(e, correcoes), "")
                      + (f" @ {e['location']}" if e.get("location") else "")
                      + (" [JÁ FEITO: marcado na ilha]" if e.get("id") in done else ""))
     return f"Período consultado: {start:%d/%m} a {(end - timedelta(days=1)):%d/%m}\n" + "\n".join(lines)

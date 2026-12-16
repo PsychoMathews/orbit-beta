@@ -146,6 +146,18 @@ class Reuniao(unittest.TestCase):
         self.assertEqual(proactive.meeting_link({"location": "Sala 2 ou https://teams.microsoft.com/l/meetup-join/1."}), "https://teams.microsoft.com/l/meetup-join/1")
         self.assertEqual(proactive.meeting_link({"location": "Rua das Flores, 10", "description": "pauta em https://exemplo.com/pauta"}), "")
 
+    def test_evento_avisa_sem_botao_de_entrar(self):
+        # Conta de empresa: o Google põe Meet em todo convite, até na festa.
+        fim = (self.AGORA + timedelta(minutes=5, hours=4)).isoformat()
+        (a,) = self.avisar([self.evento(5, summary="SAVE THE DATE: festa de fim de ano", end={"dateTime": fim},
+                                        hangoutLink="https://meet.google.com/abc-defg-hij")])
+        self.assertEqual((a["kind"], a["link"]), ("agenda", ""))
+        self.assertNotIn("grave", a["texto"])
+        (b,) = self.avisar([self.evento(5, summary="Oficina", location="Rua das Flores, 10 - Centro", hangoutLink="https://meet.google.com/x")])
+        self.assertEqual(b["kind"], "agenda")
+        self.assertIn("Local: Rua das Flores", b["texto"])
+
+
     def test_o_padrao_e_cinco_minutos(self):
         from friday import config
         self.assertEqual(config.MEETING_ALERT_MIN, int(os.getenv("MEETING_ALERT_MIN", "5")))
@@ -153,3 +165,49 @@ class Reuniao(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class Tipo(unittest.TestCase):
+    """Reunião (call) ou evento? O link do Meet não decide: toda conta de empresa ganha um em cada convite."""
+    MEET = {"hangoutLink": "https://meet.google.com/abc-defg-hij"}
+
+    def tipo(self, titulo="Alinhamento", horas=1.0, **mais):
+        inicio = datetime(2030, 1, 7, 10, 0, tzinfo=proactive.TZ)
+        ev = {"id": "e1", "summary": titulo, "start": {"dateTime": inicio.isoformat()},
+              "end": {"dateTime": (inicio + timedelta(hours=horas)).isoformat()}, **mais}
+        return proactive.tipo_evento(ev, {})
+
+    def test_call_com_link_e_reuniao(self):
+        self.assertEqual(self.tipo("Semanal da equipe", 0.75, **self.MEET), "reuniao")
+        self.assertEqual(self.tipo("Conversa", location="https://exemplo.zoom.us/j/1"), "reuniao")
+
+    def test_titulo_de_festa_e_evento_mesmo_com_meet(self):
+        for titulo in ("SAVE THE DATE: CONFRA", "Churrasco da firma", "Happy hour", "Aniversário da Ana", "Férias"):
+            self.assertEqual(self.tipo(titulo, **self.MEET), "evento", titulo)
+
+    def test_tres_horas_ou_mais_e_evento(self):
+        self.assertEqual(self.tipo("Diária cliente", 8, **self.MEET), "evento")
+        self.assertEqual(self.tipo("Oficina", 2, **self.MEET), "reuniao")
+
+    def test_endereco_e_presencial(self):
+        self.assertEqual(self.tipo("Oficina", 2, location="Rua das Flores, 10 - Centro", **self.MEET), "presencial")
+
+    def test_quem_chama_de_reuniao_e_reuniao(self):
+        self.assertEqual(self.tipo("Reunião do evento de lançamento", 4, location="Rua das Flores, 10", **self.MEET), "reuniao")
+
+    def test_dia_inteiro_folga_e_foco_sao_evento(self):
+        self.assertEqual(proactive.tipo_evento({"id": "d", "summary": "Entrega", "start": {"date": "2030-01-07"}}, {}), "evento")
+        self.assertEqual(self.tipo("Fora do escritório", eventType="outOfOffice", **self.MEET), "evento")
+
+    def test_sem_link_nem_endereco_e_compromisso(self):
+        self.assertEqual(self.tipo("Dentista"), "compromisso")
+
+    def test_a_correcao_da_pessoa_vale_para_a_serie(self):
+        with tempfile.TemporaryDirectory() as pasta, mock.patch.object(proactive, "TIPO_FILE", Path(pasta) / "tipo.json"):
+            ev = {"id": "s1_20300107", "recurringEventId": "s1", "summary": "Semanal", "start": {"dateTime": "2030-01-07T10:00:00-03:00"},
+                  "end": {"dateTime": "2030-01-07T10:45:00-03:00"}, **self.MEET}
+            self.assertEqual(proactive.tipo_evento(ev), "reuniao")
+            proactive.corrigir_tipo("s1", "evento")
+            self.assertEqual(proactive.tipo_evento({**ev, "id": "s1_20300114"}), "evento")
+            proactive.corrigir_tipo("s1", "")  # volta para a regra
+            self.assertEqual(proactive.tipo_evento(ev), "reuniao")

@@ -191,6 +191,11 @@ navegador e pronto: a aba Agenda mostra as reuniões e o aviso chega 5 minutos a
   3. Tela de consentimento OAuth: tipo de usuário **Interno** (só contas da organização entram, sem revisão do
      Google e sem limite de pessoas).
   4. Credenciais › Criar credenciais › ID do cliente OAuth › **App para computador**; baixar o JSON.
+- **Reunião ou evento:** na conta da empresa o Google põe link do Meet em todo convite, até na festa. Por isso o
+  Orbit separa pelo título, pela duração e pelo endereço: **Reunião** é a chamada (aviso com "Entrar na reunião"),
+  **Presencial** tem endereço, **Evento** é a data marcada (save the date, confraternização, folga, dia inteiro, três
+  horas ou mais). Evento e presencial avisam a hora, sem botão de entrar. Se o Orbit errar, clique no chip do item na
+  aba Agenda: vale para a série toda e fica só neste computador (`memoria/agenda_tipo.json`).
 - O login pede só a agenda. O Gmail (triagem e resposta de e-mail pela assistente) é um pedido à parte:
   `POST /orbit/google/conectar {"email": true}`; ainda sem botão.
 - Instalação sozinha, sem pasta da equipe: o arquivo vai para `dados/credentials.json`, como antes.
