@@ -168,6 +168,8 @@ def guardar_app(caminho: str) -> dict:
 
 
 def service(name: str, version: str):
+    if name == "gmail" and connected() and not email_connected():
+        raise RuntimeError("Só a agenda está ligada ao Google neste Orbit; o e-mail não foi liberado.")
     return build(name, version, credentials=credentials(), cache_discovery=False)
 
 

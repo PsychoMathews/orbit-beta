@@ -84,6 +84,9 @@ class Google(unittest.TestCase):
         self.assertFalse(set(google_auth.EMAIL) & set(escopos))
         self.assertFalse(google_auth.email_connected())
         self.assertTrue(google_auth.connected())
+        with self.assertRaises(RuntimeError) as erro:
+            google_auth.service("gmail", "v1")  # a assistente recebe uma frase, não um erro do Google
+        self.assertIn("e-mail não foi liberado", str(erro.exception))
 
     def test_email_so_para_quem_pede(self):
         (self.equipe / "google.json").write_text(self.app.read_text(encoding="utf-8"), encoding="utf-8")
