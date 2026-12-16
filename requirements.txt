@@ -28,3 +28,4 @@ yt-dlp
 imageio-ffmpeg
 pillow
 PyYAML
+xxhash

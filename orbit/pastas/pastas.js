@@ -1,15 +1,19 @@
 // Criar pastas dentro do Orbit: a tela do app "Gerador de Pastas" (MovID), com o mínimo de mudança.
 // O que mudou em relação ao original (src/main.ts): em vez do Tauri, fala com o bot do Orbit pelas rotas
-// /orbit/pastas/*; o tema segue o do Orbit; saíram a aba "Logar cartão" e o aviso de versão do app.
+// /orbit/pastas/*; o tema segue o do Orbit; saiu o aviso de versão do app. A aba "Logar cartão" mora em logar.js
+// (rotas /orbit/logar/*); aqui fica só a troca de abas.
 const ponte = window.orbit;
-/** Chama o bot. Regra quebrada (nome inválido, pasta que sumiu) volta como texto, igual ao app. */
-async function chamar(rota, corpo) {
-    const r = await ponte.post("/orbit/pastas/" + rota, corpo || {});
+/** Chama o bot numa família de rotas. Regra quebrada (nome inválido, pasta que sumiu) volta como texto, igual ao app. */
+async function chamarEm(familia, rota, corpo) {
+    const r = await ponte.post(familia + rota, corpo || {});
     if (!r)
         throw "O assistente do Orbit está fora do ar. Abra o Orbit de novo e tente outra vez.";
     if (r.erro)
         throw r.erro;
     return r.valor;
+}
+function chamar(rota, corpo) {
+    return chamarEm("/orbit/pastas/", rota, corpo);
 }
 let aoProgredir = null;
 // O andamento da criação chega pelos eventos do bot, que a ilha repassa para este quadro.
@@ -514,8 +518,43 @@ async function trocarDestino(d) {
     const ultimo = lerRecentes().find((l) => l.modo === d);
     await irPara(ultimo ? ultimo.local : "", false);
 }
+// ---------- abas ----------
+/** A aba "Logar cartão" (logar.js). Só no Mac: a logagem depende do diskutil e da leitura sem cache do macOS. */
+const logar = /Mac/.test(navigator.userAgent) ? window.Logar : null;
+let aba = "criar";
+function lerAba() {
+    try {
+        return logar && localStorage.getItem("gerador.aba") === "logar" ? "logar" : "criar";
+    }
+    catch {
+        return "criar";
+    }
+}
+function trocarAba(a) {
+    if (criando || (a === "logar" && !logar))
+        return;
+    aba = a;
+    try {
+        localStorage.setItem("gerador.aba", a);
+    }
+    catch { }
+    for (const b of document.querySelectorAll(".abas [data-aba]"))
+        b.setAttribute("aria-selected", String(b.dataset.aba === a));
+    $("vista-logar").hidden = a !== "logar";
+    if (a === "logar") {
+        for (const id of ["form", "criando", "sucesso"])
+            $(`vista-${id}`).hidden = true;
+        logar.abrir();
+    }
+    else {
+        mostrar("form");
+        recarregar();
+    }
+}
 // ---------- eventos ----------
 function ligar() {
+    for (const b of document.querySelectorAll(".abas [data-aba]"))
+        b.addEventListener("click", () => trocarAba(b.dataset.aba));
     // Botões de destino no topo e no alerta de servidor ausente.
     document.addEventListener("click", (e) => {
         const b = e.target.closest("[data-destino]");
@@ -652,6 +691,10 @@ function ligar() {
 function aoMostrar() {
     if (!api || criando)
         return;
+    if (aba === "logar") {
+        logar.abrir();
+        return;
+    }
     recarregar();
 }
 async function iniciar() {
@@ -660,7 +703,12 @@ async function iniciar() {
     // "SSD / disco" navega pelos discos em /Volumes: só existe no Mac. No Windows fica "Outra pasta…".
     if (!/Mac/.test(navigator.userAgent))
         document.querySelector('[data-destino="ssd"]').hidden = true;
+    // Sem a aba "Logar cartão" (fora do Mac, ou logar.js não carregou) não há o que trocar.
+    if (!logar)
+        document.querySelector(".abas").hidden = true;
     ligar();
+    if (logar)
+        logar.iniciar();
     // Abre no último destino usado neste Mac (servidor, SSD ou outra pasta).
     const u = lerUltimo();
     if (u) {
@@ -670,5 +718,7 @@ async function iniciar() {
     }
     render();
     await recarregar();
+    if (lerAba() === "logar")
+        trocarAba("logar");
 }
 iniciar(); // o script vem no fim da página, depois de shared/embed.js (a ponte do Orbit)

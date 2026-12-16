@@ -1,5 +1,5 @@
 <!doctype html>
-<!-- Tela "Criar pastas" do app Gerador de Pastas (MovID), aberta num quadro dentro da aba Pastas do Orbit. -->
+<!-- Telas "Criar projeto" e "Logar cartão" do app Gerador de Pastas (MovID), abertas num quadro dentro da aba Pastas do Orbit. -->
 <html lang="pt-BR">
   <head>
     <meta charset="UTF-8" />
@@ -7,9 +7,14 @@
     <title>Criar pastas</title>
     <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:" />
     <link rel="stylesheet" href="pastas.css" />
+    <link rel="stylesheet" href="logar.css" />
   </head>
   <body>
     <main class="capsula" id="capsula">
+      <nav class="abas" role="tablist" aria-label="Modo">
+        <button type="button" role="tab" class="aba" data-aba="criar" aria-selected="true">Criar projeto</button>
+        <button type="button" role="tab" class="aba" data-aba="logar" aria-selected="false">Logar cartão</button>
+      </nav>
       <!-- Formulário: busca, nome, template, árvore -->
       <section id="vista-form" class="vista">
         <header class="topo">
@@ -96,8 +101,72 @@
         <p class="micro">Abrindo a pasta…</p>
       </section>
 
+      <!-- Logar cartão -->
+      <section id="vista-logar" class="vista" hidden>
+        <div id="lg-fila" class="lg-fila"></div>
+
+        <div class="lg-bloco">
+          <div class="destino" role="radiogroup" aria-label="Modo">
+            <span class="rotulo">Modo</span>
+            <button type="button" class="opcao" role="radio" data-modo="rapido">Rápido</button>
+            <button type="button" class="opcao" role="radio" data-modo="equilibrado">Equilibrado</button>
+            <button type="button" class="opcao" role="radio" data-modo="paranoico">Paranoico</button>
+          </div>
+          <p class="micro lg-modo-nota" id="lg-modo-nota"></p>
+        </div>
+
+        <div class="lg-bloco">
+          <span class="rotulo">Cartão</span>
+          <div id="lg-cartoes" class="lg-chips"></div>
+        </div>
+
+        <div class="lg-bloco">
+          <label class="rotulo" for="lg-busca">Projeto</label>
+          <div class="busca">
+            <svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>
+            <input id="lg-busca" type="text" placeholder="Digite para achar o projeto" autocomplete="off" spellcheck="false" />
+            <button type="button" class="escolher" id="lg-projeto-finder" title="Escolher o projeto no Finder…" aria-label="Escolher o projeto no Finder">
+              <svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"><path d="M3 6.5A1.5 1.5 0 0 1 4.5 5H9l2 2h8.5A1.5 1.5 0 0 1 21 8.5v9A1.5 1.5 0 0 1 19.5 19h-15A1.5 1.5 0 0 1 3 17.5z"/></svg>
+            </button>
+          </div>
+          <div id="lg-projetos" class="lg-lista"></div>
+        </div>
+
+        <div class="lg-bloco" id="lg-onde">
+          <div class="destino" role="radiogroup" aria-label="Tipo">
+            <span class="rotulo">Tipo</span>
+            <button type="button" class="opcao" role="radio" data-tipo="Camera">Camera</button>
+            <button type="button" class="opcao" role="radio" data-tipo="Fotos">Fotos</button>
+          </div>
+          <div class="campo">
+            <label for="lg-dia">Dia</label>
+            <input id="lg-dia" type="text" list="lg-dias" autocomplete="off" spellcheck="false" />
+            <datalist id="lg-dias"></datalist>
+          </div>
+          <span class="rotulo">Operador</span>
+          <div id="lg-ops" class="lg-chips"></div>
+          <p class="micro" id="lg-final"></p>
+          <button type="button" class="botao fantasma pequeno" id="lg-final-finder">Escolher a pasta do cartão no Finder…</button>
+        </div>
+
+        <div class="lg-bloco">
+          <div id="lg-extras" class="lg-extras"></div>
+          <button type="button" class="lg-mais" id="lg-mais">+ Adicionar destino</button>
+        </div>
+
+        <div id="lg-previa" class="painel lg-previa"></div>
+        <p class="micro aviso" id="lg-erro" hidden></p>
+
+        <footer class="rodape">
+          <button type="button" class="botao fantasma" id="lg-fechar">Fechar</button>
+          <button type="button" class="botao primario" id="lg-logar" disabled>Logar</button>
+        </footer>
+      </section>
+
     </main>
     <script src="../shared/embed.js"></script>
+    <!-- logar.js antes de pastas.js: é pastas.js que liga a tela e chama Logar.iniciar(). -->
+    <script src="logar.js"></script>
     <script src="pastas.js"></script>
   </body>
 </html>

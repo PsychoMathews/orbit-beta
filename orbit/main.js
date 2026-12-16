@@ -325,7 +325,9 @@ function retry() {
 // Rotas que podem demorar mais (varredura do disco, pergunta para a IA).
 const SLOW = { '/orbit/monday': 45000, '/orbit/monday?novo=1': 45000, '/orbit/monday/criar-ilha': 65000, '/orbit/monday/etapa': 65000, '/orbit/monday/config': 65000, '/orbit/monday/conectar': 40000, '/orbit/monday/atual': 65000, '/orbit/monday/quadros': 45000, '/orbit/monday/quadros?novo=1': 45000, '/orbit/cleanup': 70000, '/orbit/google/conectar': 310000, // a pessoa escolhe a conta no navegador
   '/orbit/windows/clean': 120000,
-  '/orbit/pastas/criar': 180000, '/orbit/pastas/indice': 60000, '/orbit/pastas/listar': 30000, '/orbit/pastas/previa': 30000 }; // servidor por rede, às vezes lento
+  '/orbit/pastas/criar': 180000, '/orbit/pastas/indice': 60000, '/orbit/pastas/listar': 30000, '/orbit/pastas/previa': 30000,
+  '/orbit/logar/listar_volumes': 30000, '/orbit/logar/listar_projetos': 90000, '/orbit/logar/sugerir': 30000, '/orbit/logar/previa': 60000, '/orbit/logar/logar': 30000,
+  '/orbit/logar/fila': 30000, '/orbit/logar/retomar': 30000, '/orbit/logar/ejetar': 130000, '/orbit/logar/ferramentas': 60000 }; // servidor por rede, às vezes lento
 
 function bridge(method, p, body) {
   return new Promise((resolve) => {

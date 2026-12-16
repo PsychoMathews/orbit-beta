@@ -27,5 +27,19 @@ Orbit.register({
   },
   send(msg) { const f = this.frame(); if (f && f.contentWindow) f.contentWindow.postMessage(msg, '*'); },
   show() { this.send({ pastas: 'mostrar' }); },
-  onEvent(ev) { if (ev.type === 'pastas_progresso') this.send({ pastas: 'progresso', feitos: ev.feitos, total: ev.total, atual: ev.atual }); },
+  onEvent(ev) {
+    if (ev.type === 'pastas_progresso') this.send({ pastas: 'progresso', feitos: ev.feitos, total: ev.total, atual: ev.atual });
+    if (ev.type === 'logagem') { // andamento da logagem de cartão: vai para a tela e para a pílula
+      this.fila = ev.fila;
+      this.send({ logagem: ev.fila });
+    }
+  },
+  // Logando um cartão: a pílula mostra a porcentagem mesmo com o painel fechado.
+  live() {
+    const t = this.fila && (this.fila.trabalhos || []).find((x) => x.estado && x.estado.tipo === 'Rodando');
+    if (!t) return null;
+    const pct = Math.max(0, Math.min(100, Math.round(t.estado.andamento ? t.estado.andamento.pct : 0)));
+    return { priority: 3, width: 290, left: `<span style="color:var(--accent)">${icon('download', 16)}</span>`,
+      mid: `<span class="t">Logando ${esc(t.cartao || 'cartão')}</span>`, right: `<b style="color:var(--fg)">${pct}%</b>` };
+  },
 });

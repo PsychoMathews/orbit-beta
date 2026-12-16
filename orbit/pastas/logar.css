@@ -1,0 +1,54 @@
+/* Aba "Logar cartão" e a troca de abas da tela Pastas. É o estilo do app Gerador de Pastas (src/styles.css),
+   com os tokens de pastas.css. Vem depois de pastas.css na página. */
+
+/* Abas: Criar projeto | Logar cartão */
+.abas { display: flex; gap: 4px; padding: 2px; border-radius: 999px; background: var(--borda); align-self: flex-start; flex: none; }
+.abas[hidden] { display: none; }
+.aba { height: 26px; padding: 0 12px; border: 0; border-radius: 999px; background: transparent; color: var(--texto-2); font: inherit; font-size: 12px; cursor: pointer; }
+.aba[aria-selected="true"] { background: var(--acento); color: #fff; font-weight: 600; }
+
+/* Aba Logar cartão. No app a vista tinha altura fixa (janela de 660); aqui ela ocupa o que sobra da aba e rola por dentro. */
+#vista-logar { flex: 1; min-height: 0; overflow-y: auto; gap: 10px; padding-right: 4px; }
+/* A vista rola: nada encolhe para caber (o aviso do modo rápido sumia com altura zero). */
+#vista-logar > * { flex-shrink: 0; }
+#vista-logar .destino { margin: 0; }
+.lg-bloco { display: flex; flex-direction: column; gap: 6px; }
+.lg-chips { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.lg-chip { height: 28px; padding: 0 10px; border-radius: 999px; border: 1px solid var(--borda); background: transparent; color: var(--texto-2); font: inherit; font-size: 12px; cursor: pointer; }
+.lg-chip[aria-pressed="true"] { background: var(--acento); border-color: transparent; color: #fff; font-weight: 600; }
+.lg-chip.novo { border-style: dashed; }
+.lg-lista { display: flex; flex-direction: column; gap: 2px; max-height: 150px; overflow-y: auto; }
+.lg-lista .linha small { color: var(--texto-3); margin-left: 6px; }
+.lg-lista .vazio { margin: 0; padding: 6px 8px; font-size: 11.5px; color: var(--texto-4); }
+.lg-select { height: 30px; border-radius: 8px; border: 1px solid var(--borda); background: transparent; color: inherit; font: inherit; font-size: 12px; padding: 0 8px; }
+.lg-previa { font-size: 11.5px; line-height: 1.5; }
+.lg-previa .ruim { color: var(--perigo); font-weight: 600; }
+.lg-fila { display: flex; flex-direction: column; gap: 8px; }
+.lg-fila:empty { display: none; }
+.lg-trab { border: 1px solid var(--borda); border-radius: 10px; padding: 8px 10px; font-size: 11.5px; display: flex; flex-direction: column; gap: 4px; }
+.lg-trab.falhou { border-color: var(--perigo); }
+.lg-trab .lg-acoes { display: flex; gap: 6px; flex-wrap: wrap; }
+.lg-trab .lg-problemas { color: var(--perigo); margin: 0; padding-left: 16px; }
+.lg-trab .lg-avisos { color: var(--texto-2); margin: 0; padding-left: 16px; }
+.lg-atual { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lg-trab p { margin: 0; }
+.lg-trab .lg-dest { font-size: 10.5px; color: var(--texto-3); overflow-wrap: anywhere; }
+.lg-trab .lg-texto { white-space: pre-line; overflow-wrap: anywhere; user-select: text; }
+.lg-trab .lg-nota { color: var(--perigo); font-weight: 600; }
+.lg-trab .ruim { color: var(--perigo); font-weight: 600; }
+/* Lista comprida de problemas rola dentro da caixa: os botões do resultado continuam à vista. */
+.lg-trab ul { max-height: 96px; overflow-y: auto; overflow-wrap: anywhere; user-select: text; }
+#lg-erro { white-space: pre-line; user-select: text; }
+.lg-modo-nota { margin: 0; white-space: normal; color: var(--texto-3); }
+.lg-modo-nota.alerta { color: var(--perigo); font-weight: 600; }
+.lg-extras { display: flex; flex-direction: column; gap: 6px; }
+.lg-extras:empty { display: none; }
+.lg-extra { display: flex; gap: 6px; align-items: center; }
+.lg-extra .lg-select { flex: 1; min-width: 0; }
+.lg-extra .lg-tirar { width: 26px; height: 26px; border-radius: 999px; border: 1px solid var(--borda); background: transparent; color: var(--texto-3); cursor: pointer; font: inherit; }
+.lg-mais { align-self: flex-start; border: 0; background: transparent; color: var(--texto-3); font: inherit; font-size: 11.5px; padding: 2px 0; cursor: pointer; }
+.lg-mais:hover { color: var(--acento); }
+.lg-mais[hidden] { display: none; }
+#vista-logar .lg-op-novo { height: 28px; width: 150px; flex: 0 0 auto; padding: 0 10px; border-radius: 999px; border: 1px solid var(--acento); background: transparent; color: inherit; font: inherit; font-size: 12px; text-transform: uppercase; }
+#lg-final { white-space: normal; overflow-wrap: anywhere; }
+#lg-final-finder { align-self: flex-start; }

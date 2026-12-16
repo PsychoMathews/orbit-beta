@@ -19,6 +19,7 @@ Todas as rotas exigem o cabeçalho X-Orbit: 1 e nenhum Origin, o que impede site
 - POST /orbit/monday/{acao}   conectar, desconectar, config, criar-ilha, etapa, atual, comecar, pausar, pronta,
                               largar, status.
 - POST /orbit/pastas/{acao}   aba Pastas (listar, indice, templates, nova, previa, criar, caminho, escolha).
+- POST /orbit/logar/{acao}    aba Pastas › Logar cartão (listar_volumes, listar_projetos, sugerir, espelhar, previa, logar, fila, retomar, descartar, tirar, ejetar, ferramentas).
 - GET/POST /orbit/windows, GET /orbit/cleanup: energia, limpeza e alertas (winsys.py).
 - GET/POST /orbit/audio (volume por programa), /orbit/gamemode (modo jogo), /orbit/theme (claro/escuro).
 - GET/POST /orbit/timers, /orbit/lists, /orbit/notes, GET /orbit/claude: dados do hub.py (a assistente é a dona deles).
@@ -683,6 +684,77 @@ async def pastas_post(request):
         return web.json_response({"erro": f"Não consegui concluir: {e}"})
 
 
+_logagem_ligada = False
+
+
+def _ligar_logagem():
+    """A logagem só é carregada quando alguém abre a aba: o módulo puxa o xxhash e não faz falta antes."""
+    global _logagem_ligada
+    from . import logagem
+    if not _logagem_ligada:
+        _logagem_ligada = True
+
+        def ao_mudar(estado):  # thread da logagem, até 5 vezes por segundo
+            publish("logagem", fila=estado)
+
+        def ao_terminar(aviso):  # um cartão terminou (ou parou): vira notificação do Orbit
+            publish("notify", text=f"{aviso['titulo']}. {aviso['corpo']}".strip(), kind="logagem" if aviso.get("ok") else "error")
+
+        logagem.iniciar(ao_mudar, ao_terminar)
+        import atexit
+        atexit.register(logagem.encerrar)  # fechar o Orbit no meio: para no próximo bloco e o pedido fica para "Retomar"
+    return logagem
+
+
+async def logar_post(request):
+    """Aba Pastas › Logar cartão: copia o cartão com conferência. Responde {"valor": ...} ou {"erro": "texto"}.
+
+    "logar" só põe na fila; a cópia roda numa thread do bot e o andamento sai pelos eventos "logagem".
+    """
+    from . import pastas
+    try:
+        b = await request.json()
+    except Exception:
+        b = {}
+    acao = request.match_info["acao"]
+    try:
+        lg = await asyncio.to_thread(_ligar_logagem)
+    except Exception as e:
+        log.exception("Logagem: não carregou")
+        return web.json_response({"erro": f"A logagem não está disponível neste computador: {e}"})
+
+    def texto(k):
+        return str(b.get(k) or "")
+
+    def lista(k):
+        v = b.get(k)
+        return [str(x) for x in v] if isinstance(v, list) else []
+
+    chamadas = {
+        "listar_volumes": lambda: lg.listar_volumes(),
+        "listar_projetos": lambda: lg.listar_projetos(),
+        "sugerir": lambda: lg.sugerir(texto("projeto"), texto("tipo"), b.get("dia") or None, b.get("operador") or None),
+        "espelhar": lambda: lg.espelhar(texto("caminho_final"), texto("alvo"), bool(b.get("alvo_e_projeto"))),
+        "previa": lambda: lg.previa(texto("origem"), lista("destinos")),
+        "logar": lambda: lg.logar(texto("origem"), lista("destinos"), b.get("modo") or None, b.get("operador") or None),
+        "fila": lambda: lg.fila(),
+        "retomar": lambda: lg.retomar(),
+        "descartar": lambda: lg.descartar(),
+        "tirar": lambda: lg.tirar(int(b.get("id") or 0)),
+        "ejetar": lambda: lg.ejetar(texto("caminho")),
+        "ferramentas": lambda: lg.ferramentas(),
+    }
+    if acao not in chamadas:
+        return web.json_response({"erro": "Ação desconhecida."}, status=404)
+    try:
+        return web.json_response({"valor": await asyncio.to_thread(chamadas[acao])})
+    except pastas.Erro as e:
+        return web.json_response({"erro": str(e)})
+    except Exception as e:
+        log.exception("Logagem: falha em %s", acao)
+        return web.json_response({"erro": f"Não consegui concluir: {e}"})
+
+
 async def equipe_get(request):
     """Aba Equipe: o que o DaVinci de cada pessoa está fazendo, lido da pasta compartilhada no servidor."""
     from . import equipe
@@ -966,6 +1038,7 @@ async def start(send_to_telegram=None) -> None:
     app.router.add_get("/orbit/mics", mics_get)
     app.router.add_get("/orbit/equipe", equipe_get)
     app.router.add_post("/orbit/pastas/{acao}", pastas_post)
+    app.router.add_post("/orbit/logar/{acao}", logar_post)
     app.router.add_get("/orbit/monday", monday_get)
     app.router.add_get("/orbit/monday/quadros", monday_quadros)
     app.router.add_post("/orbit/monday/{acao}", monday_post)

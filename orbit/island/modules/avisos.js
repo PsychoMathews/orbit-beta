@@ -4,7 +4,7 @@
 Orbit.register({
   id: 'avisos',
   items: [],
-  TITULOS: { meeting: 'Reunião', monday: 'Monday', timer: 'Timer', claude: 'Claude', claude_done: 'Claude', recording: 'Gravação', error: 'Atenção' },
+  TITULOS: { meeting: 'Reunião', monday: 'Monday', timer: 'Timer', claude: 'Claude', claude_done: 'Claude', recording: 'Gravação', logagem: 'Logagem', error: 'Atenção' },
   start() {
     try { this.items = JSON.parse(localStorage.getItem('orbit.avisos') || '[]'); } catch {}
     // O que veio de antes das notificações terem "visto" entra como visto: ninguém abre o Orbit com 50 pendências.

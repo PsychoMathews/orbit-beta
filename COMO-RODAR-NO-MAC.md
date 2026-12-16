@@ -207,7 +207,28 @@ A aba **Pastas** cria a estrutura padrão de um projeto novo, com a tela do app 
   é anotada em `CLIENTES/_CONFIG/_log.txt`, como no app.
 - As regras rodam no bot (`friday/pastas.py`, as mesmas do app, com os testes dele em `tests/test_pastas.py`). Nunca
   apaga nem sobrescreve nada. Para testar sem tocar no servidor: `GERADOR_RAIZ=/caminho/de/teste npm start`.
-- A parte "Logar cartão" do app ainda não está no Orbit.
+
+### Logar cartão (cópia com conferência)
+Na mesma aba, o botão **Logar cartão** copia um cartão de câmera para o projeto e confere a cópia. É o porte do
+protótipo "logar cartão" do Gerador de Pastas (as mesmas regras, agora em `friday/logagem.py`).
+
+- **Destino sugerido:** `<projeto>/02_BRUTOS/<Camera|Fotos>/DIA<n>_<dd.mm>/<OPERADOR>/CARD <n>`. Dá para somar um
+  segundo destino (um SSD de backup, por exemplo); o cartão é lido uma vez só e gravado nos dois.
+- **Três modos:** *Rápido* (confere o que leu do cartão, não relê o destino), *Equilibrado* (padrão: relê o destino e
+  compara) e *Paranoico* (relê também o cartão e abre cada vídeo e foto com o ffmpeg, se houver).
+- **Nunca sobrescreve:** cada arquivo é gravado como `.parcial` e só ganha o nome final depois de conferido. Se o
+  arquivo já existe e é igual, conta como "já logado"; se é diferente, a logagem para com "Conflito".
+- **Fica registrado:** cada destino ganha a pasta `ascmhl/` com a lista de hashes (`.mhl`) e um `relatorio_<quando>.txt`.
+- **Um cartão por vez, em fila.** O andamento aparece na aba e na pílula ("Logando CARTAO 42%"); ao terminar chega
+  uma notificação. Fechar o Orbit no meio não perde nada: na volta a aba oferece **Retomar** ou **Descartar**.
+- **Ejetar cartão** só libera depois que a logagem daquele cartão terminou. O Orbit nunca formata nada.
+
+Só no Mac por enquanto (depende do `diskutil` e da leitura sem cache do macOS); no Windows a aba mostra só "Criar
+projeto". Precisa do pacote `xxhash` (já está nos `requirements`).
+
+Para testar sem cartão nem servidor: `LOGAR_VOLUMES=<pasta>` faz cada subpasta valer como um disco externo (uma com
+`DCIM/` vira "cartão"), `GERADOR_RAIZ=<pasta>` faz o papel de `CLIENTES` e `ORBIT_LOGAR_FILE=<arquivo>` guarda a fila
+fora da pasta de dados. Os testes ficam em `tests/test_logagem.py`.
 
 ## Música e Som
 - **Música**: mostra o que está tocando em qualquer player (Spotify, Música, YouTube no navegador) e controla

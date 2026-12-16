@@ -57,7 +57,7 @@ api.onEvent((ev) => {
       if (ev.kind === 'timer') { chime('alarm'); setTimeout(() => chime('alarm'), 1400); banner('⏱️ Timer', ev.text, 'warn', 12000); break; }
       if (ev.kind === 'monday' && Orbit.cfg.notif && Orbit.cfg.notif.monday === false) break;
       chime('notif');
-      banner(({ claude: 'Claude', claude_done: 'Claude', meeting: 'Reunião', monday: 'Monday' })[ev.kind] || 'Aviso', ev.text, ev.kind === 'error' || ev.kind === 'mute' ? 'bad' : 'warn', ev.kind === 'meeting' ? 20000 : 0);
+      banner(({ claude: 'Claude', claude_done: 'Claude', meeting: 'Reunião', monday: 'Monday', logagem: 'Logagem' })[ev.kind] || 'Aviso', ev.text, ev.kind === 'error' || ev.kind === 'mute' ? 'bad' : 'warn', ev.kind === 'meeting' ? 20000 : 0);
       if (ev.link && !Orbit.confirming) { // reunião: entrar com um clique; Monday: abrir o vídeo
         const a = document.getElementById('b-actions');
         a.innerHTML = `<button class="btn primary">${ev.kind === 'meeting' ? 'Entrar na reunião' : 'Abrir'}</button>`;
