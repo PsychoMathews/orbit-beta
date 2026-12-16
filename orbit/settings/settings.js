@@ -220,6 +220,8 @@ async function renderMonday() {
     <div class="opt sub"><div><b>Quadro da ilha</b><span>${s.ilha ? 'As etapas dos vídeos da ilha. Privado: quem liga o Monday no Orbit entra nele sozinho.' : 'Ainda não existe. O Orbit cria para você, privado e já com as etapas.'}</span></div>
       ${s.ilha ? escolher('mo-ilha', s.ilha, 'Escolher…') : '<button class="btn go" id="mo-criar">Criar agora</button>'}</div>
     <div class="opt sub"><div><b>Conta compartilhada</b><span>A conta do Monday que é de todo mundo, se houver. Vídeo só com ela na pós conta como “sem editor”.</span></div>${comp()}</div>
+    <div class="opt sub"><div><b>Editores da ilha</b><span>Quem aparece em “Repassar para”, mesmo sem ter pegado nenhum vídeo. ${(s.editoresEscolhidos || []).length ? 'Vale a sua escolha, para a equipe toda.' : s.editoresFonte === 'equipe' ? `Ninguém marcado: vale a equipe “${h(s.editoresEquipe)}” do Monday.` : 'Ninguém marcado: aparece a conta inteira. Marque só quem edita.'}</span>
+      <div class="picks">${((mondayUi.lista && mondayUi.lista.pessoas) || []).filter((p) => !(s.deTodos || []).includes(p.id)).map((p) => `<button class="btn pick${(s.editoresEscolhidos || []).includes(p.id) ? ' on' : ''}" data-ed="${h(p.id)}">${h(p.nome)}</button>`).join('') || '<span>Carregando…</span>'}</div></div></div>
     <div class="opt sub"><div><b>Etapas da ilha</b><span>${s.etapas.map((e) => `<i style="font-style:normal;white-space:nowrap"><i style="display:inline-block;width:7px;height:7px;border-radius:50%;background:${h(e.cor)};margin-right:5px"></i>${h(e.nome)}</i>`).join(' &nbsp; ')}</span></div></div>`;
   }
   const aviso = mondayUi.note || mondayUi.capErro || (mondayUi.aberto && mondayUi.lista && mondayUi.lista.erro) || s.erro;
@@ -245,6 +247,11 @@ async function renderMonday() {
   if ($('mo-ilha')) $('mo-ilha').onchange = () => mondayDo('config', { ilha: $('mo-ilha').value });
   if ($('mo-auto')) $('mo-auto').onchange = () => mondayDo('config', { auto: $('mo-auto').checked });
   if ($('mo-comp')) $('mo-comp').onchange = () => mondayDo('config', { compartilhada: $('mo-comp').value });
+  for (const b of box.querySelectorAll('[data-ed]')) b.onclick = () => {
+    const tem = new Set(s.editoresEscolhidos || []);
+    tem.has(b.dataset.ed) ? tem.delete(b.dataset.ed) : tem.add(b.dataset.ed);
+    mondayDo('config', { editores: [...tem] });
+  };
   if ($('mo-criar')) $('mo-criar').onclick = () => { $('mo-criar').disabled = true; $('mo-criar').textContent = 'Criando…'; mondayDo('criar-ilha', {}); };
 }
 

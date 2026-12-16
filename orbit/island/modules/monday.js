@@ -1,12 +1,12 @@
 // Monday: um board no jeito do Monday, com os vídeos em aberto do quadro geral de jobs (o macro) e a etapa de cada um
-// na ilha de edição (o micro, um quadro só da ilha). As células são editáveis: a Etapa e o Editor sempre; o Status do
-// quadro geral só para quem ligou isso nas Configurações. O ▶ começa um vídeo (o modelo de tarefa vem do Devz OS: um
-// vídeo atual por pessoa, Começar / Pausar / Pronta para revisar). Ao lado aparece o DaVinci de quem está no vídeo,
-// vindo do status da equipe. As regras moram no bot (friday/monday.py).
+// na ilha de edição (o micro, um quadro só da ilha). Como no Monday, a tarefa principal fica em cima e a setinha abre
+// os subitens dela. As células são editáveis (Etapa, Status e Editor). O ▶, no fim do nome, começa um vídeo (um vídeo
+// atual por pessoa: Começar / Pausar / Pronta para revisar). Ao lado aparece o DaVinci de quem está no vídeo, vindo do
+// status da equipe. As regras moram no bot (friday/monday.py).
 Orbit.register({
   id: 'monday',
   panel: { width: 860, height: 620 },
-  data: null, tab: 'meus', q: '', pop: null, busy: null, note: '', closed: new Set(), drawn: 0,
+  data: null, tab: 'meus', q: '', pop: null, busy: null, note: '', closed: new Set(), tree: new Map(), drawn: 0,
   PAGES: { media: 'Media', cut: 'Cut', edit: 'Edit', fusion: 'Fusion', color: 'Color', fairlight: 'Fairlight', deliver: 'Deliver' },
   CORES: ['#579bfc', '#a25ddc', '#00c875', '#fdab3d', '#e2445c', '#66ccff', '#ff158a', '#9cd326', '#ffcb00', '#784bd1'],
   async refresh(fresh) {
@@ -46,6 +46,7 @@ Orbit.register({
     if (t('[data-fresh]')) return this.refresh(true);
     if ((el = t('[data-open]'))) return api.openUrl(el.dataset.open);
     if ((el = t('[data-grp]'))) { this.closed.has(el.dataset.grp) ? this.closed.delete(el.dataset.grp) : this.closed.add(el.dataset.grp); this.pop = null; return this.render(); }
+    if ((el = t('[data-tree]'))) { this.tree.set(el.dataset.tree, el.dataset.now !== '1'); this.pop = null; return this.render(); }
     if ((el = t('[data-go]'))) return d.atual && d.atual.id === el.dataset.go ? this.act('pausar', {}, el.dataset.go) : this.act('comecar', { job: el.dataset.go }, el.dataset.go);
     if (t('[data-pause]')) return this.act('pausar', {}, d.atual && d.atual.id);
     if ((el = t('[data-ready]'))) return this.act('pronta', { job: el.dataset.ready }, el.dataset.ready);
@@ -131,7 +132,54 @@ Orbit.register({
     }
     return out.length ? `<span class="mlive">${icon('film', 12)}${out.join(' · ')}</span>` : '';
   },
-  row(j, cor) {
+  // Os vídeos de um grupo viram árvore: a tarefa principal em cima, os subitens embaixo (em quantos níveis houver).
+  nest(itens) {
+    const raiz = [], nos = new Map();
+    for (const j of itens) {
+      let nivel = raiz, chave = '';
+      for (const p of j.pais || []) {
+        chave += '/' + p.id;
+        let no = nos.get(chave);
+        if (!no) { no = { no: chave, nome: p.nome, filhos: [], folhas: [] }; nos.set(chave, no); nivel.push(no); }
+        no.folhas.push(j);
+        nivel = no.filhos;
+      }
+      nivel.push(j);
+    }
+    return raiz;
+  },
+  // Fechada, como no Monday. Abre sozinha na busca e onde está o vídeo em que alguém trabalha agora.
+  isOpen(no) {
+    if (this.tree.has(no.no)) return this.tree.get(no.no);
+    const d = this.data, agora = new Set(Object.values(d.gente).map((g) => g.job));
+    if (d.atual) agora.add(d.atual.id);
+    return !!this.q.trim() || no.folhas.some((j) => agora.has(j.id));
+  },
+  // A linha da tarefa principal: a setinha, quantos subitens e o resumo deles (quem, etapas, status e o prazo mais perto).
+  parent(no, cor, nivel, aberto) {
+    const d = this.data, hoje = new Date(d.agora * 1000).toISOString().slice(0, 10), n = no.folhas.length;
+    const barra = (pega, oQue) => {
+      const m = new Map();
+      for (const j of no.folhas) { const x = pega(j); if (x) m.set(x.nome, { ...x, n: ((m.get(x.nome) || {}).n || 0) + 1 }); }
+      if (!m.size) return '<span class="mcell fill none ro"></span>';
+      const partes = [...m.values()];
+      return `<span class="mcell mbat" title="${esc(oQue + ': ' + partes.map((x) => x.n + ' ' + x.nome).join(' · '))}">${partes.map((x) => `<i style="flex:${x.n};background:${x.cor}"></i>`).join('')}</span>`;
+    };
+    const quem = new Map();
+    for (const j of no.folhas) j.editores.forEach((id, i) => quem.set(id, (d.gente[id] || {}).sigla || ((j.editoresNomes || [])[i] || '?').split(' ')[0]));
+    const pos = new Set(no.folhas.flatMap((j) => (j.editores.length ? [] : j.posNomes.map((x) => x.split(' ')[0]))));
+    const chips = [...quem].slice(0, 3).map(([id, x]) => `<span class="team-id sm${d.eu && d.eu.id === id ? ' me' : ''}">${esc(x)}</span>`).join('') + (quem.size > 3 ? `<span class="mpos">+${quem.size - 3}</span>` : '')
+      + (!quem.size && pos.size ? `<span class="mpos ellipsis">${esc([...pos].join(', '))}</span>` : '');
+    const prazo = no.folhas.map((j) => j.prazo).filter(Boolean).sort()[0] || '';
+    const mexe = `data-tree="${esc(no.no)}" data-now="${aberto ? 1 : 0}" title="${aberto ? 'Fechar os subitens' : `Abrir ${n === 1 ? 'o subitem' : 'os ' + n + ' subitens'}`}"`;
+    return `<div class="mrow mpai${aberto ? '' : ' shut'}" style="--g:${cor}">
+      <button class="mcell go mtree" ${mexe}>${icon('down', 12)}</button>
+      <button class="mcell name" ${mexe} style="padding-left:${6 + nivel * 16}px"><b class="ellipsis">${esc(no.nome)}</b><i class="mcount">${n}</i></button>
+      <span class="mcell who" style="cursor:default">${chips}</span>
+      ${barra((j) => j.etapa && { nome: j.etapa, cor: this.cor(j.etapa) }, 'Etapa na ilha')}${barra((j) => j.status, 'Status no quadro geral')}
+      <span class="mcell date${prazo && prazo < hoje ? ' late' : ''}" title="O prazo mais próximo dos subitens">${prazo ? this.day(prazo) : ''}</span></div>`;
+  },
+  row(j, cor, nivel = 0) {
     const d = this.data, hoje = new Date(d.agora * 1000).toISOString().slice(0, 10);
     const cur = d.atual && d.atual.id === j.id, id = esc(j.id);
     const go = this.busy === j.id ? '<span class="spin" style="width:14px;height:14px"></span>'
@@ -144,19 +192,27 @@ Orbit.register({
       ? `<button class="mcell fill${sel('status')}" data-pop="status" data-job="${id}" style="--c:${j.status.cor}" title="Status no quadro geral: clique para trocar">${esc(j.status.nome)}</button>`
       : `<span class="mcell fill none ro" title="${j.fora ? 'Este vídeo já saiu dos jobs em aberto do quadro geral' : 'Sem status no quadro geral'}">${j.fora ? 'fechado' : ''}</span>`;
     const tarde = j.prazo && j.prazo < hoje;
-    const sub = this.aoVivo(j) || (j.caminho.length ? `<span class="msub ellipsis">${esc(j.caminho.join(' › '))}</span>` : '');
-    return `<div class="mrow${cur ? ' cur' : ''}" style="--g:${cor}">
-      <span class="mcell go">${go}</span>
-      <span class="mcell name"><span class="mname ellipsis" data-open="${esc(j.url)}" title="Abrir no Monday">${esc(j.nome)}</span>${sub}</span>
+    // Dentro da árvore o caminho já está à vista; fora dela (vídeo que só existe no quadro da ilha) vai escrito.
+    const sub = this.aoVivo(j) || (!nivel && j.caminho.length ? `<span class="msub ellipsis">${esc(j.caminho.join(' › '))}</span>` : '');
+    return `<div class="mrow${cur ? ' cur' : ''}${nivel ? ' msubrow' : ''}" style="--g:${cor}">
+      <span class="mcell go"></span>
+      <span class="mcell name" style="padding-left:${6 + nivel * 16}px"><span class="mname ellipsis" data-open="${esc(j.url)}" title="Abrir no Monday">${esc(j.nome)}</span>${sub}${go}</span>
       <button class="mcell who${sel('editor')}" data-pop="editor" data-job="${id}" title="Quem está neste vídeo">${this.who(j)}</button>
       ${etapa}${status}
       <span class="mcell date${tarde ? ' late' : ''}" title="Deadline no quadro geral">${j.prazo ? this.day(j.prazo) : ''}</span></div>`;
+  },
+  branch(itens, cor, nivel) {
+    return itens.map((x) => {
+      if (!x.filhos) return this.row(x, cor, nivel);
+      const aberto = this.isOpen(x);
+      return this.parent(x, cor, nivel, aberto) + (aberto ? this.branch(x.filhos, cor, nivel + 1) : '');
+    }).join('');
   },
   board(lista) {
     return this.groups(lista).map((g) => {
       const fechado = this.closed.has(this.tab + '/' + g.nome);
       return `<button class="mgrp${fechado ? ' shut' : ''}" data-grp="${esc(this.tab + '/' + g.nome)}" style="--g:${g.cor}">${icon('down', 12)}<b class="ellipsis">${esc(g.nome)}</b><i>${g.itens.length}</i>${g.nota ? `<em class="ellipsis">${esc(g.nota)}</em>` : ''}</button>
-        ${fechado ? '' : g.itens.map((j) => this.row(j, g.cor)).join('')}`;
+        ${fechado ? '' : this.branch(this.nest(g.itens), g.cor, 0)}`;
     }).join('');
   },
   // O que abre ao clicar numa célula (como o seletor do Monday).
@@ -175,12 +231,9 @@ Orbit.register({
     } else {
       const eu = d.eu && d.eu.id, dentro = j.editores.includes(eu);
       const nomes = (rotulo, lista) => (lista.length ? `<div class="faint" style="font-size:11px">${rotulo}</div><div style="margin:2px 0 8px">${lista.map(esc).join('<br>')}</div>` : '');
-      // Para quem repassar: quem está com o Monday ligado no Orbit e quem já aparece em algum vídeo da ilha.
-      const gente = new Map();
-      for (const [id, g] of Object.entries(d.gente)) gente.set(id, g.sigla + ' · ' + (g.nome || '').split(' ')[0]);
-      for (const x of d.ilhaItens) x.editores.forEach((id, i) => { if (!gente.has(id)) gente.set(id, (x.editoresNomes[i] || '?').split(' ').slice(0, 2).join(' ')); });
-      for (const x of d.jobs) x.pos.forEach((id, i) => { if (!gente.has(id)) gente.set(id, (x.posNomes[i] || '?').split(' ').slice(0, 2).join(' ')); });
-      const outros = [...gente].filter(([id]) => id !== eu && !j.editores.includes(id) && !(d.deTodos || []).includes(id)).sort((a, b) => a[1].localeCompare(b[1]));
+      // Para quem repassar: todos os editores (a lista vem do bot), inclusive quem ainda não pegou nenhum vídeo.
+      const rotulo = (p) => (d.gente[p.id] ? d.gente[p.id].sigla + ' · ' + p.nome.split(' ')[0] : p.nome.split(' ').slice(0, 2).join(' '));
+      const outros = (d.editores || []).filter((p) => p.id !== eu && !j.editores.includes(p.id)).map((p) => [p.id, rotulo(p)]);
       corpo = `${nomes('Na ilha', j.editoresNomes || [])}${nomes('Pós, no quadro geral', j.posNomes)}`
         + (!d.ilha ? '' : (dentro ? '<button class="btn" data-leave>Sair deste vídeo</button>' : `<button class="btn primary" data-join="${esc(j.etapa || 'Na fila')}">Entrar neste vídeo</button>`)
           + (outros.length ? `<div class="faint" style="font-size:11px;margin:10px 0 4px">Repassar para</div><div class="mwho">${outros.map(([id, n]) => `<button class="btn sm" data-assign="${esc(id)}">${esc(n)}</button>`).join('')}</div>` : ''));

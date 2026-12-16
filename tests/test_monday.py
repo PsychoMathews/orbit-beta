@@ -26,7 +26,7 @@ class Base(unittest.TestCase):
     def zerar(self):
         """Como um Orbit recém-aberto (outro computador, mesma pasta da equipe)."""
         monday._cfg.update(token="", eu=None, geral="", ilha="", auto=False, atual=None, editar=False, compartilhada="",
-                           conta="")
+                           conta="", editores=[])
         monday._limpar_cache()
         monday._estado.update(carregado=True, pagina="", pagina_desde=0.0, procurado=False)
         monday.ligar_pasta_equipe(lambda: self.equipe)
@@ -640,3 +640,46 @@ class Ligacao(Base):
     def test_comecar_tambem_poe_na_pos(self):
         monday.comecar("21")
         self.assertEqual(next(j for j in monday.jobs(novo=True) if j["id"] == "21")["pos"], ["9", "1"])
+
+
+class Editores(Base):
+    """A lista de "Repassar para": todos os editores, inclusive quem ainda não pegou nenhum vídeo."""
+
+    def nomes(self):
+        return [p["nome"] for p in monday.editores()["pessoas"]]
+
+    def test_sem_equipe_nem_escolha_vale_a_conta_inteira(self):
+        self.pronto()
+        monday.configurar({"compartilhada": "edicao ilha"})
+        self.assertEqual(monday.editores()["fonte"], "conta")
+        self.assertEqual(self.nomes(), ["Ana Editora", "Beto Colorista", "Caio Atendimento"])   # sem a conta de todo mundo
+        self.assertEqual([p["nome"] for p in monday.info()["editores"]], self.nomes())
+
+    def test_uma_equipe_pos_no_monday_e_a_lista(self):
+        self.falso.equipes.append({"id": "t2", "name": "Pós", "users": ["2", "1", "9"]})
+        self.pronto()
+        monday.configurar({"compartilhada": "edicao ilha"})
+        e = monday.editores()
+        self.assertEqual((e["fonte"], e["equipe"], self.nomes()), ("equipe", "Pós", ["Ana Editora", "Beto Colorista"]))
+        antes = self.falso.chamadas.count("OrbitEquipes")
+        monday.editores(); monday.info()
+        self.assertEqual(self.falso.chamadas.count("OrbitEquipes"), antes)   # vale por uma hora
+
+    def test_escolhidos_em_ajustes_da_equipe_valem_para_todos(self):
+        self.falso.equipes.append({"id": "t2", "name": "Ilha", "users": ["1"]})
+        self.pronto()
+        monday.configurar({"editores": ["2", "3", "777", "2"]})
+        self.assertEqual((monday.editores()["fonte"], self.nomes()), ("escolhidos", ["Beto Colorista", "Caio Atendimento"]))
+        self.assertEqual(json.loads((self.equipe / "monday.json").read_text())["editores"], ["2", "3"])
+        self.zerar()
+        monday.conectar(Falso.TOKEN2)   # outro computador
+        self.assertEqual((self.nomes(), monday.resumo()["editoresEscolhidos"]), (["Beto Colorista", "Caio Atendimento"], ["2", "3"]))
+        monday.configurar({"editores": []})   # ninguém escolhido: volta para a equipe do Monday
+        self.assertNotIn("editores", json.loads((self.equipe / "monday.json").read_text()))
+        self.assertEqual((monday.editores()["fonte"], self.nomes()), ("equipe", ["Ana Editora"]))
+
+    def test_cada_video_sabe_de_quem_e_subtarefa(self):
+        self.pronto()
+        por = {j["id"]: j["pais"] for j in monday.jobs()}
+        self.assertEqual(por["12"], [{"id": "10", "nome": "Endomarketing"}, {"id": "11", "nome": "Série Estágio"}])
+        self.assertEqual(por["21"], [])

@@ -85,14 +85,16 @@ VALE_ILHA = 12
 VALE_QUADRO = 600
 VALE_LISTA = 300  # a lista de quadros da conta (para escolher nas Configurações)
 NOME_ILHA = "Ilha de edição"
+# Uma equipe do Monday com um destes nomes (sem acento) é a lista de editores: quem pode receber um vídeo.
+EQUIPES_DA_ILHA = ("pos", "pos-producao", "pos producao", "ilha", "ilha de edicao", "edicao", "editores")
 ESPERA_INCLUIR = 120  # segundos entre uma conferida e outra de quem falta no quadro da ilha
 
 _trava = threading.RLock()
 _cfg = {"token": "", "eu": None, "geral": "", "ilha": "", "auto": False, "atual": None, "editar": False,
-        "compartilhada": "", "conta": ""}
-COMBINADO = ("geral", "ilha", "compartilhada", "conta")  # o que vai para a pasta da equipe (nunca o token)
+        "compartilhada": "", "conta": "", "editores": []}
+COMBINADO = ("geral", "ilha", "compartilhada", "conta", "editores")  # o que vai para a pasta da equipe (nunca o token)
 _cache = {"quadros": {}, "jobs": None, "jobs_t": 0.0, "ilha": None, "ilha_t": 0.0, "usuarios": None, "usuarios_t": 0.0,
-          "lista": None, "lista_t": 0.0, "membros": None}
+          "lista": None, "lista_t": 0.0, "membros": None, "equipes": None, "equipes_t": 0.0}
 _estado = {"erro": "", "carregado": False, "pagina": "", "pagina_desde": 0.0, "incluir_t": 0.0, "recusados": set(),
            "procurado": False, "conciliar_t": 0.0, "falhou": set()}
 _pasta_equipe = None  # função que devolve a pasta da equipe; quem liga é o bot (aqui não se importa o resto)
@@ -257,6 +259,7 @@ def _sem_acento(texto: str) -> str:
 Q_EU = "query OrbitEu { me { id name account { slug } } }"
 Q_QUADROS = """query OrbitQuadros($pagina: Int!) { boards(limit: 100, page: $pagina, state: active, order_by: used_at) {
   id name type board_kind workspace { name } } }"""
+Q_EQUIPES = "query OrbitEquipes { teams { id name users { id name } } }"
 Q_MEMBROS = "query OrbitMembros($id: ID!) { boards(ids: [$id]) { board_kind owners { id } subscribers { id } } }"
 Q_USUARIOS = "query OrbitUsuarios { users(limit: 300) { id name } }"
 Q_QUADRO = """query OrbitQuadro($id: ID!) { boards(ids: [$id]) { id name url hierarchy_type
@@ -451,6 +454,35 @@ def _usuarios() -> dict:
     return _cache["usuarios"]
 
 
+def _equipes() -> list[dict]:
+    """As equipes da conta do Monday, com quem está em cada uma. Vale por uma hora."""
+    if _cache["equipes"] is None or time.time() - _cache["equipes_t"] > 3600:
+        try:
+            _cache["equipes"] = [{"id": str(t["id"]), "nome": t.get("name") or "",
+                                  "pessoas": [str(u["id"]) for u in t.get("users") or []]} for t in _chamar(Q_EQUIPES).get("teams") or []]
+            _cache["equipes_t"] = time.time()
+        except Erro:
+            if _cache["equipes"] is None:
+                return []
+    return _cache["equipes"]
+
+
+def editores() -> dict:
+    """Quem pode receber um vídeo (a lista de "Repassar para"), inclusive quem ainda não pegou nenhum. Pela ordem:
+    os escolhidos em Ajustes da equipe; senão, uma equipe do Monday chamada Pós, Ilha, Edição ou Editores; senão, a
+    conta inteira. A conta de todo mundo nunca entra. {"fonte", "equipe", "pessoas": [{"id", "nome"}]}"""
+    _carregar()
+    nomes, fora = _usuarios(), _compartilhadas()
+    escolhidos = [str(i) for i in (_cfg["editores"] or _combinado().get("editores") or []) if str(i) in nomes]
+    fonte, equipe, ids = "escolhidos", "", escolhidos
+    if not ids:
+        achada = next((t for t in _equipes() if _sem_acento(t["nome"]) in EQUIPES_DA_ILHA and t["pessoas"]), None)
+        fonte, equipe, ids = ("equipe", achada["nome"], achada["pessoas"]) if achada else ("conta", "", list(nomes))
+    gente = sorted(({"id": i, "nome": nomes[i]} for i in dict.fromkeys(ids) if i in nomes and i not in fora and nomes[i]),
+                   key=lambda p: _sem_acento(p["nome"]))
+    return {"fonte": fonte, "equipe": equipe, "pessoas": gente}
+
+
 def jobs(novo: bool = False) -> list[dict]:
     """Os vídeos em aberto do quadro geral: só as linhas de ponta (o que de fato se edita), com o caminho acima."""
     numero = _quadro("geral")
@@ -485,15 +517,16 @@ def jobs(novo: bool = False) -> list[dict]:
                 indice = str(st["index"])
         if indice is not None and etiquetas.get(indice, {}).get("fim"):
             continue
-        caminho, pai = [], item.get("parent_item")
+        caminho, pais_do_item, pai = [], [], item.get("parent_item")
         while pai:
             caminho.insert(0, pai.get("name") or "")
+            pais_do_item.insert(0, {"id": str(pai.get("id") or ""), "nome": pai.get("name") or ""})
             pai = pai.get("parent_item")
         gente = _pessoas(v.get(cols["pos"]["id"])) if cols["pos"] else []
         prazo = v.get(cols["prazo"]["id"]) if cols["prazo"] else None
         lista.append({
             "id": str(item["id"]), "nome": item.get("name") or "", "url": item.get("url") or "",
-            "cliente": (item.get("group") or {}).get("title") or "", "caminho": caminho,
+            "cliente": (item.get("group") or {}).get("title") or "", "caminho": caminho, "pais": pais_do_item,
             "status": ({"nome": etiquetas[indice]["nome"], "cor": etiquetas[indice]["cor"]} if indice in etiquetas else None),
             "pos": gente, "posNomes": [nomes.get(p) or "?" for p in gente],
             "prazo": _dia((prazo or {}).get("to")), "inicio": _dia((prazo or {}).get("from")),
@@ -914,7 +947,7 @@ def desconectar() -> None:
 
 
 def _limpar_cache() -> None:
-    _cache.update(quadros={}, jobs=None, ilha=None, usuarios=None, lista=None, membros=None)
+    _cache.update(quadros={}, jobs=None, ilha=None, usuarios=None, lista=None, membros=None, equipes=None)
     _estado.update(erro="", incluir_t=0.0, recusados=set(), procurado=False, conciliar_t=0.0, falhou=set())
 
 
@@ -938,6 +971,11 @@ def configurar(dados: dict) -> dict:
             _cfg["compartilhada"] = str(dados["compartilhada"] or "").strip()[:120]
             if not _cfg["compartilhada"]:
                 _esquecer_combinado("compartilhada")  # "nenhuma" vale para a equipe, não só para este computador
+        if "editores" in dados:
+            conhecidos = _usuarios()
+            _cfg["editores"] = [str(i) for i in dict.fromkeys(dados["editores"] or []) if str(i) in conhecidos][:60]
+            if not _cfg["editores"]:
+                _esquecer_combinado("editores")
         _salvar()
         _combinar()
     return resumo()
@@ -976,7 +1014,8 @@ def resumo() -> dict:
     return {"conectado": conectado(), "eu": _cfg["eu"], "geral": quadro("geral"), "ilha": quadro("ilha"),
             "auto": bool(_cfg["auto"]), "editar": bool(_cfg["editar"]), "atual": _cfg["atual"], "erro": _estado["erro"],
             "compartilhada": str(_cfg["compartilhada"] or _combinado().get("compartilhada") or ""),
-            "conta": _conta(), "paginaToken": pagina_do_token()}
+            "conta": _conta(), "paginaToken": pagina_do_token(),
+            "editoresEscolhidos": [str(i) for i in (_cfg["editores"] or _combinado().get("editores") or [])]}
 
 
 def publico() -> dict:
@@ -1026,7 +1065,9 @@ def info(novo: bool = False) -> dict:
         j["meu"] = eu in j["pos"] or eu in j["editores"]
         # Fila comum: ninguém da ilha pegou e, na pós, não há ninguém (ou só a conta de todo mundo).
         j["livre"] = not j["editores"] and not [p for p in j["pos"] if p not in de_todos]
-    return {**dados, **resumo(), "etapas": etapas(), "statusOpcoes": opcoes_status(), "deTodos": sorted(de_todos)}
+    quem = editores()
+    return {**dados, **resumo(), "etapas": etapas(), "statusOpcoes": opcoes_status(), "deTodos": sorted(de_todos),
+            "editores": quem["pessoas"], "editoresFonte": quem["fonte"], "editoresEquipe": quem["equipe"]}
 
 
 def acompanhar(pagina: str, renderizando: bool, agora: float | None = None) -> str | None:

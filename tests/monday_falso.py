@@ -38,6 +38,7 @@ class Falso:
     def __init__(self):
         self.usuarios = {"1": "Ana Editora", "2": "Beto Colorista", "3": "Caio Atendimento", "9": "edicao ilha"}
         self.tokens = {self.TOKEN: "1", self.TOKEN2: "2", self.TOKEN_COPIADO: "1", self.TOKEN2_COPIADO: "2"}
+        self.equipes = [{"id": "t1", "name": "Atendimento", "users": ["3"]}]
         self.pode_convidar = True   # falso: o Monday recusa incluir gente no quadro (quem pede não é dono)
         self.proximo = 5000
         self.chamadas = []  # nomes das operações, na ordem (os testes contam as escritas)
@@ -169,6 +170,9 @@ class Falso:
         v = variaveis or {}
         if nome == "OrbitEu":
             return {"data": {"me": {"id": eu, "name": self.usuarios[eu], "account": {"slug": self.CONTA}}}}
+        if nome == "OrbitEquipes":
+            return {"data": {"teams": [{"id": t["id"], "name": t["name"], "users": [{"id": u, "name": self.usuarios[u]} for u in t["users"]]}
+                                       for t in self.equipes]}}
         if nome == "OrbitQuadros":
             if v.get("pagina", 1) > 1:
                 return {"data": {"boards": []}}

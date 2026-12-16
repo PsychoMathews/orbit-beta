@@ -126,6 +126,14 @@ Editor, **Etapa** (da ilha), **Status** e Prazo (do quadro geral). Visões: Meus
 - **Células editáveis**: Etapa, Status e Editor. No menu do Editor dá para entrar, sair e **repassar** o vídeo para
   outra pessoa (ela entra na linha da ilha e na pós do quadro geral). A visão **Ilha** agrupa por pessoa, com o vídeo
   de agora em cima.
+- **Subitens, como no Monday**: a tarefa principal fica em cima, com o resumo dos subitens (quem, etapas, status e o
+  prazo mais perto); a **setinha** no começo da linha abre e fecha os subitens, em quantos níveis houver. Começa
+  fechada; abre sozinha na busca e onde está o vídeo em que alguém trabalha agora. O **▶** (Começar / Pausar) fica
+  no fim do nome do vídeo.
+- **Editores da ilha** (`editores` em `friday/monday.py`): a lista de "Repassar para" traz todos os editores, mesmo
+  quem ainda não pegou vídeo. Vem, nesta ordem: de quem foi marcado em Configurações › Monday › Ajustes da equipe
+  (vale para a equipe toda, pelo `monday.json` da pasta da equipe); de uma equipe do Monday chamada Pós, Ilha,
+  Edição ou Editores; ou da conta inteira. A conta compartilhada nunca entra.
 - **Automático**: com **Acompanhar o DaVinci** ligado, a etapa do vídeo atual segue a página do Resolve (Edit →
   Editando, Color → Colorindo, Fairlight → Áudio, render → Renderizando), depois de uns minutos na página. Não mexe
   em vídeo já enviado, nem tira alguém de Decupando para Editando (decupa-se na mesma página).

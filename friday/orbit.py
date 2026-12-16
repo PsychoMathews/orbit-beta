@@ -674,7 +674,7 @@ async def monday_get(request):
         dados = await asyncio.wait_for(asyncio.to_thread(monday.info, novo), 40)
     except Exception as e:
         log.debug("Monday indisponível", exc_info=True)
-        dados = {**monday.resumo(), "etapas": monday.etapas(), "jobs": [], "ilhaItens": [], "statusOpcoes": [], "agora": time.time(),
+        dados = {**monday.resumo(), "etapas": monday.etapas(), "jobs": [], "ilhaItens": [], "statusOpcoes": [], "editores": [], "agora": time.time(),
                  "erro": "O Monday demorou demais para responder." if isinstance(e, asyncio.TimeoutError) else str(e)}
     # Quem é quem: número da pessoa no Monday → sigla, e o que o DaVinci dela está fazendo (do status da equipe).
     gente = {}
@@ -713,7 +713,7 @@ async def monday_post(request):
     chamadas = {
         "conectar": lambda: monday.conectar(b.get("token")),
         "desconectar": monday.desconectar,
-        "config": lambda: monday.configurar({k: b[k] for k in ("geral", "ilha", "auto", "editar", "compartilhada") if k in b}),
+        "config": lambda: monday.configurar({k: b[k] for k in ("geral", "ilha", "auto", "editar", "compartilhada", "editores") if k in b}),
         "criar-ilha": lambda: monday.criar_ilha(str(b.get("nome") or "Ilha de edição")),
         "etapa": lambda: monday.definir_etapa(str(b.get("job") or ""), str(b.get("etapa") or "")),
         "atual": lambda: monday.definir_atual(b.get("job")),
