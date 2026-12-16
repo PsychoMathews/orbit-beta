@@ -28,8 +28,8 @@ Orbit.register({
   show() { clearInterval(this.timer); this.refresh(); this.timer = setInterval(() => { if (!this.busy && !this.pop) this.refresh(); }, 20000); },
   hide() { clearInterval(this.timer); this.pop = null; },
   onEvent(ev) { if (ev.type === 'monday' && this.view && this.view.classList.contains('on') && !this.busy && !this.pop) this.refresh(); },
-  async act(acao, body, job) {
-    this.busy = job || acao; this.note = ''; this.pop = null; this.render();
+  async act(acao, body, job, fica) {
+    this.busy = job || acao; this.note = ''; if (!fica) this.pop = null; this.render();
     const r = await api.post('/orbit/monday/' + acao, body);
     this.busy = null;
     if (!r) this.note = 'O assistente não respondeu.';
@@ -52,9 +52,7 @@ Orbit.register({
     if ((el = t('[data-ready]'))) return this.act('pronta', { job: el.dataset.ready }, el.dataset.ready);
     if ((el = t('[data-set]'))) return this.act('etapa', { job: this.pop.job, etapa: el.dataset.set }, this.pop.job);
     if ((el = t('[data-st]'))) return this.act('status', { job: this.pop.job, status: el.dataset.st }, this.pop.job);
-    if ((el = t('[data-join]'))) return this.act('etapa', { job: this.pop.job, etapa: el.dataset.join }, this.pop.job);
-    if (t('[data-leave]')) return this.act('largar', { job: this.pop.job }, this.pop.job);
-    if ((el = t('[data-assign]'))) return this.act('atribuir', { job: this.pop.job, pessoa: el.dataset.assign }, this.pop.job);
+    if ((el = t('[data-who]'))) return this.busy ? null : this.act(el.dataset.on === '1' ? 'tirar' : 'atribuir', { job: this.pop.job, pessoa: el.dataset.who }, this.pop.job, true);
     if ((el = t('[data-pop]'))) {
       const same = this.pop && this.pop.job === el.dataset.job && this.pop.kind === el.dataset.pop;
       this.pop = same ? null : { job: el.dataset.job, kind: el.dataset.pop, at: el.dataset.at || '' };
@@ -81,7 +79,11 @@ Orbit.register({
       lista = d.ilhaItens.filter((i) => i.etapa !== 'Aprovado').map((i) => porId.get(i.job) || {
         id: i.job, nome: i.nome, url: i.url, linha: i.url, cliente: (i.projeto || '').split(' › ')[0], caminho: (i.projeto || '').split(' › ').slice(1),
         status: null, prazo: '', pos: [], posNomes: [], etapa: i.etapa, editores: i.editores, editoresNomes: i.editoresNomes, fora: true });
-    } else lista = d.jobs.filter((j) => this.tab === 'todos' || (this.tab === 'fila' ? j.livre : j.meu));
+    } else {
+      // O vídeo com o seletor aberto fica na lista até fechar, mesmo que deixe de ser "meu" ou "sem editor" no meio.
+      const aberto = this.pop && this.pop.job;
+      lista = d.jobs.filter((j) => this.tab === 'todos' || j.id === aberto || (this.tab === 'fila' ? j.livre : j.meu));
+    }
     const q = this.norm(this.q).trim();
     if (q) lista = lista.filter((j) => this.norm([j.nome, j.cliente, ...j.caminho, ...j.posNomes, ...(j.editoresNomes || []), j.etapa, j.status && j.status.nome].join(' ')).includes(q));
     return lista;
@@ -183,7 +185,7 @@ Orbit.register({
     const d = this.data, hoje = new Date(d.agora * 1000).toISOString().slice(0, 10);
     const cur = d.atual && d.atual.id === j.id, id = esc(j.id);
     const go = this.busy === j.id ? '<span class="spin" style="width:14px;height:14px"></span>'
-      : `<button class="mgo${cur ? ' on' : ''}" data-go="${id}" title="${cur ? 'Você está neste vídeo. Clique para pausar' : 'Começar este vídeo'}">${icon(cur ? 'pause' : 'play', 12)}</button>`;
+      : `<button class="mgo${cur ? ' on' : ''}" data-go="${id}" title="${cur ? 'Você está nesta tarefa. Clique para pausar' : 'Começar tarefa'}">${icon(cur ? 'pause' : 'play', 12)}</button>`;
     const sel = (kind) => (this.pop && this.pop.job === j.id && this.pop.kind === kind && !this.pop.at ? ' sel' : '');
     const etapa = j.etapa
       ? `<button class="mcell fill${sel('etapa')}" data-pop="etapa" data-job="${id}" style="--c:${this.cor(j.etapa)}" title="Etapa na ilha: clique para trocar">${esc(j.etapa)}</button>`
@@ -229,14 +231,20 @@ Orbit.register({
     } else if (p.kind === 'status') {
       corpo = `<div class="mopts">${d.statusOpcoes.map((x) => opt('data-st', x, j.status && x.nome === j.status.nome)).join('')}</div>`;
     } else {
-      const eu = d.eu && d.eu.id, dentro = j.editores.includes(eu);
-      const nomes = (rotulo, lista) => (lista.length ? `<div class="faint" style="font-size:11px">${rotulo}</div><div style="margin:2px 0 8px">${lista.map(esc).join('<br>')}</div>` : '');
-      // Para quem repassar: todos os editores (a lista vem do bot), inclusive quem ainda não pegou nenhum vídeo.
-      const rotulo = (p) => (d.gente[p.id] ? d.gente[p.id].sigla + ' · ' + p.nome.split(' ')[0] : p.nome.split(' ').slice(0, 2).join(' '));
-      const outros = (d.editores || []).filter((p) => p.id !== eu && !j.editores.includes(p.id)).map((p) => [p.id, rotulo(p)]);
-      corpo = `${nomes('Na ilha', j.editoresNomes || [])}${nomes('Pós, no quadro geral', j.posNomes)}`
-        + (!d.ilha ? '' : (dentro ? '<button class="btn" data-leave>Sair deste vídeo</button>' : `<button class="btn primary" data-join="${esc(j.etapa || 'Na fila')}">Entrar neste vídeo</button>`)
-          + (outros.length ? `<div class="faint" style="font-size:11px;margin:10px 0 4px">Repassar para</div><div class="mwho">${outros.map(([id, n]) => `<button class="btn sm" data-assign="${esc(id)}">${esc(n)}</button>`).join('')}</div>` : ''));
+      // Quem cuida do vídeo: todos os editores (a lista vem do bot) e quem mais já estiver nele. Clicar põe ou tira,
+      // quantos quiser; o seletor fica aberto para mexer em mais de um.
+      const eu = d.eu && d.eu.id, cur = d.atual && d.atual.id === j.id;
+      const dentro = new Set([...j.editores, ...j.pos.filter((id) => !(d.deTodos || []).includes(id))]);
+      const gente = new Map((d.editores || []).map((p) => [p.id, p.nome]));
+      j.editores.forEach((id, i) => { if (!gente.has(id)) gente.set(id, (j.editoresNomes || [])[i] || '?'); });
+      j.pos.forEach((id, i) => { if (dentro.has(id) && !gente.has(id)) gente.set(id, j.posNomes[i] || '?'); });
+      const rotulo = (id, nome) => (id === eu ? 'Você' : d.gente[id] ? d.gente[id].sigla + ' · ' + nome.split(' ')[0] : nome.split(' ').slice(0, 2).join(' '));
+      const ordem = [...gente].sort((x, y) => (y[0] === eu) - (x[0] === eu));
+      const chips = ordem.map(([id, nome]) => `<button class="mchip${dentro.has(id) ? ' on' : ''}" data-who="${esc(id)}" data-on="${dentro.has(id) ? 1 : 0}" title="${dentro.has(id) ? 'Tirar deste vídeo' : 'Pôr neste vídeo'}">${dentro.has(id) ? icon('check', 11) : ''}${esc(rotulo(id, nome))}</button>`).join('');
+      corpo = !d.ilha ? `<div class="faint" style="max-width:230px">Falta o quadro da ilha para escolher quem edita.</div><button class="btn" data-config style="margin-top:8px">Criar em Configurações</button>`
+        : `<button class="btn sm${cur ? '' : ' primary'}" data-go="${esc(j.id)}">${icon(cur ? 'pause' : 'play', 11)}${cur ? 'Pausar' : 'Começar tarefa'}</button>
+          <div class="faint" style="font-size:11px;margin:10px 0 5px">Quem edita · clique para pôr ou tirar</div>
+          <div class="mwho${this.busy ? ' wait' : ''}">${chips}</div>`;
     }
     return `<div class="mpop" style="visibility:hidden">${corpo}</div>`;
   },

@@ -483,6 +483,7 @@ class Tarefa(Base):
         self.assertEqual(linha["editores"], ["1"])
         self.assertEqual(linha["etapa"], "Editando")
         self.assertIsNone(monday.resumo()["atual"])
+        self.assertEqual(next(j for j in monday.jobs(novo=True) if j["id"] == "12")["pos"], ["1"])   # saiu da pós também
 
     def test_status_editavel_pela_aba(self):
         monday.definir_status("13", "em validacao")  # sem acento e minúsculo: acha a etiqueta certa
@@ -653,6 +654,35 @@ class Ligacao(Base):
         self.assertEqual(next(j for j in monday.jobs(novo=True) if j["id"] == "21")["pos"], ["9", "2"])
         with self.assertRaises(monday.Erro):
             monday.atribuir("21", "777")
+
+    def test_por_e_tirar_quem_eu_quiser(self):
+        pos = lambda job: next(j for j in monday.jobs(novo=True) if j["id"] == job)["pos"]
+        monday.configurar({"compartilhada": "edicao ilha"})
+        monday.atribuir("21", "2"); monday.atribuir("21", "3")           # dois no vídeo
+        self.assertEqual((monday.tirar("21", "3")["editores"], pos("21")), (["2"], ["9", "2"]))   # tira um, fica o outro
+        monday.atribuir("21", "1")                                         # eu entro, sem começar
+        self.assertIsNone(monday.resumo()["atual"])
+        r = monday.tirar("21", "2")                                        # e passo adiante tirando o outro
+        self.assertEqual((r["editores"], r["etapa"], r["aviso"], pos("21")), (["1"], "Na fila", "", ["9", "1"]))
+        r = monday.tirar("21", "1")                                        # ninguém: a linha fica, volta a ser "sem editor"
+        self.assertEqual((r["editores"], pos("21")), ([], ["9"]))
+        self.assertTrue(next(j for j in monday.info(novo=True)["jobs"] if j["id"] == "21")["livre"])
+        monday.tirar("21", "3")                                            # quem não está: nada acontece
+
+    def test_tirar_quem_so_esta_na_pos_do_quadro_geral(self):
+        self.assertIn("2", next(j for j in monday.jobs() if j["id"] == "13")["pos"])   # sem linha na ilha
+        r = monday.tirar("13", "2")
+        self.assertEqual((r["editores"], r["aviso"]), ([], ""))
+        self.assertNotIn("2", next(j for j in monday.jobs(novo=True) if j["id"] == "13")["pos"])
+        self.assertEqual(monday.ilha(novo=True), [])
+
+    def test_quem_foi_tirado_do_video_atual_deixa_de_estar_nele(self):
+        monday.comecar("13")
+        ilha = self.falso.quadros[monday.resumo()["ilha"]["id"]]
+        coluna = next(c for c in ilha["columns"] if c["type"] == "people")
+        ilha["itens"][0]["v"][coluna["id"]] = []   # outra pessoa me tirou
+        monday.conciliar(agora=1000)
+        self.assertIsNone(monday.resumo()["atual"])
 
     def test_comecar_tambem_poe_na_pos(self):
         monday.comecar("21")

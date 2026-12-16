@@ -743,24 +743,47 @@ def definir_etapa(job: str, etapa: str, entrar: bool = True, quem: str | None = 
         return {**nova, "aviso": _devolver(job, etapa) if espelhar else ""}
 
 
-def largar(job: str) -> dict | None:
-    """Tira quem está conectado do vídeo (a linha e a etapa ficam, para quem continuar)."""
-    job = str(job or "").strip()
+def _tirar_da_pos(job: str, pessoa: str) -> str:
+    """Tira a pessoa da coluna de pós do vídeo, no quadro geral (os outros ficam). Falha vira aviso."""
+    try:
+        numero = _quadro("geral")
+        origem = next((j for j in jobs() if j["id"] == job), None) if numero else None
+        coluna = _colunas_geral(_ler_quadro(numero))["pos"] if origem else None
+        if not coluna or pessoa not in origem["pos"]:
+            return ""
+        gente = [p for p in origem["pos"] if p != pessoa]
+        _chamar(M_MUDAR, {"quadro": numero, "item": job, "valores": json.dumps(
+            {coluna["id"]: {"personsAndTeams": [{"id": int(p), "kind": "person"} for p in gente]}})})
+        _cache.update(jobs=None)
+        return ""
+    except Erro as e:
+        return f"Saiu da ilha, mas não da pós do quadro geral: {e}"
+
+
+def tirar(job: str, pessoa: str) -> dict:
+    """Tira uma pessoa do vídeo, qualquer uma: da linha da ilha (a linha e a etapa ficam, para quem continuar) e da
+    pós do quadro geral. Serve também para quem só estava na pós, sem linha na ilha."""
+    job, pessoa = str(job or "").strip(), str(pessoa or "").strip()
     with _trava:
         eu = _eu()
         numero = _quadro("ilha")
         linha = next((i for i in ilha(novo=True) if i["job"] == job), None) if numero else None
-        if (_cfg.get("atual") or {}).get("id") == job:
+        if pessoa == eu and (_cfg.get("atual") or {}).get("id") == job:
             _cfg["atual"] = None
             _salvar()
-        if not linha or eu not in linha["editores"]:
-            return linha
-        coluna = _colunas_ilha(_ler_quadro(numero))["editor"]
-        resto = [p for p in linha["editores"] if p != eu]
-        _chamar(M_MUDAR, {"quadro": numero, "item": linha["id"], "valores": json.dumps(
-            {coluna["id"]: {"personsAndTeams": [{"id": int(p), "kind": "person"} for p in resto]}})})
-        _cache.update(ilha=None)
-        return next((i for i in ilha(novo=True) if i["job"] == job), None)
+        if linha and pessoa in linha["editores"]:
+            coluna = _colunas_ilha(_ler_quadro(numero))["editor"]
+            resto = [p for p in linha["editores"] if p != pessoa]
+            _chamar(M_MUDAR, {"quadro": numero, "item": linha["id"], "valores": json.dumps(
+                {coluna["id"]: {"personsAndTeams": [{"id": int(p), "kind": "person"} for p in resto]}})})
+            _cache.update(ilha=None)
+            linha = next((i for i in ilha(novo=True) if i["job"] == job), None)
+        return {**(linha or {"job": job, "editores": []}), "aviso": _tirar_da_pos(job, pessoa)}
+
+
+def largar(job: str) -> dict:
+    """Tira quem está conectado do vídeo."""
+    return tirar(job, _eu())
 
 
 def opcoes_status() -> list[dict]:
@@ -832,8 +855,8 @@ def _por_na_pos(job: str, pessoa: str) -> str:
 
 
 def atribuir(job: str, pessoa: str) -> dict:
-    """Repassar um vídeo: a pessoa entra como editora na linha da ilha (que nasce em Na fila, se não existe) e na
-    pós do quadro geral. Quem repassa é quem está conectado; quem recebe vê o vídeo em "Meus"."""
+    """Pôr uma pessoa no vídeo (pode ser quem está conectado), sem tirar ninguém: ela entra como editora na linha da
+    ilha (que nasce em Na fila, se não existe) e na pós do quadro geral, e passa a ver o vídeo em "Meus"."""
     job, pessoa = str(job or "").strip(), str(pessoa or "").strip()
     with _trava:
         _eu()
@@ -857,7 +880,12 @@ def conciliar(agora: float | None = None) -> list[dict]:
             return []
         _estado["conciliar_t"] = agora
         eu = str(_cfg["eu"]["id"])
-        minhas = [i for i in ilha(novo=True) if eu in i["editores"] and i["job"]]
+        linhas = ilha(novo=True)
+        atual = (_cfg.get("atual") or {}).get("id")
+        if atual and any(i["job"] == atual and eu not in i["editores"] for i in linhas):
+            _cfg["atual"] = None  # alguém me tirou do vídeo em que eu estava
+            _salvar()
+        minhas = [i for i in linhas if eu in i["editores"] and i["job"]]
         if not minhas:
             return []
         geral = {j["id"]: j for j in jobs(novo=True)}

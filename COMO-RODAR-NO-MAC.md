@@ -123,9 +123,10 @@ Editor, **Etapa** (da ilha), **Status** e Prazo (do quadro geral). Visões: Meus
   - Geral → ilha, em até 2 minutos (`conciliar`, pelo Orbit de quem está no vídeo): "Ajustar" vira Ajustes; "Editar"
     devolve para Na fila o que já tinha saído; "Em validação" vira Enviado; "Aprovado" vira Aprovado. Também acerta
     o que alguém mudou direto no Monday, sem o Orbit.
-- **Células editáveis**: Etapa, Status e Editor. No menu do Editor dá para entrar, sair e **repassar** o vídeo para
-  outra pessoa (ela entra na linha da ilha e na pós do quadro geral). A visão **Ilha** agrupa por pessoa, com o vídeo
-  de agora em cima.
+- **Células editáveis**: Etapa, Status e Editor. O menu do Editor tem **Começar tarefa** (o mesmo que o ▶) e a lista
+  de quem edita: clicar num nome **põe ou tira** a pessoa do vídeo, quantas quiser, inclusive você (na linha da ilha
+  e na pós do quadro geral; o menu fica aberto para mexer em mais de uma). A visão **Ilha** agrupa por pessoa, com o
+  vídeo de agora em cima.
 - **Subitens, como no Monday**: a tarefa principal fica em cima, com o resumo dos subitens (quem, etapas, status e o
   prazo mais perto); a **setinha** no começo da linha abre e fecha os subitens, em quantos níveis houver. Começa
   fechada; abre sozinha na busca e onde está o vídeo em que alguém trabalha agora. O **▶** (Começar / Pausar) fica
