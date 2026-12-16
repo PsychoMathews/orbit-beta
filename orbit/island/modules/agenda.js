@@ -65,7 +65,7 @@ Orbit.register({
     if (this.mode !== 'month' || !this.month) return;
     const ev = this.months[this.mkey(this.month)];
     if (!ev) return;
-    if (this.connected === false) { this.body.innerHTML = '<div class="empty">Google não conectado.</div>'; return; }
+    if (this.connected === false) { this.body.innerHTML = this.offNote(this.data || {}); this.wireOff(this.body); return; }
     const y = this.month.getFullYear(), m = this.month.getMonth(), first = (new Date(y, m, 1).getDay() + 6) % 7; // semana começa na segunda
     const days = new Date(y, m + 1, 0).getDate(), today = new Date().toDateString();
     const byDay = {};
@@ -100,12 +100,33 @@ Orbit.register({
     this.body.querySelectorAll('[data-mv]').forEach((b) => b.onclick = () => this.loadMonth(+b.dataset.mv));
     this.body.querySelectorAll('[data-page]').forEach((it) => { if (it.dataset.page) it.onclick = () => api.openUrl(it.dataset.page); });
   },
+  // Sem Google: um botão que abre o login no navegador. Sem o app da produtora, diz a quem pedir.
+  offNote(d) {
+    if (this.entering) return '<div class="empty">Abri a página do Google no seu navegador.<br>Escolha a sua conta da empresa e clique em Permitir.</div>';
+    return d.disponivel === false
+      ? '<div class="empty">A agenda ainda não está ligada ao Google.<br>Falta o app do Google da produtora: quem cuida do Orbit põe uma vez em Configurações › Permissões.</div>'
+      : `<div class="empty">Veja suas reuniões aqui e receba o aviso 5 minutos antes.${this.enterError ? `<br><span style="color:var(--bad)">${esc(this.enterError)}</span>` : ''}
+          <div style="margin-top:12px"><button class="btn primary" data-google>Entrar com Google</button></div></div>`;
+  },
+  wireOff(box) {
+    const b = box.querySelector('[data-google]');
+    if (b) b.onclick = async () => {
+      this.entering = true; this.enterError = '';
+      box.innerHTML = this.offNote({});
+      const r = await api.post('/orbit/google/conectar', {}).catch(() => null);
+      this.entering = false;
+      if (!r || r.erro || !r.connected) this.enterError = (r && r.erro) || 'Não deu para entrar. Tente de novo.';
+      this.months = {}; this.connected = undefined;
+      this.show();
+    };
+  },
+  onEvent(ev) { if (ev.type === 'google') { this.months = {}; this.connected = undefined; this.show(); } }, // entrou ou saiu pelas Configurações
   render() {
     if (!this.view || this.mode !== 'next') return;
     const view = this.body;
     const d = this.data;
     if (!d) { view.innerHTML = this.failed ? failNote('a agenda') : '<div class="empty">Carregando a agenda…</div>'; return; }
-    if (!d.connected) { view.innerHTML = '<div class="empty">Google não conectado. Peça para %a% conectar a agenda.</div>'; return; }
+    if (!d.connected) { view.innerHTML = this.offNote(d); this.wireOff(view); return; }
     if (!d.events.length) { view.innerHTML = '<div class="empty">Nada na agenda hoje nem amanhã. 🎉</div>'; return; }
     let lastDay = '';
     const nx = d.events.find((e) => e.start.length > 10 && new Date(e.end) > Date.now());

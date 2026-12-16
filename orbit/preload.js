@@ -34,6 +34,7 @@ contextBridge.exposeInMainWorld('orbit', {
   pathOf: (file) => webUtils.getPathForFile(file),
   fileOpen: (f) => ipcRenderer.send('file-open', f),
   pickFolder: (start, title) => ipcRenderer.invoke('pick-folder', start, title),
+  pickFile: (title, exts) => ipcRenderer.invoke('pick-file', title, exts),
   fileShow: (f) => ipcRenderer.send('file-show', f),
   fileDrag: (f) => ipcRenderer.send('file-drag', f),
   shots: () => ipcRenderer.invoke('shots'),

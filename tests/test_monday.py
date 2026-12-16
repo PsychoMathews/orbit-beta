@@ -26,9 +26,9 @@ class Base(unittest.TestCase):
     def zerar(self):
         """Como um Orbit recém-aberto (outro computador, mesma pasta da equipe)."""
         monday._cfg.update(token="", eu=None, geral="", ilha="", auto=False, atual=None, editar=False, compartilhada="",
-                           conta="", editores=[])
+                           conta="", editores=[], freela="")
         monday._limpar_cache()
-        monday._estado.update(carregado=True, pagina="", pagina_desde=0.0, procurado=False)
+        monday._estado.update(carregado=True, pagina="", pagina_desde=0.0, procurado=False, vistos=None, toquei=set())
         monday.ligar_pasta_equipe(lambda: self.equipe)
 
     def pronto(self, token=Falso.TOKEN):
@@ -730,3 +730,117 @@ class Editores(Base):
         por = {j["id"]: j["pais"] for j in monday.jobs()}
         self.assertEqual(por["12"], [{"id": "10", "nome": "Endomarketing"}, {"id": "11", "nome": "Série Estágio"}])
         self.assertEqual(por["21"], [])
+
+
+class Novidades(Base):
+    """O que muda nos meus vídeos vira notificação; o que eu mesmo mudei pelo Orbit, não."""
+
+    def setUp(self):
+        super().setUp()
+        self.pronto()
+
+    def item(self, job):
+        return next(i for i in self.falso.quadros["100"]["itens"] if i["id"] == job)
+
+    def ver(self):
+        monday._limpar_cache()
+        return monday.novidades()
+
+    def test_a_primeira_vez_so_tira_o_retrato(self):
+        self.assertEqual(self.ver(), [])
+        self.assertEqual(self.ver(), [])
+
+    def test_puseram_um_video_comigo(self):
+        self.ver()
+        self.item("13")["v"]["pos"] = ["2", "1"]
+        (n,) = self.ver()
+        self.assertEqual((n["job"], n["tipo"]), ("13", "entrou"))
+        self.assertIn("vídeo 2 - Depoimentos (Banco Azul)", n["texto"])
+        self.assertIn("Status: Fila", n["texto"])
+        self.assertTrue(n["link"])
+        self.assertEqual(self.ver(), [])  # avisa uma vez só
+
+    def test_o_status_de_um_video_meu_mudou(self):
+        self.ver()
+        self.item("12")["v"]["st"] = 11
+        (n,) = self.ver()
+        self.assertEqual((n["job"], n["tipo"]), ("12", "status"))
+        self.assertIn("mudou para Ajustar", n["texto"])
+        self.item("13")["v"]["st"] = 11  # vídeo de outra pessoa: não é comigo
+        self.assertEqual(self.ver(), [])
+
+    def test_me_tiraram_ou_o_video_fechou(self):
+        self.ver()
+        self.item("20")["v"]["pos"] = ["2"]
+        self.item("12")["v"]["st"] = 101
+        tipos = {n["job"]: n["tipo"] for n in self.ver()}
+        self.assertEqual(tipos, {"20": "saiu", "12": "fechou"})
+
+    def test_o_que_eu_mudei_pelo_orbit_nao_me_avisa(self):
+        monday.criar_ilha()
+        self.ver()
+        monday.definir_status("12", "Revisão interna")
+        monday.atribuir("13", "1")
+        self.assertEqual(self.ver(), [])
+        self.item("12")["v"]["st"] = 11  # depois disso, o que os outros mudam volta a avisar
+        self.assertEqual([n["tipo"] for n in self.ver()], ["status"])
+
+    def test_o_retrato_sobrevive_a_fechar_o_orbit(self):
+        self.ver()
+        self.item("12")["v"]["st"] = 11  # mudou com o Orbit fechado
+        monday._estado.update(vistos=None, toquei=set())
+        self.assertEqual([n["tipo"] for n in self.ver()], ["status"])
+
+    def test_muita_coisa_de_uma_vez_vira_um_aviso_so(self):
+        self.ver()
+        for n in range(6):
+            self.falso.quadros["100"]["itens"].append({"id": str(60 + n), "name": f"Corte {n}", "parent": None, "group": "g_loja",
+                                                      "v": {"st": 0, "pos": ["1"]}})
+        (n,) = self.ver()
+        self.assertEqual(n["tipo"], "varios")
+        self.assertIn("6 novidades", n["texto"])
+
+    def test_a_conta_de_todo_mundo_nao_recebe(self):
+        monday.configurar({"compartilhada": "Ana Editora"})
+        self.ver()
+        self.item("13")["v"]["pos"] = ["1"]
+        self.assertEqual(self.ver(), [])
+
+
+class Freela(Base):
+    """Quem é de fora entra pela conta "Freela": aparece em todo menu de editor e recebe vídeo como qualquer pessoa."""
+
+    def setUp(self):
+        super().setUp()
+        self.falso.usuarios["7"] = "Freela Externo"
+        self.pronto()
+        monday.criar_ilha()
+
+    def test_sem_conta_de_freela_nao_aparece_ninguem_a_mais(self):
+        self.assertFalse([p for p in monday.editores()["pessoas"] if p.get("freela")])
+
+    def test_a_conta_dos_freelas_aparece_no_fim_como_freela(self):
+        self.assertEqual(monday.configurar({"freela": "freela externo"})["freela"], "freela externo")
+        gente = monday.editores()["pessoas"]
+        self.assertEqual(gente[-1], {"id": "7", "nome": "Freela", "freela": True})
+        self.assertEqual(len([p for p in gente if p["id"] == "7"]), 1)
+
+    def test_entra_mesmo_com_os_editores_escolhidos(self):
+        monday.configurar({"freela": "Freela Externo", "editores": ["1", "2"]})
+        self.assertEqual([p["id"] for p in monday.editores()["pessoas"]], ["1", "2", "7"])
+
+    def test_vale_para_a_equipe_e_da_para_tirar(self):
+        monday.configurar({"freela": "Freela Externo"})
+        self.zerar()
+        monday.conectar(Falso.TOKEN2)
+        self.assertEqual(monday.resumo()["freela"], "Freela Externo")
+        monday.configurar({"freela": ""})
+        self.assertEqual(monday.resumo()["freela"], "")
+
+    def test_video_com_o_freela_tem_dono(self):
+        monday.configurar({"freela": "Freela Externo"})
+        monday.atribuir("21", "7")
+        job = next(j for j in monday.info(novo=True)["jobs"] if j["id"] == "21")
+        self.assertIn("7", job["editores"])
+        self.assertFalse(job["livre"])
+

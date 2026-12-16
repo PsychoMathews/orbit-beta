@@ -371,3 +371,12 @@ html.vlayout .side-head { display: flex; align-items: center; gap: 10px; padding
 .side-head b { display: block; font-size: 13px; line-height: 1.2; }
 .side-head span#side-state { display: block; font-size: 11px; color: var(--dim); }
 .side-orb { flex: none; width: 26px; height: 26px; border-radius: 50%; background: var(--orb-ring); -webkit-mask: radial-gradient(circle, transparent 46%, #000 50%, #000 68%, transparent 72%); }
+
+/* Notificações: a bolinha vermelha com o número do que ainda não foi visto. */
+.nbadge { flex: none; min-width: 16px; height: 16px; padding: 0 4.5px; border-radius: 8px; background: #ff3b30; color: #fff; font-style: normal; font-size: 10px; font-weight: 700; line-height: 16px; text-align: center; font-variant-numeric: tabular-nums; }
+.tab { position: relative; } .tab .nbadge { position: absolute; top: -3px; right: -3px; box-shadow: 0 0 0 2px var(--bg, #000); }
+html.vlayout .tab .nbadge { position: static; margin-left: auto; box-shadow: none; }
+#c-right .nbadge { margin-right: 7px; }
+.nitem { position: relative; } .nitem.new { box-shadow: inset 2px 0 0 #ff3b30; }
+.ndel { flex: none; width: 22px; height: 22px; border-radius: 50%; display: grid; place-items: center; color: var(--faint); opacity: 0; transition: opacity .15s, background .15s; }
+.nitem:hover .ndel { opacity: 1; } .ndel:hover { background: var(--card2); color: var(--fg); }

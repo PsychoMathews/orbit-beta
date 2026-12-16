@@ -20,7 +20,7 @@
     { id: 'prints', name: 'Prints', icon: 'camera', desc: 'Os prints que você tira aparecem aqui na hora. Arraste para o Claude, um chat ou uma pasta, ou copie a imagem.' },
     { id: 'clipboard', name: 'Área de transferência', icon: 'clip', desc: 'Histórico do que você copiou. Clique para copiar de novo.' },
     { id: 'notas', name: 'Notas', icon: 'note', desc: 'Bloco de notas rápido, salvo automaticamente.' },
-    { id: 'avisos', name: 'Avisos', icon: 'inbox', desc: 'Histórico dos avisos e respostas %da%.' },
+    { id: 'avisos', name: 'Notificações', icon: 'inbox', desc: 'Reuniões que vão começar, novidades do Monday, lembretes e avisos %da%, com a contagem do que você ainda não viu.' },
   ].filter((m) => !(MAC && m.soWindows)); // no Mac ficam de fora os módulos que dependem de APIs do Windows (por enquanto)
 
   const DEFAULTS = {
@@ -32,6 +32,7 @@
     },
     friday: { speakTyped: false, wakeWord: false, claudeDone: true, resolveLicense: true, mic: '' },
     team: { id: '', name: '', folder: '', share: true }, // sigla e nome na equipe, pasta compartilhada (vazio = padrão) e se publica o status
+    notif: { sound: true, monday: true }, // toque ao chegar notificação; novidades do Monday viram notificação
     clipboard: { max: 30 },
   };
 

@@ -17,7 +17,7 @@ mixer de som, mídia que está tocando, aba Windows (energia e faxina) e modo jo
 - Sem modelo local: `OLLAMA_MODEL=nenhum` no `.env` (ou "Não usar modelo local" no guia). Nada é carregado na memória
   e tudo vai para o Claude Code deste computador. Recomendado em Mac com 16 GB ou menos.
 - Abas: Agenda, Lembretes, Timer, Sistema, DaVinci, Uso de IA, Arquivos, Prints (Cmd+Shift+4), Área de transferência,
-  Notas e Avisos.
+  Notas e Notificações.
 
 ## Rodar da pasta do projeto
 Precisa de Homebrew com `python@3.12`, `node` e `ffmpeg`.
@@ -161,8 +161,41 @@ Editor, **Etapa** (da ilha), **Status** e Prazo (do quadro geral). Visões: Meus
 - **Ainda não testado no Monday de verdade**: as escritas (etapa, editor, Status, pós), incluir
   gente no quadro da ilha e o endereço direto da página do token (`<conta>.monday.com/apps/manage/tokens`). Foram
   conferidos contra o esquema da API e contra o Monday de mentira; a leitura do quadro geral foi conferida de verdade.
+- **Freela**: em Ajustes da equipe, "Conta dos freelas" diz qual conta do Monday representa quem é de fora. Ela
+  aparece como "Freela" no fim de todo menu de editor, mesmo com os editores da ilha escolhidos. A conta precisa
+  existir no Monday (o Orbit não cria usuário).
+- **Novidades viram notificação**: puseram um vídeo com você, tiraram, o Status de um vídeo seu mudou ou ele saiu
+  dos abertos. Conferido a cada 2 minutos; o que você mesmo muda pelo Orbit não avisa; a primeira conferida só tira
+  o retrato (guardado ao lado do `monday.json`, então o que mudou com o Orbit fechado aparece quando ele abre).
 - **Devz OS**: o servidor da coordenação (tarefas, fila, revisão, tempo) é outro sistema, e fica separado: o Orbit
   não conversa com ele. Os dois se encontram no Monday. Daqui só veio o jeito de trabalhar a tarefa.
+
+## Notificações
+A aba **Notificações** (antes "Avisos") junta reunião que vai começar, novidades do Monday, lembretes, timer, render
+e avisos da assistente.
+- O que ainda não foi visto conta na **bolinha vermelha com o número**, na aba e na pílula fechada. Abrir a aba marca
+  tudo como visto; o que era novo fica com uma barra vermelha enquanto ela está aberta.
+- O **x** de cada linha tira aquela notificação; **Limpar tudo** esvazia a caixa. O mesmo aviso repetido não empilha:
+  sobe para o topo com a contagem ("4 vezes"). Ficam as 80 mais recentes.
+- Em Configurações › Ilha: **Som nas notificações** (o toque; a bolinha aparece de qualquer jeito) e
+  **Notificações do Monday**.
+- Reunião e Monday trazem um botão no aviso e na lista: **Entrar na reunião** (Meet, Zoom, Teams) e **Abrir**.
+
+## Google Agenda (um clique por pessoa)
+Cada pessoa clica em **Entrar com Google** (aba Agenda ou Configurações › Permissões), escolhe a conta da empresa no
+navegador e pronto: a aba Agenda mostra as reuniões e o aviso chega 5 minutos antes (`MEETING_ALERT_MIN`).
+- O app do Google é **um só para a produtora**: o arquivo fica na pasta da equipe como `google.json`. Quem cuida do
+  Orbit cria uma vez e escolhe em Configurações › Permissões › Google Agenda › "Escolher o arquivo":
+  1. console.cloud.google.com, com uma conta da organização: criar um projeto (ex.: "Orbit").
+  2. APIs e serviços › Biblioteca: ativar **Google Calendar API**.
+  3. Tela de consentimento OAuth: tipo de usuário **Interno** (só contas da organização entram, sem revisão do
+     Google e sem limite de pessoas).
+  4. Credenciais › Criar credenciais › ID do cliente OAuth › **App para computador**; baixar o JSON.
+- O login pede só a agenda. O Gmail (triagem e resposta de e-mail pela assistente) é um pedido à parte:
+  `POST /orbit/google/conectar {"email": true}`; ainda sem botão.
+- Instalação sozinha, sem pasta da equipe: o arquivo vai para `dados/credentials.json`, como antes.
+- **Ainda não testado com o Google de verdade**: o login em si (falta o app da produtora). O resto foi conferido com
+  um fluxo de login de mentira nos testes.
 
 ## Pastas (Gerador de Pastas)
 A aba **Pastas** cria a estrutura padrão de um projeto novo, com a tela do app Gerador de Pastas:

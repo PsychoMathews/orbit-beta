@@ -91,12 +91,12 @@ ESPERA_INCLUIR = 120  # segundos entre uma conferida e outra de quem falta no qu
 
 _trava = threading.RLock()
 _cfg = {"token": "", "eu": None, "geral": "", "ilha": "", "auto": False, "atual": None, "editar": False,
-        "compartilhada": "", "conta": "", "editores": []}
-COMBINADO = ("geral", "ilha", "compartilhada", "conta", "editores")  # o que vai para a pasta da equipe (nunca o token)
+        "compartilhada": "", "conta": "", "editores": [], "freela": ""}
+COMBINADO = ("geral", "ilha", "compartilhada", "conta", "editores", "freela")  # o que vai para a pasta da equipe (nunca o token)
 _cache = {"quadros": {}, "jobs": None, "jobs_t": 0.0, "ilha": None, "ilha_t": 0.0, "usuarios": None, "usuarios_t": 0.0,
           "lista": None, "lista_t": 0.0, "membros": None, "equipes": None, "equipes_t": 0.0}
 _estado = {"erro": "", "carregado": False, "pagina": "", "pagina_desde": 0.0, "incluir_t": 0.0, "recusados": set(),
-           "procurado": False, "conciliar_t": 0.0, "falhou": set()}
+           "procurado": False, "conciliar_t": 0.0, "falhou": set(), "vistos": None, "toquei": set(), "novidades_t": 0.0}
 _pasta_equipe = None  # função que devolve a pasta da equipe; quem liga é o bot (aqui não se importa o resto)
 
 
@@ -467,10 +467,18 @@ def _equipes() -> list[dict]:
     return _cache["equipes"]
 
 
+def _freelas() -> set:
+    """A conta do Monday que representa quem é de fora (freela): não é de ninguém da casa, mas recebe vídeo."""
+    _carregar()
+    nome = _sem_acento(str(_cfg["freela"] or _combinado().get("freela") or ""))
+    return {i for i, n in _usuarios().items() if _sem_acento(n) == nome} if nome else set()
+
+
 def editores() -> dict:
     """Quem pode receber um vídeo (a lista de "Repassar para"), inclusive quem ainda não pegou nenhum. Pela ordem:
     os escolhidos em Ajustes da equipe; senão, uma equipe do Monday chamada Pós, Ilha, Edição ou Editores; senão, a
-    conta inteira. A conta de todo mundo nunca entra. {"fonte", "equipe", "pessoas": [{"id", "nome"}]}"""
+    conta inteira. A conta de todo mundo nunca entra; a dos freelas entra sempre, no fim, como "Freela".
+    {"fonte", "equipe", "pessoas": [{"id", "nome", "freela"?}]}"""
     _carregar()
     nomes, fora = _usuarios(), _compartilhadas()
     escolhidos = [str(i) for i in (_cfg["editores"] or _combinado().get("editores") or []) if str(i) in nomes]
@@ -478,8 +486,10 @@ def editores() -> dict:
     if not ids:
         achada = next((t for t in _equipes() if _sem_acento(t["nome"]) in EQUIPES_DA_ILHA and t["pessoas"]), None)
         fonte, equipe, ids = ("equipe", achada["nome"], achada["pessoas"]) if achada else ("conta", "", list(nomes))
-    gente = sorted(({"id": i, "nome": nomes[i]} for i in dict.fromkeys(ids) if i in nomes and i not in fora and nomes[i]),
+    freelas = _freelas() - fora
+    gente = sorted(({"id": i, "nome": nomes[i]} for i in dict.fromkeys(ids) if i in nomes and i not in fora | freelas and nomes[i]),
                    key=lambda p: _sem_acento(p["nome"]))
+    gente += [{"id": i, "nome": "Freela", "freela": True} for i in sorted(freelas)]
     return {"fonte": fonte, "equipe": equipe, "pessoas": gente}
 
 
@@ -755,6 +765,7 @@ def _tirar_da_pos(job: str, pessoa: str) -> str:
         _chamar(M_MUDAR, {"quadro": numero, "item": job, "valores": json.dumps(
             {coluna["id"]: {"personsAndTeams": [{"id": int(p), "kind": "person"} for p in gente]}})})
         _cache.update(jobs=None)
+        _estado["toquei"].add(str(job))  # mudança minha: não vira notificação para mim
         return ""
     except Erro as e:
         return f"Saiu da ilha, mas não da pós do quadro geral: {e}"
@@ -763,6 +774,7 @@ def _tirar_da_pos(job: str, pessoa: str) -> str:
 def tirar(job: str, pessoa: str) -> dict:
     """Tira uma pessoa do vídeo, qualquer uma: da linha da ilha (a linha e a etapa ficam, para quem continuar) e da
     pós do quadro geral. Serve também para quem só estava na pós, sem linha na ilha."""
+    _estado["toquei"].add(str(job))
     job, pessoa = str(job or "").strip(), str(pessoa or "").strip()
     with _trava:
         eu = _eu()
@@ -819,6 +831,7 @@ def definir_status(job: str, rotulo: str) -> dict:
         if (origem["status"] or {}).get("nome") != certo:
             _chamar(M_MUDAR, {"quadro": numero, "item": job, "valores": json.dumps({coluna["id"]: {"label": certo}})})
             _cache.update(jobs=None)
+            _estado["toquei"].add(str(job))  # mudança minha: não vira notificação para mim
         return {"id": job, "status": certo}
 
 
@@ -849,6 +862,7 @@ def _por_na_pos(job: str, pessoa: str) -> str:
         _chamar(M_MUDAR, {"quadro": numero, "item": job, "valores": json.dumps(
             {coluna["id"]: {"personsAndTeams": [{"id": int(p), "kind": "person"} for p in gente]}})})
         _cache.update(jobs=None)
+        _estado["toquei"].add(str(job))  # mudança minha: não vira notificação para mim
         return ""
     except Erro as e:
         return f"Entrou na ilha, mas não na pós do quadro geral: {e}"
@@ -857,6 +871,7 @@ def _por_na_pos(job: str, pessoa: str) -> str:
 def atribuir(job: str, pessoa: str) -> dict:
     """Pôr uma pessoa no vídeo (pode ser quem está conectado), sem tirar ninguém: ela entra como editora na linha da
     ilha (que nasce em Na fila, se não existe) e na pós do quadro geral, e passa a ver o vídeo em "Meus"."""
+    _estado["toquei"].add(str(job))
     job, pessoa = str(job or "").strip(), str(pessoa or "").strip()
     with _trava:
         _eu()
@@ -909,6 +924,76 @@ def conciliar(agora: float | None = None) -> list[dict]:
                 _estado["falhou"].add(chave)
                 log.info("Monday: não acertei %s (%s)", linha["nome"], e)
         return mudou
+
+
+# ---------- novidades (viram notificação na ilha) ----------
+
+MAX_NOVIDADES = 4  # mais que isso de uma vez vira um aviso só (ex.: voltei das férias)
+
+
+def _arquivo_vistos() -> Path:
+    a = _arquivo()
+    return a.with_name(a.stem + "-vistos.json")
+
+
+def _ler_vistos(eu: str) -> dict | None:
+    try:
+        d = json.loads(_arquivo_vistos().read_text(encoding="utf-8"))
+        return d["jobs"] if str(d.get("eu")) == eu and isinstance(d.get("jobs"), dict) else None
+    except (OSError, ValueError, KeyError):
+        return None
+
+
+def novidades() -> list[dict]:
+    """O que mudou nos meus vídeos desde a última conferida, para virar notificação: puseram um vídeo comigo, me
+    tiraram de um, o Status de um vídeo meu mudou (o atendimento pediu ajuste, aprovou...) ou ele saiu dos abertos.
+    O que eu mesmo mudei pelo Orbit não conta. A primeira conferida só tira o retrato (ninguém recebe a lista inteira),
+    e o retrato fica guardado: o que mudou com o Orbit fechado aparece quando ele abre.
+    Devolve [{"job", "tipo": entrou|saiu|status|fechou|varios, "texto", "link"}]."""
+    with _trava:
+        if not conectado() or not _quadro("geral"):
+            return []
+        eu = _eu()
+        if eu in _compartilhadas():
+            return []  # a conta de todo mundo não é "de alguém": tudo seria novidade
+        lista = jobs()
+        da_ilha = {i["job"] for i in (ilha() if _quadro("ilha") else []) if eu in i["editores"] and i["job"]}
+        agora = {j["id"]: {"nome": j["nome"], "cliente": j["cliente"], "status": (j["status"] or {}).get("nome") or "", "url": j["url"]}
+                 for j in lista if eu in j["pos"] or j["id"] in da_ilha}
+        antes = _estado["vistos"] if _estado["vistos"] is not None else _ler_vistos(eu)
+        toquei, _estado["toquei"] = _estado["toquei"], set()
+        _estado["vistos"] = agora
+        if agora != antes:
+            try:
+                _arquivo_vistos().write_text(json.dumps({"eu": eu, "jobs": agora}, ensure_ascii=False), encoding="utf-8")
+            except OSError:
+                log.debug("Monday: não gravei o retrato das novidades", exc_info=True)
+        if antes is None:
+            return []
+        abertos = {j["id"] for j in lista}
+        nome = lambda j: f"{j['nome']} ({j['cliente']})" if j.get("cliente") else j["nome"]  # noqa: E731
+        saida = []
+        for id_, j in agora.items():
+            velho = antes.get(id_)
+            if id_ in toquei:
+                continue
+            if velho is None:
+                saida.append({"job": id_, "tipo": "entrou", "link": j["url"],
+                              "texto": f"Você entrou em {nome(j)}." + (f" Status: {j['status']}." if j["status"] else "")})
+            elif j["status"] and velho.get("status") != j["status"]:
+                saida.append({"job": id_, "tipo": "status", "link": j["url"], "texto": f"{nome(j)} mudou para {j['status']}."})
+        for id_, velho in antes.items():
+            if id_ in agora or id_ in toquei:
+                continue
+            if id_ in abertos:
+                saida.append({"job": id_, "tipo": "saiu", "link": velho.get("url") or "", "texto": f"Você saiu de {nome(velho)}."})
+            else:
+                saida.append({"job": id_, "tipo": "fechou", "link": velho.get("url") or "",
+                              "texto": f"{nome(velho)} saiu dos vídeos em aberto (aprovado ou encerrado)."})
+        if len(saida) > MAX_NOVIDADES:
+            nomes = ", ".join(agora.get(n["job"], antes.get(n["job"], {})).get("nome", "?") for n in saida[:3])
+            return [{"job": "", "tipo": "varios", "link": "", "texto": f"{len(saida)} novidades nos seus vídeos: {nomes} e mais {len(saida) - 3}."}]
+        return saida
 
 
 def comecar(job: str) -> dict:
@@ -1011,6 +1096,10 @@ def configurar(dados: dict) -> dict:
             _cfg["compartilhada"] = str(dados["compartilhada"] or "").strip()[:120]
             if not _cfg["compartilhada"]:
                 _esquecer_combinado("compartilhada")  # "nenhuma" vale para a equipe, não só para este computador
+        if "freela" in dados:
+            _cfg["freela"] = str(dados["freela"] or "").strip()[:120]
+            if not _cfg["freela"]:
+                _esquecer_combinado("freela")
         if "editores" in dados:
             conhecidos = _usuarios()
             _cfg["editores"] = [str(i) for i in dict.fromkeys(dados["editores"] or []) if str(i) in conhecidos][:60]
@@ -1054,6 +1143,7 @@ def resumo() -> dict:
     return {"conectado": conectado(), "eu": _cfg["eu"], "geral": quadro("geral"), "ilha": quadro("ilha"),
             "auto": bool(_cfg["auto"]), "editar": bool(_cfg["editar"]), "atual": _cfg["atual"], "erro": _estado["erro"],
             "compartilhada": str(_cfg["compartilhada"] or _combinado().get("compartilhada") or ""),
+            "freela": str(_cfg["freela"] or _combinado().get("freela") or ""),
             "conta": _conta(), "paginaToken": pagina_do_token(),
             "editoresEscolhidos": [str(i) for i in (_cfg["editores"] or _combinado().get("editores") or [])]}
 
@@ -1153,6 +1243,14 @@ async def run() -> None:
                 if mudou:
                     log.info("Monday: acertei pela ligação com o quadro geral: %s", mudou)
                     orbit.publish("monday", motivo="ligacao")
+            if conectado() and time.time() - _estado["novidades_t"] >= ESPERA_CONCILIAR:
+                _estado["novidades_t"] = time.time()
+                from . import gamemode
+                for n in await asyncio.to_thread(novidades):  # puseram um vídeo comigo, o status mudou...
+                    if gamemode.allows("monday"):
+                        orbit.publish("notify", text=n["texto"], kind="monday", link=n["link"])
+                    else:
+                        gamemode.hold(n["texto"], "monday")
             if conectado() and _cfg["auto"] and _cfg.get("atual"):
                 dv = await orbit.resolve_data(playing=False)
                 if dv.get("running"):

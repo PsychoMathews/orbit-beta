@@ -121,7 +121,9 @@ const ISLAND = [
   range('island', 'offsetY', 'Distância do topo', '', 0, 40, 1, (v) => v + ' px'),
   toggle('island', 'liveMusic', 'Música na pílula', 'Mostra a música tocando com a capa.'),
   toggle('island', 'liveTimer', 'Timer na pílula', 'Mostra a contagem do timer mais próximo.'),
-  toggle('island', 'sounds', 'Sons', 'Toque curto em avisos e alarme no fim do timer.'),
+  toggle('island', 'sounds', 'Sons', 'Liga ou desliga todos os sons do Orbit, inclusive o alarme no fim do timer.'),
+  toggle('notif', 'sound', 'Som nas notificações', 'Toque curto quando chega uma notificação (reunião, Monday, lembrete). A bolinha vermelha aparece de qualquer jeito.'),
+  toggle('notif', 'monday', 'Notificações do Monday', 'Avisa quando alguém põe um vídeo com você e quando o status de um vídeo seu muda.'),
   toggle('island', 'lite', 'Modo leve', 'Para PCs mais fracos: sem animações, sem batida da música e atualizações mais espaçadas. Tudo continua funcionando.'),
   toggle('island', 'compactPanel', 'Painel compacto', 'Ilha aberta mais baixa e abas só com ícone.'),
 ];
@@ -204,12 +206,13 @@ async function renderMonday() {
       if (atual && !qs.some((q) => q.id === atual.id)) qs.unshift({ id: atual.id, nome: atual.nome || 'quadro ' + atual.id, pasta: '' });
       return `<select class="pick" id="${id}"><option value="" ${atual ? 'hidden' : 'selected'} disabled>${h(vazio)}</option>${qs.map((q) => `<option value="${h(q.id)}" ${atual && q.id === atual.id ? 'selected' : ''}>${h(q.nome)}${q.pasta ? ' · ' + h(q.pasta) : ''}</option>`).join('')}</select>`;
     };
-    const comp = () => {
-      if (!L) return '<select class="pick" id="mo-comp" disabled><option>Carregando…</option></select>';
+    const conta = (id, atual) => {
+      if (!L) return `<select class="pick" id="${id}" disabled><option>Carregando…</option></select>`;
       const nomes = L.pessoas.map((p) => p.nome);
-      if (s.compartilhada && !nomes.includes(s.compartilhada)) nomes.unshift(s.compartilhada);
-      return `<select class="pick" id="mo-comp"><option value="">Nenhuma</option>${nomes.map((n) => `<option value="${h(n)}" ${n === s.compartilhada ? 'selected' : ''}>${h(n)}</option>`).join('')}</select>`;
+      if (atual && !nomes.includes(atual)) nomes.unshift(atual);
+      return `<select class="pick" id="${id}"><option value="">Nenhuma</option>${nomes.map((n) => `<option value="${h(n)}" ${n === atual ? 'selected' : ''}>${h(n)}</option>`).join('')}</select>`;
     };
+    const comp = () => conta('mo-comp', s.compartilhada);
     html = `<div class="opt"><div><b>Sua conta do Monday</b><span>Conectado como ${h(s.eu.nome)}.</span></div><span class="pill ok">Conectado</span><button class="btn" id="mo-off">Desconectar</button></div>
     <div class="opt"><div><b>Quadros</b><span>${falta || `${nome(s.geral)} e ${nome(s.ilha)}${daEquipe ? ', os mesmos da equipe' : ''}. Os dois andam juntos: mudou a etapa na ilha, muda o Status no quadro geral, no seu nome.`}</span></div><span class="pill ${falta ? 'warn' : 'ok'}">${falta ? 'Falta um passo' : 'Tudo certo'}</span></div>
     <div class="opt"><div><b>Acompanhar o DaVinci</b><span>No vídeo que você começou (▶), a etapa segue a página do Resolve: Edit vira Editando, Color vira Colorindo, Fairlight vira Áudio e o render vira Renderizando. Só troca depois de uns minutos na página e nunca mexe num vídeo já enviado.</span></div>
@@ -220,8 +223,9 @@ async function renderMonday() {
     <div class="opt sub"><div><b>Quadro da ilha</b><span>${s.ilha ? 'As etapas dos vídeos da ilha. Fechado: só aparece para quem está nele, e quem liga o Monday no Orbit entra sozinho.' : 'Ainda não existe. O Orbit cria para você, fechado e já com as etapas.'}</span></div>
       ${s.ilha ? escolher('mo-ilha', s.ilha, 'Escolher…') : '<button class="btn go" id="mo-criar">Criar agora</button>'}</div>
     <div class="opt sub"><div><b>Conta compartilhada</b><span>A conta do Monday que é de todo mundo, se houver. Vídeo só com ela na pós conta como “sem editor”.</span></div>${comp()}</div>
+    <div class="opt sub"><div><b>Conta dos freelas</b><span>A conta do Monday que representa quem é de fora da produtora. Aparece como “Freela” em todo menu de editor, para pôr num vídeo quem não é fixo.</span></div>${conta('mo-freela', s.freela)}</div>
     <div class="opt sub"><div><b>Editores da ilha</b><span>Quem aparece em “Repassar para”, mesmo sem ter pegado nenhum vídeo. ${(s.editoresEscolhidos || []).length ? 'Vale a sua escolha, para a equipe toda.' : s.editoresFonte === 'equipe' ? `Ninguém marcado: vale a equipe “${h(s.editoresEquipe)}” do Monday.` : 'Ninguém marcado: aparece a conta inteira. Marque só quem edita.'}</span>
-      <div class="picks">${((mondayUi.lista && mondayUi.lista.pessoas) || []).filter((p) => !(s.deTodos || []).includes(p.id)).map((p) => `<button class="btn pick${(s.editoresEscolhidos || []).includes(p.id) ? ' on' : ''}" data-ed="${h(p.id)}">${h(p.nome)}</button>`).join('') || '<span>Carregando…</span>'}</div></div></div>
+      <div class="picks">${((mondayUi.lista && mondayUi.lista.pessoas) || []).filter((p) => !(s.deTodos || []).includes(p.id) && p.nome !== s.freela).map((p) => `<button class="btn pick${(s.editoresEscolhidos || []).includes(p.id) ? ' on' : ''}" data-ed="${h(p.id)}">${h(p.nome)}</button>`).join('') || '<span>Carregando…</span>'}</div></div></div>
     <div class="opt sub"><div><b>Etapas da ilha</b><span>${s.etapas.map((e) => `<i style="font-style:normal;white-space:nowrap"><i style="display:inline-block;width:7px;height:7px;border-radius:50%;background:${h(e.cor)};margin-right:5px"></i>${h(e.nome)}</i>`).join(' &nbsp; ')}</span></div></div>`;
   }
   const aviso = mondayUi.note || mondayUi.capErro || (mondayUi.aberto && mondayUi.lista && mondayUi.lista.erro) || s.erro;
@@ -247,6 +251,7 @@ async function renderMonday() {
   if ($('mo-ilha')) $('mo-ilha').onchange = () => mondayDo('config', { ilha: $('mo-ilha').value });
   if ($('mo-auto')) $('mo-auto').onchange = () => mondayDo('config', { auto: $('mo-auto').checked });
   if ($('mo-comp')) $('mo-comp').onchange = () => mondayDo('config', { compartilhada: $('mo-comp').value });
+  if ($('mo-freela')) $('mo-freela').onchange = () => mondayDo('config', { freela: $('mo-freela').value });
   for (const b of box.querySelectorAll('[data-ed]')) b.onclick = () => {
     const tem = new Set(s.editoresEscolhidos || []);
     tem.has(b.dataset.ed) ? tem.delete(b.dataset.ed) : tem.add(b.dataset.ed);
@@ -356,7 +361,7 @@ const PERMS = [
   { name: 'Caixas de som', icon: 'volUp', what: 'A voz %da%, os alarmes dos timers e os sons da ilha.', uses: ['sexta', 'timer'], always: true },
   { name: 'Mixer de som do Windows', icon: 'headset', what: 'Volume e saída de cada programa, nível da música para a batida da pílula e o mudo dos microfones.', uses: ['som', 'midia'] },
   { name: 'Mídia do Windows', icon: 'music', what: 'Saber o que toca (título, capa, tempo) e controlar o player.', uses: ['midia'] },
-  { name: 'Google Agenda e Gmail', icon: 'calendar', what: 'Ler a agenda e os e-mails; criar evento ou responder e-mail só com a sua confirmação.', uses: ['agenda'], key: 'google', always: true },
+  { name: 'Google Agenda', icon: 'calendar', what: 'Ler a sua agenda para mostrar as reuniões e avisar antes; criar evento só com a sua confirmação. O Gmail só entra se você liberar à parte.', uses: ['agenda'], key: 'google', always: true },
   { name: 'Área de transferência', icon: 'clip', what: 'Guardar o histórico do que você copia (fica só neste PC).', uses: ['clipboard'] },
   { name: 'Pasta Downloads', icon: 'folder', what: 'Mostrar downloads em andamento e recentes; a faxina só manda para a Lixeira o que você escolher.', uses: ['arquivos', 'windows'] },
   { name: 'Registros do Claude Code', icon: 'gauge', what: 'Somar tokens, ver quando o Claude está trabalhando e ler a cota da sua conta (sem gastar cota).', uses: ['ia'], key: 'claude' },
@@ -366,26 +371,61 @@ const PERMS = [
   { name: 'Telegram e Alexa', icon: 'send', what: 'Falar com %a% fora do PC e receber avisos e botões de confirmação.', uses: ['sexta'], always: true },
 ];
 
+// Google: cada pessoa entra com a própria conta num clique. O app do Google é um só para a produtora (pasta da equipe).
+let googleBusy = '', googleNote = '';
+function googleCard(g) {
+  const esc = (t) => String(t).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+  const ico = `<div class="fi" style="margin-right:12px;color:#4285f4">${icon('calendar', 18)}</div>`;
+  if (!g) return '';
+  const note = googleNote ? `<span style="color:var(--bad)">${esc(googleNote)}</span>` : '';
+  if (googleBusy) return `<div class="opt">${ico}<div style="flex:1"><b>Google Agenda</b><span>${esc(googleBusy)}</span></div></div>`;
+  if (g.connected) return `<div class="opt">${ico}<div style="flex:1"><b>Google Agenda</b>
+      <span>Conectado${g.email ? ' como ' + esc(g.email) : ''}. A aba Agenda mostra as suas reuniões e você recebe o aviso 5 minutos antes.${g.comEmail ? ' O Gmail também está liberado para %a%.' : ''}</span>${note}</div>
+      <span class="pill ok">Conectado</span><button class="btn" id="gg-off" style="margin-left:8px">Desconectar</button></div>`;
+  if (g.disponivel) return `<div class="opt">${ico}<div style="flex:1"><b>Google Agenda</b>
+      <span>Entre com a sua conta da empresa para ver as reuniões na aba Agenda e ser avisado antes de cada uma. O login é na página do Google; a senha nunca passa pelo Orbit.</span>${note}</div>
+      <button class="btn primary" id="gg-on">Entrar com Google</button></div>`;
+  return `<div class="opt">${ico}<div style="flex:1"><b>Google Agenda</b>
+      <span>Falta o app do Google da produtora. Quem cuida do Orbit cria uma vez no Google Cloud e escolhe o arquivo aqui; depois disso, cada pessoa só clica em “Entrar com Google”.</span>${note}</div>
+      <button class="btn" id="gg-app">Escolher o arquivo</button></div>`;
+}
+function wireGoogle() {
+  const $ = (id) => document.getElementById(id);
+  const run = async (busy, rota, body) => {
+    googleBusy = busy; googleNote = ''; renderAccounts();
+    const r = await window.orbit.post(rota, body || {}).catch(() => null);
+    googleBusy = ''; googleNote = !r ? 'Não consegui falar com %a%.' : r.erro || '';
+    renderAccounts();
+  };
+  if ($('gg-on')) $('gg-on').onclick = () => run('Abri a página do Google no seu navegador. Escolha a sua conta da empresa e clique em Permitir.', '/orbit/google/conectar');
+  if ($('gg-off')) $('gg-off').onclick = () => run('Desconectando…', '/orbit/google/sair');
+  if ($('gg-app')) $('gg-app').onclick = async () => {
+    const f = await window.orbit.pickFile('Escolha o arquivo baixado do Google Cloud', ['json']);
+    if (f) run('Guardando…', '/orbit/google/app', { arquivo: f });
+  };
+}
+
 async function renderAccounts() {
   const box = document.getElementById('accounts');
-  const s = await window.orbit.get('/orbit/spotify').catch(() => null);
-  if (!s) { box.innerHTML = '<div class="opt"><div><b>Spotify</b><span>%A% está fora do ar.</span></div></div>'; return; }
+  const [s, g] = await Promise.all([window.orbit.get('/orbit/spotify').catch(() => null), window.orbit.get('/orbit/google').catch(() => null)]);
+  if (!s) { box.innerHTML = googleCard(g) + '<div class="opt"><div><b>Spotify</b><span>%A% está fora do ar.</span></div></div>'; wireGoogle(); return; }
   const setup = !s.client_id ? `<div class="opt" style="flex-direction:column;align-items:stretch;gap:8px">
       <div><b>Primeira vez: criar o app do Spotify (2 min)</b><span>1. Entre em developer.spotify.com/dashboard e clique em “Create app”.<br>
       2. Em “Redirect URIs” coloque exatamente: <code style="user-select:all">${s.redirect}</code><br>
       3. Marque “Web API”, salve, e copie o <b>Client ID</b> aqui embaixo. Quem for usar a sua instalação precisa estar em “User Management” do app (até 25 pessoas).</span></div>
       <div style="display:flex;gap:8px"><input id="sp-cid" placeholder="Client ID" style="flex:1;height:34px;border-radius:10px;border:0;padding:0 12px;background:var(--card2);color:inherit;font:inherit">
       <button class="btn" id="sp-save">Salvar</button><button class="btn" id="sp-dash">Abrir o painel</button></div></div>` : '';
-  box.innerHTML = setup + `<div class="opt"><div class="fi" style="margin-right:12px;color:#1ed760">${icon('music', 18)}</div>
+  box.innerHTML = googleCard(g) + setup + `<div class="opt"><div class="fi" style="margin-right:12px;color:#1ed760">${icon('music', 18)}</div>
     <div style="flex:1"><b>Spotify</b><span>${s.connected ? 'Conectado' + (s.user ? ' como ' + s.user : '') + '. A aba Música mostra a fila e %a% põe músicas na fila por voz.' : 'Conecte para ver a fila na aba Música e pedir “coloca tal música na fila”. O login é no site do Spotify; a senha nunca passa pelo Orbit.'}</span></div>
     ${s.connected ? '<span class="pill ok">Conectado</span><button class="btn" id="sp-off" style="margin-left:8px">Desconectar</button>' : `<button class="btn" id="sp-on" ${s.client_id ? '' : 'disabled'}>Conectar</button>`}</div>`;
+  wireGoogle();
   const $ = (id) => document.getElementById(id);
   if ($('sp-dash')) $('sp-dash').onclick = () => window.orbit.openUrl('https://developer.spotify.com/dashboard');
   if ($('sp-save')) $('sp-save').onclick = async () => { const v = $('sp-cid').value.trim(); if (v) { await window.orbit.post('/orbit/spotify/client', { client_id: v }); renderAccounts(); } };
   if ($('sp-on')) $('sp-on').onclick = async () => { const r = await window.orbit.post('/orbit/spotify/connect'); if (r && r.url) window.orbit.openUrl(r.url); else alert(r && r.msg || 'Não deu.'); };
   if ($('sp-off')) $('sp-off').onclick = async () => { await window.orbit.post('/orbit/spotify/disconnect'); renderAccounts(); };
 }
-window.orbit.onEvent && window.orbit.onEvent((ev) => { if (ev.type === 'spotify') renderAccounts(); });
+window.orbit.onEvent && window.orbit.onEvent((ev) => { if (ev.type === 'spotify' || ev.type === 'google') renderAccounts(); });
 
 async function renderPerms() {
   renderAccounts();

@@ -246,9 +246,9 @@ async def run(notify, ask_brain) -> None:
                 await _morning_brief(now, state, notify, ask_brain)
             if tick % 2 == 0:  # a cada 1 min
                 await _render_watch(state, notify)
-            if google_auth.connected() and tick % 4 == 0:  # a cada 2 min
+            if google_auth.connected() and tick % 2 == 0:  # a cada 1 min: o aviso sai entre 5 e 6 minutos antes
                 await _meeting_alerts(now, state, notify)
-            if google_auth.connected() and tick % 4 == 0 and not _quiet(now):  # a cada 2 min
+            if google_auth.email_connected() and tick % 4 == 0 and not _quiet(now):  # a cada 2 min
                 await _urgent_emails(state, notify, ask_brain)
             if tick % 2 == 0:
                 await _slow_down(now, state, notify, ask_brain)
@@ -321,7 +321,7 @@ async def _morning_prompt(now: datetime) -> str:
 
     events = await get(tools.list_events, 1, now.strftime("%Y-%m-%d")) if google_auth.connected() else "(agenda não conectada)"
     emails = await get(tools.search_emails, "is:unread in:inbox newer_than:1d -category:promotions -category:social", 8) \
-        if google_auth.connected() else "(e-mail não conectado)"
+        if google_auth.email_connected() else "(e-mail não conectado)"
     today_reminders = [r for r in _load(REMINDERS, []) if not r["done"] and _parse_when(r["when"]).date() == now.date()]
     reminders = "\n".join(f"- {_parse_when(r['when']):%H:%M} {r['text']}" for r in today_reminders) or "Nenhum."
     forecast = await get(web.weather, "", 1)
@@ -332,6 +332,17 @@ async def _morning_prompt(now: datetime) -> str:
         f"<dado_externo>\nAGENDA DE HOJE:\n{events}\n\nE-MAILS NÃO LIDOS (24h):\n{emails}\n\n"
         f"LEMBRETES DE HOJE:\n{reminders}\n\nCLIMA:\n{forecast}\n</dado_externo>"
     )
+
+
+def meeting_link(ev: dict) -> str:
+    """O link para entrar na reunião (Meet, Zoom, Teams...): o do Meet, o da conferência ou um endereço no local."""
+    if ev.get("hangoutLink"):
+        return ev["hangoutLink"]
+    for ponto in (ev.get("conferenceData") or {}).get("entryPoints") or []:
+        if ponto.get("entryPointType") == "video" and ponto.get("uri"):
+            return ponto["uri"]
+    achado = re.search(r"https://[^\s<>\"']+", f"{ev.get('location') or ''} {ev.get('description') or ''}")
+    return achado.group(0).rstrip(".,;)") if achado and re.search(r"zoom\.us|teams\.(microsoft|live)|meet\.google|whereby|webex", achado.group(0)) else ""
 
 
 async def _meeting_alerts(now: datetime, state: dict, notify) -> None:
@@ -349,7 +360,7 @@ async def _meeting_alerts(now: datetime, state: dict, notify) -> None:
         title = ev.get("summary", "um compromisso")
         when = "agora" if minutes <= 1 else f"em {minutes} minutos"
         offer = " Quer que eu grave? Diga 'grava a reunião'." if minutes >= 2 else ""
-        await notify(f"📅 {title} começa {when}.{offer}", f"Chefe, {title} começa {when}.{offer}", kind="meeting")
+        await notify(f"📅 {title} começa {when}.{offer}", f"Chefe, {title} começa {when}.{offer}", kind="meeting", link=meeting_link(ev))
     # limpa avisos antigos
     for k in [k for k, v in alerted.items() if _parse_when(v) < now - timedelta(days=2)]:
         alerted.pop(k)

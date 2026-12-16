@@ -9,6 +9,7 @@ Todas as rotas exigem o cabeçalho X-Orbit: 1 e nenhum Origin, o que impede site
 - GET  /orbit/media           música tocando (qualquer player do Windows).
 - POST /orbit/media/{action}  play_pause, next, previous, seek_forward, seek_back, seek_to ({"id", "position"}), volume_up, volume_down.
 - GET  /orbit/agenda          próximos eventos da agenda Google.
+- GET  /orbit/google          conta Google: conectada? como quem? existe o app da produtora? POST /orbit/google/conectar|sair|app.
 - GET  /orbit/reminders       lembretes pendentes.
 - GET  /orbit/resolve         projeto aberto, fila de render e licença do DaVinci.
 - GET  /orbit/mics            microfones ligados, o padrão do sistema e o escolhido.
@@ -315,7 +316,7 @@ async def agenda(request: web.Request) -> web.Response:
     """Sem parâmetro: hoje e amanhã. ?month=AAAA-MM: o mês inteiro (para o calendário da aba)."""
     from . import google_auth, tools
     if not google_auth.connected():
-        return web.json_response({"connected": False, "events": []})
+        return web.json_response({"connected": False, "events": [], "disponivel": google_auth.app_file() is not None})
     month = request.query.get("month", "")
     now = datetime.now(TZ)
     if month:
@@ -344,6 +345,32 @@ async def agenda(request: web.Request) -> web.Response:
             cached = cached or (0.0, [])
     done = _done()
     return web.json_response({"connected": True, "events": [{**e, "done": e.get("id") in done} for e in cached[1]]})
+
+
+async def google_get(request: web.Request) -> web.Response:
+    from . import google_auth
+    return web.json_response(await asyncio.to_thread(google_auth.estado))
+
+
+async def google_post(request: web.Request) -> web.Response:
+    """conectar (abre o login do Google no navegador e espera) | sair | app (o arquivo do app da produtora)."""
+    from . import google_auth
+    acao = request.match_info["acao"]
+    try:
+        corpo = await request.json()
+    except Exception:
+        corpo = {}
+    acoes = {"conectar": lambda: google_auth.entrar(com_email=bool(corpo.get("email"))),
+             "sair": google_auth.sair, "app": lambda: google_auth.guardar_app(str(corpo.get("arquivo") or ""))}
+    if acao not in acoes:
+        return web.json_response({"erro": "Ação desconhecida."}, status=404)
+    try:
+        valor = await asyncio.to_thread(acoes[acao])
+    except RuntimeError as e:
+        return web.json_response({"erro": str(e)})
+    _agenda_cache.clear()
+    publish("google", connected=valor.get("connected", False))
+    return web.json_response(valor)
 
 
 async def agenda_done(request: web.Request) -> web.Response:
@@ -713,7 +740,7 @@ async def monday_post(request):
     chamadas = {
         "conectar": lambda: monday.conectar(b.get("token")),
         "desconectar": monday.desconectar,
-        "config": lambda: monday.configurar({k: b[k] for k in ("geral", "ilha", "auto", "editar", "compartilhada", "editores") if k in b}),
+        "config": lambda: monday.configurar({k: b[k] for k in ("geral", "ilha", "auto", "editar", "compartilhada", "editores", "freela") if k in b}),
         "criar-ilha": lambda: monday.criar_ilha(str(b.get("nome") or "Ilha de edição")),
         "etapa": lambda: monday.definir_etapa(str(b.get("job") or ""), str(b.get("etapa") or "")),
         "atual": lambda: monday.definir_atual(b.get("job")),
@@ -916,6 +943,8 @@ async def start(send_to_telegram=None) -> None:
     app.router.add_post("/orbit/media/{action}", media_post)
     app.router.add_get("/orbit/agenda", agenda)
     app.router.add_post("/orbit/agenda/done", agenda_done)
+    app.router.add_get("/orbit/google", google_get)
+    app.router.add_post("/orbit/google/{acao}", google_post)
     app.router.add_get("/orbit/reminders", reminders)
     app.router.add_get("/orbit/resolve", resolve_info)
     app.router.add_get("/orbit/timers", timers_get)

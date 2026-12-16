@@ -95,7 +95,7 @@ ALEXA_VOICE_MODEL = os.getenv("ALEXA_VOICE_MODEL", "eleven_flash_v2_5")
 
 # Proatividade: resumo da manhã (HH:MM; vazio desliga), aviso de reunião, silêncio para avisos automáticos.
 MORNING_TIME = os.getenv("MORNING_TIME", "08:00")
-MEETING_ALERT_MIN = int(os.getenv("MEETING_ALERT_MIN", "10"))
+MEETING_ALERT_MIN = int(os.getenv("MEETING_ALERT_MIN", "5"))  # minutos antes da reunião em que o aviso aparece
 QUIET_START = int(os.getenv("QUIET_START", "23"))
 QUIET_END = int(os.getenv("QUIET_END", "7"))
 # Falar os avisos também nas caixas de som do PC (1 = sim).

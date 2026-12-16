@@ -296,7 +296,7 @@ async def _on_startup(app) -> None:
             await app.bot.send_message(chat_id, text[i:i + 4000])
         await _ask_confirmations(app.bot, chat_id, pending_ids)
 
-    async def notify(text, speak_text, kind="proactive"):
+    async def notify(text, speak_text, kind="proactive", link=""):
         """Aviso proativo: ilha do PC, Telegram (texto + voz) e, se PC_SPEAK, caixas de som do PC. speak_text=None: só texto."""
         chat_id = config.OWNER_ID
         text = personalizar(text)  # frases prontas dizem "chefe": troca pelo tratamento escolhido (ou tira)
@@ -304,7 +304,7 @@ async def _on_startup(app) -> None:
         if not gamemode.allows(kind):
             gamemode.hold(text, kind)  # modo jogo: guarda para o resumo
             return
-        orbit.publish("notify", text=text, kind=kind)  # primeiro a ilha: não depende da internet
+        orbit.publish("notify", text=text, kind=kind, **({"link": link} if link else {}))  # primeiro a ilha: não depende da internet
         if app:
             try:
                 await app.bot.send_message(chat_id, text)

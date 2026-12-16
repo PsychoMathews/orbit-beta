@@ -52,6 +52,7 @@ function sparkline(canvas, values, color) {
 // Som curto gerado (sem arquivos).
 function chime(kind = 'soft') {
   if (Orbit.cfg && !Orbit.cfg.island.sounds) return;
+  if (kind === 'notif') { if (Orbit.cfg && Orbit.cfg.notif && Orbit.cfg.notif.sound === false) return; kind = 'soft'; }
   try {
     const ctx = new AudioContext(), now = ctx.currentTime;
     const notes = kind === 'alarm' ? [880, 660, 880, 660, 880] : [740, 988];
@@ -306,6 +307,7 @@ function buildTabs() {
   gear.onclick = () => Orbit.openConfig();
   $tabs.append(pin, gear);
   setPinned(Orbit.pinned);
+  Orbit.modules.avisos?.badge?.(); // as abas foram refeitas: a bolinha das notificações volta
   if (Orbit.mode === 'expanded') showTab(Orbit.tab === 'config' || Orbit.order().includes(Orbit.tab) ? Orbit.tab : Orbit.order()[0]);
 }
 

@@ -323,7 +323,8 @@ function retry() {
 }
 
 // Rotas que podem demorar mais (varredura do disco, pergunta para a IA).
-const SLOW = { '/orbit/monday': 45000, '/orbit/monday?novo=1': 45000, '/orbit/monday/criar-ilha': 65000, '/orbit/monday/etapa': 65000, '/orbit/monday/config': 65000, '/orbit/monday/conectar': 40000, '/orbit/monday/atual': 65000, '/orbit/monday/quadros': 45000, '/orbit/monday/quadros?novo=1': 45000, '/orbit/cleanup': 70000, '/orbit/windows/clean': 120000,
+const SLOW = { '/orbit/monday': 45000, '/orbit/monday?novo=1': 45000, '/orbit/monday/criar-ilha': 65000, '/orbit/monday/etapa': 65000, '/orbit/monday/config': 65000, '/orbit/monday/conectar': 40000, '/orbit/monday/atual': 65000, '/orbit/monday/quadros': 45000, '/orbit/monday/quadros?novo=1': 45000, '/orbit/cleanup': 70000, '/orbit/google/conectar': 310000, // a pessoa escolhe a conta no navegador
+  '/orbit/windows/clean': 120000,
   '/orbit/pastas/criar': 180000, '/orbit/pastas/indice': 60000, '/orbit/pastas/listar': 30000, '/orbit/pastas/previa': 30000 }; // servidor por rede, às vezes lento
 
 function bridge(method, p, body) {
@@ -985,6 +986,16 @@ ipcMain.handle('pick-folder', async (_e, start, title) => {
     return r.canceled || !r.filePaths[0] ? null : r.filePaths[0];
   } finally { island.setFocusable(false); }
 });
+// Seletor de arquivo (o app do Google da produtora, em Configurações). Mesmo esquema do seletor de pastas.
+ipcMain.handle('pick-file', async (_e, title, exts) => {
+  if (!island) return null;
+  island.setFocusable(true);
+  try {
+    const r = await dialog.showOpenDialog(island, { title: title || 'Escolher arquivo', properties: ['openFile'],
+      filters: Array.isArray(exts) && exts.length ? [{ name: 'Arquivos', extensions: exts.map(String) }] : [] });
+    return r.canceled || !r.filePaths[0] ? null : r.filePaths[0];
+  } finally { island.setFocusable(false); }
+});
 ipcMain.on('file-show', (_e, f) => { if (f && fs.existsSync(f)) shell.showItemInFolder(f); else shell.openPath(DL_DIR); });
 const dragIconCache = new Map();
 ipcMain.on('file-drag', (e, f) => {
@@ -1025,7 +1036,7 @@ ipcMain.handle('config-import', async () => {
     if (!c.modules || !c.island) return { error: 'Esse arquivo não é uma configuração do Orbit.' };
     // Só as chaves conhecidas entram (um arquivo estranho não injeta nada).
     const pick = (src, base) => Object.fromEntries(Object.keys(base).filter((k) => k in (src || {})).map((k) => [k, src[k]]));
-    saveConfig({ island: pick(c.island, DEFAULTS.island), friday: pick(c.friday, DEFAULTS.friday), clipboard: pick(c.clipboard, DEFAULTS.clipboard),
+    saveConfig({ island: pick(c.island, DEFAULTS.island), friday: pick(c.friday, DEFAULTS.friday), clipboard: pick(c.clipboard, DEFAULTS.clipboard), notif: pick(c.notif, DEFAULTS.notif),
       modules: { enabled: pick(c.modules.enabled, DEFAULTS.modules.enabled), order: (c.modules.order || []).filter((id) => MODULES.some((m) => m.id === id)) } });
     return { ok: true };
   } catch { return { error: 'Não consegui ler esse arquivo.' }; }
