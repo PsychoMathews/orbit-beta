@@ -1,6 +1,8 @@
 # Continuar no Windows (a partir da branch `mac`)
 
 Roteiro para pegar no Windows tudo o que foi feito no Mac e fechar a versão de Windows. Escrito em 16/12/2026.
+O contexto da conversa (visão, combinados, decisões, pendências) está no
+[RETOMADA-WINDOWS-17-12.md](RETOMADA-WINDOWS-17-12.md): leia aquele primeiro.
 
 **Estado:** a branch `mac` está mais de 30 commits à frente da `master` e **nunca rodou no Windows**. Os testes
 automáticos passam no Mac (`258 OK, 2 pulados`). O código é um só para os dois sistemas; o que é de um sistema só
