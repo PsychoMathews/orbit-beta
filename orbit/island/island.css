@@ -398,6 +398,7 @@ html.vlayout .tab .nbadge { position: static; margin-left: auto; box-shadow: non
 .step.done { color: var(--dim); } .step.done > i { color: var(--tint); background: color-mix(in srgb, var(--tint) 16%, var(--card2)); }
 button.step.done:hover { color: var(--fg); background: var(--card2); }
 .seclbl { font-size: 11px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; color: var(--faint); padding: 14px 4px 6px; }
+.seclbl.first { padding-top: 0; }
 .flabel { font-size: 11.5px; font-weight: 600; color: var(--dim); padding: 0 4px 6px; }
 .tick { flex: none; width: 18px; height: 18px; border-radius: 50%; display: grid; place-items: center; color: transparent; box-shadow: inset 0 0 0 1.5px var(--faint);
   transition: background .2s, box-shadow .2s, transform .2s var(--spring); }

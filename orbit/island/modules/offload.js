@@ -65,6 +65,10 @@ Orbit.register({
     view.addEventListener('click', (e) => this.clique(e));
     view.addEventListener('input', (e) => { const k = e.target.dataset.campo; if (k && this.form) this.form[k] = e.target.value; });
     view.addEventListener('keydown', (e) => { if (e.key === 'Enter' && e.target.dataset.campo && this.passo === 2) this.ir(3); });
+    // A ilha não recebe teclado por padrão (para não roubar o foco do que a pessoa está fazendo): pede o teclado
+    // quando ela clica num campo e devolve quando sai dos campos. Sem isso não dá para digitar nada.
+    view.addEventListener('mousedown', (e) => { if (e.target.matches('input')) this.teclado(true); });
+    view.addEventListener('focusout', (e) => { if (e.target.matches('input') && !e.relatedTarget?.matches?.('input')) this.teclado(false); });
     this.pintar();
   },
   show() {
@@ -79,17 +83,19 @@ Orbit.register({
     });
     this.loop();
   },
-  hide() { this.visivel = false; this.loop(); },
+  hide() { this.visivel = false; this.teclado(false); this.loop(); },
+  teclado(on) { api.focus(on); },
 
   vazio() { return { origem: '', rotulo: '', cartao: false, numero: '', nome: '', rolo: '', destinos: [], ...(this.ultimo || {}) }; },
   ir(passo) {
     if (passo === 4 && !this.form.destinos.length) { this.msg = 'Escolha o destino.'; this.pintar(); return; }
     this.passo = passo; this.msg = '';
+    this.teclado(passo === 2); // o passo Projeto já abre pronto para digitar; nos outros o teclado volta para o que estava em uso
     this.pintar();
     if (passo === 2) this.view.querySelector(`[data-campo="${this.form.numero ? (this.form.nome ? 'rolo' : 'nome') : 'numero'}"]`)?.focus();
   },
-  seguir(id) { this.jobId = id; this.form = null; this.msg = this.aviso = ''; this.pintar(); },
-  novo() { this.jobId = ''; this.form = null; this.passo = 1; this.msg = this.aviso = ''; this.pintar(); this.carregar(); },
+  seguir(id) { this.jobId = id; this.form = null; this.msg = this.aviso = ''; this.teclado(false); this.pintar(); },
+  novo() { this.jobId = ''; this.form = null; this.passo = 1; this.msg = this.aviso = ''; this.teclado(false); this.pintar(); this.carregar(); },
   origemEscolhida(origem, rotulo, cartao) {
     this.form = { ...(this.form || this.vazio()), origem, rotulo, cartao };
     this.ir(2);
@@ -244,7 +250,7 @@ Orbit.register({
         <div style="flex:1;min-width:0"><div class="ellipsis" style="font-weight:600">${esc(nome)}</div><div class="faint ellipsis">${esc(sub)}</div>${aviso}</div>
         ${c.ocupado ? '<span class="chip">Copiando</span>' : `<button class="btn sm" data-of="ejetar" data-origem="${esc(c.origem)}">Ejetar</button><span style="display:flex;color:var(--faint)">${icon('right', 14)}</span>`}</div>`;
     }).join('');
-    return [`<div class="list">${cartoes || '<div class="empty" style="padding:14px 0">Nenhum cartão conectado.</div>'}
+    return [`<div class="seclbl first">Copiar de</div><div class="list">${cartoes || '<div class="empty" style="padding:14px 0">Nenhum cartão conectado.</div>'}
       <div class="item click" data-of="pasta"><span style="display:flex;color:var(--dim)">${icon('folder', 18)}</span><span style="flex:1;font-weight:600">Outra pasta</span><span style="display:flex;color:var(--faint)">${icon('right', 14)}</span></div></div>
       ${ativos.length ? this.secao('Copiando agora') + `<div class="list">${ativos.map((j) => this.linhaDoJob(j)).join('')}</div>` : ''}
       ${prontos.length ? this.secao('Hoje') + `<div class="list">${prontos.map((j) => this.linhaDoJob(j)).join('')}</div>` : ''}`];
@@ -266,8 +272,8 @@ Orbit.register({
         <span class="tick${on ? ' on' : ''}">${icon('check', 11)}</span>${this.pasta(x.caminho)}
         ${x.livre_gb != null ? `<span class="faint" style="white-space:nowrap">${x.livre_gb} GB livres</span>` : ''}</div>`;
     }).join('');
-    return [`<div class="list">${itens}
-      <div class="item click" data-of="outro-destino"><span style="display:flex;color:var(--dim)">${icon('folderPlus', 18)}</span><span style="flex:1;font-weight:600">Outra pasta</span><span style="display:flex;color:var(--faint)">${icon('right', 14)}</span></div></div>
+    return [`<div class="seclbl first">Copiar para</div><div class="list">${itens}
+      <div class="item click" data-of="outro-destino"><span style="display:flex;color:var(--dim)">${icon('folderPlus', 18)}</span><span style="flex:1;font-weight:600">${itens ? 'Outra pasta' : 'Escolher pasta'}</span><span style="display:flex;color:var(--faint)">${icon('right', 14)}</span></div></div>
       ${this.erro()}${this.rodape('<button class="btn" data-of="voltar">Voltar</button>', `<button class="btn primary tint" data-of="seguinte"${f.destinos.length ? '' : ' disabled'}>Continuar</button>`)}`];
   },
   // 4. Cópia: confere o que foi escolhido e começa.
