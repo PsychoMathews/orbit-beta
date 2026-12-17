@@ -43,6 +43,16 @@ class TesteOffload(unittest.TestCase):
             "origem": "/Volumes/CARTAO_A", "destinos": ["/Volumes/SSD_TESTE"], "numero_job": "123_26_01",
             "nome_job": "TESTE", "rolo": "B007", "nota": "nota"})
 
+    def test_arquivos_soltos_vao_como_lote_sem_origem(self):
+        r = offload.comecar("/Volumes/CARTAO_A", ["/Volumes/SSD_TESTE"], nome="TESTE",
+                            arquivos=["/Volumes/CARTAO_A/a.mov", "", "/Volumes/CARTAO_A/b.mov"], lote="Selecao")
+        self.assertEqual((r["ok"], r["arquivos"]), (True, 2))
+        self.assertEqual(self.falso.pedidos[-1]["args"], {
+            "arquivos": ["/Volumes/CARTAO_A/a.mov", "/Volumes/CARTAO_A/b.mov"], "nome_lote": "Selecao",
+            "destinos": ["/Volumes/SSD_TESTE"], "nome_job": "TESTE"})
+        offload.comecar("/Volumes/CARTAO_B", lote="sobra")                 # sem arquivos, o nome do lote não vai
+        self.assertEqual(self.falso.pedidos[-1]["args"], {"origem": "/Volumes/CARTAO_B"})
+
     def test_recusa_do_offload_vira_o_texto_dele(self):
         offload.comecar("/Volumes/CARTAO_A")
         for chamada, texto in ((lambda: offload.comecar("/Volumes/CARTAO_A"), "Esse cartão já está na fila."),

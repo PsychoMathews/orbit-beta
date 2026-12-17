@@ -258,8 +258,9 @@ A aba **Offload** liga o Orbit ao app de logagem Offload, que é instalado à pa
 Offload liga em Configurações › Recursos. O Orbit é só a interface; quem copia, confere e gera os relatórios é o
 Offload (`friday/offload.py` fala com ele, `orbit/island/modules/offload.js` é a aba).
 
-- **O que faz:** a logagem em cinco passos, com a trilha no alto da aba: **Cartão** (os cartões que o Offload
-  enxerga, ou "Outra pasta"), **Projeto** (número e nome do job, rolo), **Destino** (os favoritos e recentes do
+- **O que faz:** a logagem em cinco passos, com a trilha no alto da aba: **Origem** (os cartões e discos que o Offload
+  enxerga; cada um abre a escolha entre "Tudo", "Escolher pasta" e "Escolher arquivos"; fora deles, "Outra pasta" e
+  "Outros arquivos". Vários arquivos soltos vão juntos, numa pasta com o nome do job), **Projeto** (número e nome do job, rolo), **Destino** (os favoritos e recentes do
   Offload, ou "Outra pasta"; um ou mais), **Cópia** (resumo, "Iniciar cópia" e o andamento) e **Conferência** (como
   terminou, avisos, relatório e ejetar). Antes de a cópia começar dá para voltar clicando num passo já feito. O
   cartão seguinte do mesmo job já vem com projeto e destino preenchidos. A cópia aparece na pílula e avisa quando

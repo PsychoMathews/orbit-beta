@@ -1,13 +1,13 @@
 // Offload: a logagem de cartão feita pelo app Offload, que é instalado à parte. Módulo opcional (nasce desligado).
-// O Orbit é só a interface, em cinco passos: Cartão, Projeto, Destino, Cópia e Conferência. Quem copia e confere é
+// O Orbit é só a interface, em cinco passos: Origem, Projeto, Destino, Cópia e Conferência. Quem copia e confere é
 // o Offload; o bot fala com ele pela porta de automação (friday/offload.py). Sem o Offload aberto a aba diz o que
 // falta e não faz mais nada.
 Orbit.register({
   id: 'offload',
   data: null, cartoes: null, destinos: null, outros: [], vistos: {},
   // `passo` 1 a 5; `form` é a logagem que está sendo montada; `jobId` é a cópia que a aba está acompanhando.
-  passo: 1, form: null, jobId: '', msg: '', ultimo: null, voltas: 0,
-  PASSOS: ['Cartão', 'Projeto', 'Destino', 'Cópia', 'Conferência'],
+  passo: 1, form: null, jobId: '', msg: '', ultimo: null, voltas: 0, aberto: '',
+  PASSOS: ['Origem', 'Projeto', 'Destino', 'Cópia', 'Conferência'],
   ESTADOS: { queued: ['Na fila', 'var(--dim)'], running: ['Copiando', 'var(--accent)'], paused: ['Pausado', 'var(--warn)'],
     done: ['Concluído', 'var(--ok)'], error: ['Com erro', 'var(--bad)'], cancelled: ['Cancelado', 'var(--dim)'] },
 
@@ -86,7 +86,7 @@ Orbit.register({
   hide() { this.visivel = false; this.teclado(false); this.loop(); },
   teclado(on) { api.focus(on); },
 
-  vazio() { return { origem: '', rotulo: '', cartao: false, numero: '', nome: '', rolo: '', destinos: [], ...(this.ultimo || {}) }; },
+  vazio() { return { origem: '', arquivos: [], pai: '', rotulo: '', cartao: false, numero: '', nome: '', rolo: '', destinos: [], ...(this.ultimo || {}) }; },
   ir(passo) {
     if (passo === 4 && !this.form.destinos.length) { this.msg = 'Escolha o destino.'; this.pintar(); return; }
     this.passo = passo; this.msg = '';
@@ -95,21 +95,32 @@ Orbit.register({
     if (passo === 2) this.view.querySelector(`[data-campo="${this.form.numero ? (this.form.nome ? 'rolo' : 'nome') : 'numero'}"]`)?.focus();
   },
   seguir(id) { this.jobId = id; this.form = null; this.msg = this.aviso = ''; this.teclado(false); this.pintar(); },
-  novo() { this.jobId = ''; this.form = null; this.passo = 1; this.msg = this.aviso = ''; this.teclado(false); this.pintar(); this.carregar(); },
-  origemEscolhida(origem, rotulo, cartao) {
-    this.form = { ...(this.form || this.vazio()), origem, rotulo, cartao };
+  novo() { this.jobId = ''; this.form = null; this.passo = 1; this.aberto = ''; this.msg = this.aviso = ''; this.teclado(false); this.pintar(); this.carregar(); },
+  nomeDe(caminho) { return caminho.split(/[\\/]/).filter(Boolean).pop() || caminho; },
+  paiDe(caminho) { return caminho.replace(/[\\/]+[^\\/]*[\\/]*$/, '') || caminho; },
+  // `origem` é um disco inteiro (cartao = true), uma pasta ou um arquivo; vários arquivos soltos vão em `arquivos`.
+  origemEscolhida(origem, rotulo, cartao, arquivos = []) {
+    this.form = { ...(this.form || this.vazio()), origem, rotulo, cartao, arquivos, pai: arquivos.length ? this.paiDe(arquivos[0]) : '' };
+    this.aberto = '';
     this.ir(2);
+  },
+  // Um arquivo só vai como origem (a pasta no destino leva o nome dele); vários vão juntos, como um lote.
+  arquivosEscolhidos(lista) {
+    if (lista.length === 1) this.origemEscolhida(lista[0], this.nomeDe(lista[0]), false);
+    else if (lista.length) this.origemEscolhida('', `${lista.length} arquivos`, false, lista);
   },
 
   async clique(e) {
     const b = e.target.closest('[data-of]');
     if (!b || b.disabled) return;
     const acao = b.dataset.of, origem = b.dataset.origem || '';
-    if (acao === 'cartao') this.origemEscolhida(origem, b.dataset.rotulo || origem, true);
+    if (acao === 'cartao') { this.aberto = this.aberto === origem ? '' : origem; this.pintar(); } // abre a escolha: tudo, pasta ou arquivos
+    else if (acao === 'tudo') this.origemEscolhida(origem, b.dataset.rotulo || origem, true);
     else if (acao === 'pasta') {
-      const p = await api.pickFolder('', 'Pasta de origem');
-      if (p) this.origemEscolhida(p, p.split(/[\\/]/).filter(Boolean).pop() || p, false);
-    } else if (acao === 'passo') this.ir(Number(b.dataset.n));
+      const p = await api.pickFolder(origem, 'Pasta para copiar');
+      if (p) this.origemEscolhida(p, this.nomeDe(p), false);
+    } else if (acao === 'arquivos') this.arquivosEscolhidos(await api.pickFiles(origem, 'Arquivos para copiar') || []);
+    else if (acao === 'passo') this.ir(Number(b.dataset.n));
     else if (acao === 'voltar') this.ir(this.passo - 1);
     else if (acao === 'seguinte') this.ir(this.passo + 1);
     else if (acao === 'destino') {
@@ -125,7 +136,8 @@ Orbit.register({
     } else if (acao === 'iniciar') {
       if (this.ocupado) return;
       this.ocupado = true; this.msg = ''; this.pintar();
-      const f = this.form, r = await api.post('/orbit/offload/comecar', f);
+      // Vários arquivos soltos são copiados juntos numa pasta: com o nome do job ou, sem ele, o da pasta de onde vieram.
+      const f = this.form, r = await api.post('/orbit/offload/comecar', { ...f, lote: f.nome.trim() ? '' : this.nomeDe(f.pai) });
       this.ocupado = false;
       if (r && r.valor) {
         // O próximo cartão do mesmo job já vem com o projeto e o destino preenchidos; o rolo é sempre novo.
@@ -182,7 +194,7 @@ Orbit.register({
   },
   // Um caminho comprido não cabe na linha: o nome da pasta em destaque e o caminho inteiro embaixo, apagado.
   pasta(caminho) {
-    const nome = caminho.split(/[\\/]/).filter(Boolean).pop() || caminho;
+    const nome = this.nomeDe(caminho);
     return `<div style="flex:1;min-width:0"><div class="ellipsis" style="font-weight:600">${esc(nome)}</div>${nome !== caminho ? `<div class="faint ellipsis">${esc(caminho)}</div>` : ''}</div>`;
   },
   rodape(esquerda, direita) { return `<div class="row" style="margin-top:10px">${esquerda}<span style="flex:1"></span>${direita}</div>`; },
@@ -238,20 +250,24 @@ Orbit.register({
       ${j.ativo ? `<span class="chip">${j.pct}%</span>` : ''}<span style="display:flex;color:var(--faint)">${icon('right', 14)}</span></div>`;
   },
 
-  // 1. Cartão: de onde copiar.
+  // 1. Origem: de onde copiar. Cada disco abre a escolha entre tudo, uma pasta ou alguns arquivos dele.
   p1() {
     if (!this.cartoes) return ['<div class="skel" style="height:44px"></div>'];
     const d = this.data, ativos = d.jobs.filter((j) => j.ativo), prontos = d.jobs.filter((j) => !j.ativo);
     const cartoes = this.cartoes.filter((c) => c.removivel).map((c) => {
       const nome = c.nome || c.origem, sub = [c.nome ? c.origem : '', c.copiado ? `copiado em ${c.copiado.split('-').reverse().join('/')}` : ''].filter(Boolean).join(' · ');
       const aviso = this.avisoDe === c.origem && this.aviso ? `<div class="faint" style="color:var(--warn)">${esc(this.aviso)}</div>` : '';
-      return `<div class="item${c.ocupado ? '' : ' click'}"${c.ocupado ? '' : ` data-of="cartao" data-origem="${esc(c.origem)}" data-rotulo="${esc(nome)}"`}>
+      const aberto = !c.ocupado && this.aberto === c.origem, dados = ` data-origem="${esc(c.origem)}" data-rotulo="${esc(nome)}"`;
+      return `<div class="item${c.ocupado ? '' : ' click'}${aberto ? ' sel' : ''}"${c.ocupado ? '' : ` data-of="cartao"${dados}`}>
         <span style="display:flex;color:var(--dim)">${icon('camera', 18)}</span>
         <div style="flex:1;min-width:0"><div class="ellipsis" style="font-weight:600">${esc(nome)}</div><div class="faint ellipsis">${esc(sub)}</div>${aviso}</div>
-        ${c.ocupado ? '<span class="chip">Copiando</span>' : `<button class="btn sm" data-of="ejetar" data-origem="${esc(c.origem)}">Ejetar</button><span style="display:flex;color:var(--faint)">${icon('right', 14)}</span>`}</div>`;
+        ${c.ocupado ? '<span class="chip">Copiando</span>' : `<button class="btn sm" data-of="ejetar" data-origem="${esc(c.origem)}">Ejetar</button><span style="display:flex;color:var(--faint)">${icon(aberto ? 'down' : 'right', 14)}</span>`}</div>
+        ${aberto ? `<div class="row" style="gap:6px;padding:2px 0 6px 40px"><button class="btn sm primary tint" data-of="tudo"${dados}>Tudo</button>
+          <button class="btn sm" data-of="pasta"${dados}>Escolher pasta</button><button class="btn sm" data-of="arquivos"${dados}>Escolher arquivos</button></div>` : ''}`;
     }).join('');
-    return [`<div class="seclbl first">Copiar de</div><div class="list">${cartoes || '<div class="empty" style="padding:14px 0">Nenhum cartão conectado.</div>'}
-      <div class="item click" data-of="pasta"><span style="display:flex;color:var(--dim)">${icon('folder', 18)}</span><span style="flex:1;font-weight:600">Outra pasta</span><span style="display:flex;color:var(--faint)">${icon('right', 14)}</span></div></div>
+    return [`<div class="seclbl first">Copiar de</div><div class="list">${cartoes || '<div class="empty" style="padding:14px 0">Nenhum cartão ou disco conectado.</div>'}
+      <div class="item click" data-of="pasta"><span style="display:flex;color:var(--dim)">${icon('folder', 18)}</span><span style="flex:1;font-weight:600">Outra pasta</span><span style="display:flex;color:var(--faint)">${icon('right', 14)}</span></div>
+      <div class="item click" data-of="arquivos"><span style="display:flex;color:var(--dim)">${icon('attach', 18)}</span><span style="flex:1;font-weight:600">Outros arquivos</span><span style="display:flex;color:var(--faint)">${icon('right', 14)}</span></div></div>
       ${ativos.length ? this.secao('Copiando agora') + `<div class="list">${ativos.map((j) => this.linhaDoJob(j)).join('')}</div>` : ''}
       ${prontos.length ? this.secao('Hoje') + `<div class="list">${prontos.map((j) => this.linhaDoJob(j)).join('')}</div>` : ''}`];
   },
@@ -281,12 +297,13 @@ Orbit.register({
     const f = this.form, linha = (rotulo, valor) => `<span>${rotulo}</span><div class="ellipsis">${valor}</div>`;
     const lugar = (caminho, nome) => `<b>${esc(nome || caminho.split(/[\\/]/).filter(Boolean).pop() || caminho)}</b> <span class="faint">${esc(caminho)}</span>`;
     return [`<div class="card kv">
-        ${linha('Cartão', lugar(f.origem, f.rotulo))}
+        ${f.arquivos.length ? linha('Origem', lugar(f.pai, f.rotulo)) + f.arquivos.slice(0, 4).map((a) => linha('', esc(this.nomeDe(a)))).join('') +
+          (f.arquivos.length > 4 ? linha('', `<span class="faint">e mais ${f.arquivos.length - 4}</span>`) : '') : linha('Origem', lugar(f.origem, f.rotulo))}
         ${linha('Projeto', `<b>${esc([f.numero, f.nome].filter((x) => x.trim()).join(' ')) || '<span class="faint">Sem nome</span>'}</b>`)}
         ${linha('Rolo', f.rolo.trim() ? `<b>${esc(f.rolo)}</b>` : '<span class="faint">Automático</span>')}
         ${f.destinos.map((p, i) => linha(i ? '' : 'Destino', lugar(p))).join('')}</div>
       ${this.erro()}${this.rodape(`<button class="btn" data-of="voltar"${this.ocupado ? ' disabled' : ''}>Voltar</button>`,
-        `<button class="btn primary tint" data-of="iniciar"${this.ocupado ? ' disabled' : ''}>${this.ocupado ? '<i class="spin"></i> Lendo o cartão' : 'Iniciar cópia'}</button>`)}`];
+        `<button class="btn primary tint" data-of="iniciar"${this.ocupado ? ' disabled' : ''}>${this.ocupado ? '<i class="spin"></i> Preparando' : 'Iniciar cópia'}</button>`)}`];
   },
   // 4, com a cópia rodando.
   copiando(j) {
@@ -298,7 +315,7 @@ Orbit.register({
           <div class="big">${j.pct}%</div></div>
         <div class="bar" style="margin:14px 0 8px;height:8px;border-radius:4px"><i style="width:${j.pct}%"></i></div>
         <div class="faint ellipsis">${esc(j.atual) || '&nbsp;'}</div></div>
-      ${this.rodape('', '<button class="btn" data-of="novo">Outro cartão</button>')}`];
+      ${this.rodape('', '<button class="btn" data-of="novo">Outra cópia</button>')}`];
   },
   // 5. Conferência: como terminou, o relatório e a saída do cartão.
   conferencia(j) {
@@ -312,7 +329,7 @@ Orbit.register({
             <div class="faint ellipsis">${esc([this.nomeDoJob(j), j.arquivos && `${j.arquivos} arquivos`].filter(Boolean).join(' · '))}</div></div></div>${avisos}</div>
       ${this.rodape((j.pdf ? `<button class="btn" data-of="relatorio" data-arquivo="${esc(j.pdf)}">Relatório</button><button class="btn" data-of="mostrar" data-arquivo="${esc(j.pdf)}">Abrir pasta</button>` : '') +
         (conectado ? `<button class="btn" data-of="ejetar" data-origem="${esc(j.origem)}">Ejetar</button>` : ''),
-        '<button class="btn primary tint" data-of="novo">Novo cartão</button>')}`];
+        '<button class="btn primary tint" data-of="novo">Nova cópia</button>')}`];
   },
 
   // Copiando: a pílula mostra o rolo e a porcentagem mesmo com o painel fechado.

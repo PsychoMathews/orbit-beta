@@ -830,15 +830,18 @@ async def offload_post(request):
         "cartoes": offload.cartoes,
         "destinos": offload.destinos,
         "comecar": lambda: offload.comecar(texto("origem"), [str(d) for d in b.get("destinos") or []],
-                                           texto("numero"), texto("nome"), texto("rolo"), texto("nota")),
+                                           texto("numero"), texto("nome"), texto("rolo"), texto("nota"),
+                                           [str(a) for a in b.get("arquivos") or []], texto("lote")),
         "ejetar": lambda: offload.ejetar(texto("origem")),
         "abrir": offload.abrir,
     }
     acao = request.match_info["acao"]
     if acao not in chamadas:
         return web.json_response({"erro": "Ação desconhecida."}, status=404)
-    if acao in ("comecar", "ejetar") and not texto("origem"):
+    if acao == "ejetar" and not texto("origem"):
         return web.json_response({"erro": "Escolha o cartão."})
+    if acao == "comecar" and not texto("origem") and not b.get("arquivos"):
+        return web.json_response({"erro": "Escolha o que copiar."})
     try:
         return web.json_response({"valor": await asyncio.to_thread(chamadas[acao])})
     except offload.Erro as e:

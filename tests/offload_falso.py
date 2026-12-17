@@ -144,6 +144,12 @@ class OffloadFalso:
         if nome == "status":
             return self._ok({"jobs": [{k: v for k, v in j.items() if k not in ("inicio", "total")} for j in self.jobs]})
         if nome == "comecar_job":
+            if a.get("arquivos"):                                       # arquivos soltos: um lote, sem cartão
+                job = {"job": f"job-{len(self.jobs) + 1}", "nome": a.get("nome_job") or "", "rolo": "",
+                       "origem": a.get("nome_lote") or a.get("nome_job") or "Arquivos", "estado": "running",
+                       "arquivos": f"0/{len(a['arquivos'])}", "total": len(a["arquivos"]), "inicio": time.time()}
+                self.jobs.append(job)
+                return self._ok({"ok": True, "job": job["job"], "arquivos": len(a["arquivos"])})
             cartao = next((c for c in self.cartoes if c["origem"] == a.get("origem")), None)
             if cartao is None:
                 return self._erro(f"Esse caminho não existe: {a.get('origem')}")

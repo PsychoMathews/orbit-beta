@@ -920,6 +920,16 @@ ipcMain.handle('pick-folder', async (_e, start, title) => {
     return r.canceled || !r.filePaths[0] ? null : r.filePaths[0];
   } finally { island.setFocusable(false); }
 });
+// Seletor de vários arquivos (Offload: copiar só alguns arquivos de um disco). Abre na pasta `start`.
+ipcMain.handle('pick-files', async (_e, start, title) => {
+  if (!island) return [];
+  island.setFocusable(true);
+  try {
+    const r = await dialog.showOpenDialog(island, { title: title || 'Escolher arquivos', defaultPath: start && fs.existsSync(start) ? start : undefined,
+      properties: ['openFile', 'multiSelections'] });
+    return r.canceled ? [] : r.filePaths;
+  } finally { island.setFocusable(false); }
+});
 // Seletor de arquivo (o app do Google da produtora, em Configurações). Mesmo esquema do seletor de pastas.
 ipcMain.handle('pick-file', async (_e, title, exts) => {
   if (!island) return null;

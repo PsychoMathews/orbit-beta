@@ -280,10 +280,15 @@ def destinos() -> list[dict]:
 
 
 def comecar(origem: str, destinos: list[str] | None = None, numero: str = "", nome: str = "", rolo: str = "",
-            nota: str = "") -> dict:
+            nota: str = "", arquivos: list[str] | None = None, lote: str = "") -> dict:
     """Começa a cópia, como o botão Iniciar do Offload. Campos vazios não são mandados (o Offload sugere o rolo
-    e, sem destinos, usa os que estão escolhidos na tela dele)."""
-    pedido = {"origem": origem, "destinos": [d for d in destinos or [] if d], "numero_job": numero.strip(),
+    e, sem destinos, usa os que estão escolhidos na tela dele).
+
+    `origem` é um cartão ou disco inteiro, uma pasta ou um arquivo. Para vários arquivos ou pastas soltos, eles
+    vão em `arquivos` (sem `origem`) e são copiados juntos numa pasta com o nome `lote`."""
+    arquivos = [a for a in arquivos or [] if a]
+    pedido = {"origem": "" if arquivos else origem, "arquivos": arquivos, "nome_lote": lote.strip() if arquivos else "",
+              "destinos": [d for d in destinos or [] if d], "numero_job": numero.strip(),
               "nome_job": nome.strip(), "rolo": rolo.strip(), "nota": nota.strip()}
     # O Offload espera a tela dele montar o job (cartão grande demora para ser lido): até 2 minutos.
     return chamar("comecar_job", {k: v for k, v in pedido.items() if v}, prazo=150)
