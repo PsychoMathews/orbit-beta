@@ -106,6 +106,13 @@ class TesteOffload(unittest.TestCase):
             offload.cartoes()
         self.assertEqual(erro.exception.codigo, "controle")
 
+    def test_aberto_e_ligado_mas_sem_o_arquivo_de_conexao(self):
+        os.environ.pop("OFFLOAD_SENHA")
+        with tempfile.TemporaryDirectory() as t, mock.patch.object(offload, "_pastas_de_dados", return_value=[Path(t)]):
+            e = offload.estado()
+        self.assertEqual((e["aberto"], e["ligado"], e["codigo"], e["versao"]), (True, False, "conexao", "1.2.2"))
+        os.environ["OFFLOAD_SENHA"] = SENHA
+
     def test_status_confere_quem_esta_na_porta_e_avisa_de_comandos_novos(self):
         self.assertEqual(offload.status_do_app(), {"versao": "1.2.2", "api": 1, "controle": True})
         self.falso.api = 2

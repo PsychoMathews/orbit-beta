@@ -44,7 +44,7 @@ SISTEMAS = {"darwin": "Mac", "win32": "Windows"}
 
 
 class Erro(Exception):
-    """`codigo`: `ausente` (não instalado), `sem_versao` (não existe para este sistema), `fechado` (não respondeu), `controle` (interruptor desligado),
+    """`codigo`: `ausente` (não instalado), `sem_versao` (não existe para este sistema), `conexao` (aberto, mas sem o arquivo de conexão), `fechado` (não respondeu), `controle` (interruptor desligado),
     `senha` (recusou a senha) ou `recusou` (o Offload respondeu que não dá, com o texto dele)."""
 
     def __init__(self, codigo: str, texto: str):
@@ -225,6 +225,10 @@ def estado() -> dict:
     base.update(instalado=True, aberto=True, versao=app.get("versao", ""), mais_novo=app.get("api", 0) > API_CONHECIDA)
     if app and not app["controle"]:
         return {**base, "motivo": "Controle desligado no Offload.", "codigo": "controle"}
+    if app and not _conexao()[1]:
+        # Aberto e com o controle ligado, mas o arquivo de conexão não está onde o Orbit procura (outro usuário
+        # do sistema, ou o Offload rodando isolado): dizer isso, e não "não instalado".
+        return {**base, "motivo": "O Orbit não achou o arquivo de conexão do Offload.", "codigo": "conexao"}
     try:
         r = chamar("status", prazo=6)
     except Erro as e:

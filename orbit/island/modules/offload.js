@@ -121,7 +121,7 @@ Orbit.register({
     if (!d.ligado) {
       // O Offload diz o que falta: não instalado, fechado ou com o interruptor de controle desligado.
       const titulo = { ausente: 'Offload não instalado', sem_versao: 'Offload sem versão para ' + (d.sistema || 'este sistema'),
-        fechado: 'Offload fechado', controle: 'Controle desligado no Offload' }[d.codigo];
+        fechado: 'Offload fechado', controle: 'Controle desligado no Offload', conexao: 'Conexão do Offload não encontrada' }[d.codigo];
       // Sem versão para este sistema não há o que tentar; não instalado ganha "Baixar" quando a casa disse de onde.
       const botoes = d.codigo === 'sem_versao' ? '' : (d.baixar ? '<button class="btn sm primary tint" data-of="baixar">Baixar</button>' : '') +
         `<button class="btn sm" data-of="atualizar"${this.procurando ? ' disabled' : ''}>${this.procurando ? 'Procurando' : 'Tentar de novo'}</button>`;
