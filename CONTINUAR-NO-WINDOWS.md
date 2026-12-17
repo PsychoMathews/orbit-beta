@@ -37,6 +37,9 @@ cd orbit && npm run beta
   outro falhar no Windows, é o primeiro conserto (o mais provável: caminho com `/`, permissão de arquivo, `os.rename`
   por cima de arquivo existente).
 - Para abrir a ilha com DevTools: `set ORBIT_DEBUG=1` antes do `npm run beta` (porta 9229).
+- Para o Orbit da pasta abrir sozinho no Windows, sem janela de console: uma tarefa do Agendador "ao fazer logon"
+  rodando `wscript.exe "<pasta>\orbit\start-orbit-beta.vbs"` (o mesmo que `npm run beta`). O `start-orbit.vbs` é o
+  modo antigo, sem o bot.
 
 ## 3. O que veio na branch `mac`
 
