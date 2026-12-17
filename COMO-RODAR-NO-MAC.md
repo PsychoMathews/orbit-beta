@@ -258,8 +258,12 @@ A aba **Offload** liga o Orbit ao app de logagem Offload, que é instalado à pa
 Offload liga em Configurações › Recursos. O Orbit é só a interface; quem copia, confere e gera os relatórios é o
 Offload (`friday/offload.py` fala com ele, `orbit/island/modules/offload.js` é a aba).
 
-- **O que faz:** mostra os cartões que o Offload enxerga, começa a cópia (número e nome do job, rolo, destinos),
-  acompanha na pílula, avisa quando termina e ejeta. É o que a automação do Offload oferece hoje: `listar_cartoes`,
+- **O que faz:** a logagem em cinco passos, com a trilha no alto da aba: **Cartão** (os cartões que o Offload
+  enxerga, ou "Outra pasta"), **Projeto** (número e nome do job, rolo), **Destino** (os favoritos e recentes do
+  Offload, ou "Outra pasta"; um ou mais), **Cópia** (resumo, "Iniciar cópia" e o andamento) e **Conferência** (como
+  terminou, avisos, relatório e ejetar). Antes de a cópia começar dá para voltar clicando num passo já feito. O
+  cartão seguinte do mesmo job já vem com projeto e destino preenchidos. A cópia aparece na pílula e avisa quando
+  termina. Com o Offload fechado, o botão "Abrir" abre o app instalado. É o que a automação do Offload oferece hoje: `listar_cartoes`,
   `listar_destinos`, `comecar_job`, `status` e `ejetar_cartao`. Decupagem com IA e montagem no DaVinci continuam só
   na tela do Offload, porque ele não as oferece por automação.
 - **Para ligar:** no Offload (1.2.2 em diante), Configurações › "Deixar o Claude Code e o Orbit controlarem o

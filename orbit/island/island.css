@@ -386,3 +386,23 @@ html.vlayout .tab .nbadge { position: static; margin-left: auto; box-shadow: non
 .nitem { position: relative; } .nitem.new { box-shadow: inset 2px 0 0 #ff3b30; }
 .ndel { flex: none; width: 22px; height: 22px; border-radius: 50%; display: grid; place-items: center; color: var(--faint); opacity: 0; transition: opacity .15s, background .15s; }
 .nitem:hover .ndel { opacity: 1; } .ndel:hover { background: var(--card2); color: var(--fg); }
+
+/* Offload: a trilha dos passos da logagem, os rótulos de campo e de seção, a marca de escolhido e o resumo */
+.steps { display: flex; gap: 6px; margin-bottom: 12px; }
+.step { flex: 1; min-width: 0; height: 36px; padding: 0 12px 0 6px; border-radius: 18px; display: flex; align-items: center; gap: 8px; background: var(--card);
+  box-shadow: inset 0 0 0 1px var(--line); color: var(--faint); font-size: 12.5px; font-weight: 600; transition: background .25s, color .25s, box-shadow .25s; }
+.step > i { flex: none; width: 24px; height: 24px; border-radius: 50%; display: grid; place-items: center; font-style: normal; font-size: 11.5px;
+  font-variant-numeric: tabular-nums; background: var(--card2); transition: background .25s, color .25s; }
+.step.on { color: var(--fg); background: color-mix(in srgb, var(--tint) 14%, var(--card)); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--tint) 45%, transparent); }
+.step.on > i { background: var(--tint); color: #000; }
+.step.done { color: var(--dim); } .step.done > i { color: var(--tint); background: color-mix(in srgb, var(--tint) 16%, var(--card2)); }
+button.step.done:hover { color: var(--fg); background: var(--card2); }
+.seclbl { font-size: 11px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; color: var(--faint); padding: 14px 4px 6px; }
+.flabel { font-size: 11.5px; font-weight: 600; color: var(--dim); padding: 0 4px 6px; }
+.tick { flex: none; width: 18px; height: 18px; border-radius: 50%; display: grid; place-items: center; color: transparent; box-shadow: inset 0 0 0 1.5px var(--faint);
+  transition: background .2s, box-shadow .2s, transform .2s var(--spring); }
+.tick.on { background: var(--tint); color: #000; box-shadow: none; transform: scale(1.08); }
+.view .item.sel { box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--tint) 70%, transparent); background: color-mix(in srgb, var(--tint) 7%, var(--card)); }
+.kv { display: grid; grid-template-columns: 76px minmax(0, 1fr); gap: 8px 12px; align-items: baseline; padding: 14px 16px; }
+.kv > span { color: var(--faint); font-size: 12px; } .kv b { font-weight: 600; }
+.view .btn:disabled { opacity: .45; cursor: default; pointer-events: none; }
