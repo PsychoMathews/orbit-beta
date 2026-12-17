@@ -82,6 +82,7 @@ canvas.wave { width: 190px; height: 42px; flex: none; }
 .tab .lbl { display: none; font-size: 12px; font-weight: 600; white-space: nowrap; }
 .tab.on .lbl { display: inline; }
 #tabs .spacer { flex: 1; }
+.tab-list { display: contents; } /* abas em cima: os recursos entram direto na fileira */
 .tab.pinned { color: var(--accent); }
 #views { flex: 1; min-height: 0; position: relative; }
 .view { position: absolute; inset: 0; display: none; overflow-y: auto; overflow-x: hidden; padding: 2px 4px; }
@@ -356,19 +357,21 @@ html.cpanel .tab.on .lbl { display: none; }
 /* ---------- Layout vertical: as abas viram um menu lateral em lista (Configurações > Ilha > Layout do painel) ---------- */
 .side-head { display: none; }
 html.vlayout #panel { display: grid; grid-template-columns: 178px minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); column-gap: 12px; padding: 12px; }
-html.vlayout #tabs { grid-row: 1 / span 2; flex-direction: column; align-items: stretch; gap: 2px; padding: 0 10px 0 0; overflow-y: auto; overflow-x: hidden; box-shadow: 1px 0 0 var(--line); }
-html.vlayout #tabs::-webkit-scrollbar { width: 0; height: 0; }
+html.vlayout #tabs { grid-row: 1 / span 2; flex-direction: column; align-items: stretch; gap: 2px; padding: 0 10px 0 0; overflow: hidden; box-shadow: 1px 0 0 var(--line); }
+/* Só a lista de recursos rola, quando passa do teto do painel (core.js, sideCap). O cabeçalho em cima e Fixar e
+   Configurações embaixo ficam fora dela, parados. A margem negativa põe a barra no respiro da direita, para os
+   itens da lista terem a mesma largura dos de baixo. */
+html.vlayout .tab-list { display: flex; flex-direction: column; gap: 2px; flex: 1; min-height: 0; overflow-y: auto; overflow-x: hidden; overscroll-behavior: contain; scrollbar-gutter: stable; margin-right: -8px; padding-right: 3px; }
+html.vlayout .tab-list::-webkit-scrollbar { width: 5px; height: 0; }
+html.vlayout .tab-list::-webkit-scrollbar-thumb { background: rgba(127,127,127,.28); border: 0; border-radius: 3px; }
+html.vlayout .tab-list:hover::-webkit-scrollbar-thumb { background: rgba(127,127,127,.5); }
+html.vlayout #tabs .spacer { flex: none; height: 1px; min-height: 0; margin: 6px 0; background: var(--line); }
 html.vlayout #cbar { grid-column: 2; margin: 0 0 8px; }
 html.vlayout #views { grid-column: 2; grid-row: 2; }
 html.vlayout .tab { height: 30px; padding: 0 10px; border-radius: 10px; gap: 10px; justify-content: flex-start; }
 html.vlayout .tab .lbl, html.vlayout.cpanel .tab.on .lbl { display: inline; font-weight: 500; font-size: 12.5px; overflow: hidden; text-overflow: ellipsis; }
 html.vlayout .tab.on { box-shadow: inset 2px 0 0 var(--orb1); }
 html.vlayout .tab.on .lbl { font-weight: 600; }
-html.vlayout #tabs .spacer { flex: 1; min-height: 6px; }
-/* Fixar e Configurações ficam sempre à mão, mesmo quando as abas ligadas não cabem todas e a lista rola. */
-html.vlayout #tabs #pin-btn, html.vlayout #tabs .tab[data-id="config"] { position: sticky; flex: none; background: var(--bg); z-index: 1; }
-html.vlayout #tabs #pin-btn { bottom: 32px; } html.vlayout #tabs .tab[data-id="config"] { bottom: 0; }
-html.vlayout #tabs #pin-btn:hover, html.vlayout #tabs .tab[data-id="config"]:hover, html.vlayout #tabs .tab[data-id="config"].on { background: var(--card2); }
 html.vlayout .side-head { display: flex; align-items: center; gap: 10px; padding: 4px 8px 10px; flex: none; }
 .side-head b { display: block; font-size: 13px; line-height: 1.2; }
 .side-head span#side-state { display: block; font-size: 11px; color: var(--dim); }

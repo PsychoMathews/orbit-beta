@@ -81,13 +81,24 @@ let bannerTimer = null, bannerUntil = 0, hovering = false;
 
 // Largura que as abas pedem (a aba aberta mostra o nome): o painel cresce para nenhuma ficar espremida.
 function tabsWidth() {
-  const tabs = [...$tabs.children].filter((x) => x.classList.contains('tab'));
+  const tabs = [...$tabs.querySelectorAll('.tab')];
   return tabs.reduce((sum, t) => sum + t.offsetWidth, 0) + 2 * tabs.length + 4 + 24 + 24;
+}
+
+// Altura do que fica parado no menu lateral: o cabeçalho em cima e, embaixo, a divisória, Fixar e Configurações.
+function sideFixed() {
+  return [...$tabs.children].reduce((sum, t) => sum + (t.classList.contains('tab-list') ? 0 : t.classList.contains('spacer') ? 15 : t.offsetHeight + 2), 0);
 }
 
 // Altura que o menu lateral pede para mostrar todos os itens sem rolar.
 function sideHeight() {
-  return [...$tabs.children].reduce((sum, t) => sum + (t.classList.contains('spacer') ? 6 : t.offsetHeight + 2), 0);
+  return sideFixed() + [...$tabs.querySelectorAll('.tab-list > .tab')].reduce((sum, t) => sum + t.offsetHeight + 2, 0);
+}
+
+// Teto do menu lateral. Com todos os recursos ligados a lista passaria de 700 px e tomaria a tela de um notebook:
+// daqui para cima o painel para de crescer e a lista rola. Em tela baixa o teto desce junto (60% da altura útil).
+function sideCap() {
+  return Math.max(390, Math.min(540, Math.round((window.screen.availHeight || 900) * 0.6)));
 }
 
 function layout() {
@@ -103,9 +114,9 @@ function layout() {
   if ($state) $state.textContent = !Orbit.friday.online ? 'Fora do ar' : Orbit.friday.muted ? 'No mudo'
     : ({ listening: 'Ouvindo', thinking: 'Pensando', speaking: 'Falando' })[Orbit.friday.state] || 'Pronta';
   if (Orbit.mode === 'expanded' && vert) {
-    // Menu lateral: a largura é a do conteúdo mais o menu; a altura acompanha o número de itens (até o teto da janela).
+    // Menu lateral: a largura é a do conteúdo mais o menu; a altura acompanha o número de itens, até o teto.
     w = Math.min(window.innerWidth - 16, Math.max(c.panelWidth, config ? 640 : 560, own.width || 0) + 190);
-    h = Math.max(config ? 460 : c.compactPanel ? 330 : 390, Math.min(room, Math.max(sideHeight() + 28, own.height || 0))); r = 30;
+    h = Math.max(config ? 460 : c.compactPanel ? 330 : 390, Math.min(room, Math.max(Math.min(sideHeight() + 28, sideCap()), own.height || 0))); r = 30;
   } else if (Orbit.mode === 'expanded') { w = Math.min(window.innerWidth - 16, Math.max(c.panelWidth, tabsWidth(), config ? 800 : 0, own.width || 0)); h = own.height ? Math.min(room, own.height) : config ? 460 : c.compactPanel ? 330 : 390; r = 30; }
   else if (Orbit.mode === 'banner') {
     w = 480; r = 26;
@@ -116,7 +127,7 @@ function layout() {
     w = live ? (live.width || 330) : 200; h = 34; r = 22;
     if (live && live.id === 'sexta') { h = 46; r = 23; } // cresce um pouco para a onda caber
   }
-  $island.style.width = w + 'px'; $island.style.height = h + 'px'; $island.style.borderRadius = r + 'px';
+  $island.style.width = w + 'px'; $island.style.height = h + 'px'; $island.style.borderRadius = r + 'px'; layout.h = h;
   // O processo principal precisa saber onde a pílula está para aceitar arquivos arrastados (Prateleira).
   const rk = w + 'x' + h + '@' + c.offsetY;
   if (rk !== layout.rk) { layout.rk = rk; api.islandRect({ x: Math.round((window.innerWidth - w) / 2), y: c.offsetY, w, h }); }
@@ -294,11 +305,14 @@ function buildTabs() {
   $tabs.innerHTML = '';
   // Cabeçalho do menu lateral (só aparece no layout vertical): orbe, nome da assistente e o que ela está fazendo.
   $tabs.appendChild(el('<div class="side-head"><span class="side-orb"></span><div><b>%nome%</b><span id="side-state"></span></div></div>'));
+  // Os recursos ficam numa lista própria: no menu lateral só ela rola, com o cabeçalho, Fixar e Configurações parados.
+  const list = el('<div class="tab-list"></div>');
+  $tabs.appendChild(list);
   for (const id of Orbit.order()) {
     const meta = Orbit.catalog.find((m) => m.id === id);
     const b = el(`<button class="tab" data-id="${id}" title="${esc(meta.name)}">${icon(meta.icon, 17)}<span class="lbl">${esc(meta.name)}</span></button>`);
     b.onclick = () => showTab(id);
-    $tabs.appendChild(b);
+    list.appendChild(b);
   }
   $tabs.appendChild(el('<span class="spacer"></span>'));
   const pin = el(`<button class="tab" id="pin-btn" title="Fixar aberta">${icon('pin', 16)}<span class="lbl">Fixar aberta</span></button>`);
@@ -334,6 +348,17 @@ function showTab(id) {
   const m = mounted[id];
   if (!m.visible) { m.visible = true; m.view.classList.add('on'); Orbit.modules[id].show?.(); }
   layout(); // o nome da aba aberta muda a largura que as abas precisam
+  revealTab();
+}
+
+// Menu lateral com rolagem: a aba aberta por atalho, aviso ou voz pode estar fora da parte visível da lista.
+// A conta usa a altura final do painel (layout.h), não a da tela: ao abrir, a moldura ainda está crescendo.
+function revealTab() {
+  const list = $tabs.querySelector('.tab-list'), on = list && list.querySelector('.tab.on');
+  if (!on || Orbit.cfg.island.layout !== 'vertical' || Orbit.mode !== 'expanded') return;
+  const y = [...list.children].indexOf(on) * (on.offsetHeight + 2), visivel = (layout.h || 0) - 24 - sideFixed();
+  if (y < list.scrollTop) list.scrollTop = y;
+  else if (y + on.offsetHeight > list.scrollTop + visivel) list.scrollTop = y + on.offsetHeight - visivel;
 }
 
 function hideViews() {
