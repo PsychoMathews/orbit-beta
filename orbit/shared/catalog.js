@@ -15,6 +15,7 @@
     { id: 'equipe', name: 'Equipe', icon: 'users', desc: 'O que o DaVinci de cada pessoa da equipe está fazendo agora: projeto, página e render. Cada Orbit publica o seu numa pasta do servidor (sigla em Configurações › Equipe).' },
     { id: 'monday', name: 'Monday', icon: 'kanban', desc: 'Os jobs em aberto do quadro geral do Monday e a etapa de cada vídeo na ilha de edição (editando, colorindo, enviado...), com o DaVinci de quem está em cada um. Cada pessoa conecta o próprio token em Configurações › Monday.' },
     { id: 'pastas', name: 'Pastas', icon: 'folderPlus', desc: 'Cria a estrutura padrão de pastas de um projeto novo no servidor, num SSD ou em outra pasta, com prévia do que vai nascer.' },
+    { id: 'offload', opcional: true, name: 'Offload', icon: 'download', desc: 'Logagem de cartão pelo app Offload, que é instalado à parte: cartões conectados, cópia em andamento na pílula, aviso ao terminar e ejetar.' },
     { id: 'ia', name: 'Uso de IA', icon: 'gauge', desc: 'Cota do Claude em tempo real, aviso quando uma tarefa longa termina, tokens, valor em API e projetos.' },
     { id: 'arquivos', name: 'Arquivos', icon: 'folder', desc: 'Downloads em andamento e recentes, e a Prateleira: arraste arquivos para a ilha e solte em outro lugar depois.' },
     { id: 'prints', name: 'Prints', icon: 'camera', desc: 'Os prints que você tira aparecem aqui na hora. Arraste para o Claude, um chat ou uma pasta, ou copie a imagem.' },
@@ -24,7 +25,7 @@
   ].filter((m) => !(MAC && m.soWindows)); // no Mac ficam de fora os módulos que dependem de APIs do Windows (por enquanto)
 
   const DEFAULTS = {
-    modules: { order: MODULES.map((m) => m.id), enabled: Object.fromEntries(MODULES.map((m) => [m.id, true])) },
+    modules: { order: MODULES.map((m) => m.id), enabled: Object.fromEntries(MODULES.map((m) => [m.id, !m.opcional])) }, // `opcional`: plugin que depende de outro app; nasce desligado
     island: {
       expandOnHover: true, hoverDelay: 180, collapseDelay: 450, idleOpacity: 0.9,
       panelWidth: 660, offsetY: 8, liveMusic: true, liveTimer: true, sounds: true, theme: 'escuro', lite: false, compactPanel: false, layout: 'horizontal',

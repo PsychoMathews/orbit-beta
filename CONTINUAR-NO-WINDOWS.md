@@ -53,6 +53,7 @@ cd orbit && npm run beta
 | Equipe (status do DaVinci pela pasta do servidor) | `friday/equipe.py`, `modules/equipe.js` | Conferir o caminho padrão da pasta |
 | Pastas › Criar projeto | `friday/pastas.py`, `orbit/pastas` | Feito para os dois; conferir letras de unidade |
 | Pastas › Logar cartão | `friday/logagem.py`, `orbit/pastas/logar.js` | **Só Mac**: a aba fica escondida |
+| Offload (plugin opcional, nasce desligado) | `friday/offload.py`, `orbit/island/modules/offload.js` | Funciona onde o Offload rodar (hoje, só Mac); testado só com um Offload de mentira |
 | DaVinci (aba, fila de render, aviso de licença) | `friday/resolve.py`, `resolve_license.py` | Já existia; conferir a licença |
 | Escolha de microfone | `mics.py` | Conferir |
 | Voz local Zonos, som e mídia do Mac, abrir no login | `mac_audio.py`, `mac_media.py`, `tools/*-mac.sh` | Só Mac; o Windows segue como era |

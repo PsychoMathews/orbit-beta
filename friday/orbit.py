@@ -775,6 +775,42 @@ async def equipe_get(request):
         return web.json_response({**equipe.resumo(), "pastaOk": False, "erro": "O servidor não respondeu.", "pessoas": []})
 
 
+async def offload_get(request):
+    """Aba Offload: se o app de logagem está aí e os jobs dele (em andamento e os concluídos de hoje)."""
+    from . import offload
+    return web.json_response(await asyncio.to_thread(offload.estado))
+
+
+async def offload_post(request):
+    """Aba Offload: cartões e destinos que o Offload enxerga, começar uma cópia e ejetar. Responde {"valor": ...}
+    ou {"erro": "texto"}: o Offload recusar um pedido (sem espaço, cartão em uso) não é falha da ponte."""
+    from . import offload
+    try:
+        b = await request.json() if request.can_read_body else {}
+    except Exception:
+        b = {}
+    texto = lambda k: str(b.get(k) or "")
+    chamadas = {
+        "cartoes": offload.cartoes,
+        "destinos": offload.destinos,
+        "comecar": lambda: offload.comecar(texto("origem"), [str(d) for d in b.get("destinos") or []],
+                                           texto("numero"), texto("nome"), texto("rolo"), texto("nota")),
+        "ejetar": lambda: offload.ejetar(texto("origem")),
+    }
+    acao = request.match_info["acao"]
+    if acao not in chamadas:
+        return web.json_response({"erro": "Ação desconhecida."}, status=404)
+    if acao in ("comecar", "ejetar") and not texto("origem"):
+        return web.json_response({"erro": "Escolha o cartão."})
+    try:
+        return web.json_response({"valor": await asyncio.to_thread(chamadas[acao])})
+    except offload.Erro as e:
+        return web.json_response({"erro": str(e), "codigo": e.codigo})
+    except Exception:
+        log.exception("Offload: falha em %s", acao)
+        return web.json_response({"erro": "Não consegui falar com o Offload."})
+
+
 async def monday_get(request):
     """Aba Monday: os vídeos em aberto do quadro geral, as etapas da ilha e, de cada pessoa, o DaVinci agora."""
     from . import equipe, monday
@@ -1049,6 +1085,8 @@ async def start(send_to_telegram=None) -> None:
     app.router.add_get("/orbit/equipe", equipe_get)
     app.router.add_post("/orbit/pastas/{acao}", pastas_post)
     app.router.add_post("/orbit/logar/{acao}", logar_post)
+    app.router.add_get("/orbit/offload", offload_get)
+    app.router.add_post("/orbit/offload/{acao}", offload_post)
     app.router.add_get("/orbit/monday", monday_get)
     app.router.add_get("/orbit/monday/quadros", monday_quadros)
     app.router.add_post("/orbit/monday/{acao}", monday_post)

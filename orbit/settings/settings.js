@@ -4,7 +4,7 @@ const { MODULES } = window.ORBIT_CATALOG;
 let cfg;
 
 const PRESETS = {
-  tudo: MODULES.map((m) => m.id),
+  tudo: MODULES.filter((m) => !m.opcional).map((m) => m.id), // plugin opcional (depende de outro app) não entra no "Tudo"
   edicao: ['sexta', 'midia', 'som', 'davinci', 'windows', 'sistema', 'timer', 'agenda', 'ia', 'arquivos'].filter((id) => MODULES.some((m) => m.id === id)),
   minimo: ['sexta', 'midia', 'som', 'timer'].filter((id) => MODULES.some((m) => m.id === id)),
 };
