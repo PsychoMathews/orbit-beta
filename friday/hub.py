@@ -455,7 +455,7 @@ def _probe() -> None:
     except Exception:
         log.exception("Não consegui consultar a cota do Claude")
         return
-    result = None
+    result, conta = None, {}
     try:
         proc.stdin.write(stdin)
         proc.stdin.flush()
@@ -468,6 +468,8 @@ def _probe() -> None:
             except ValueError:
                 continue
             r = m.get("response") or {}
+            if m.get("type") == "control_response" and r.get("request_id") == "init":
+                conta = (r.get("response") or {}).get("account") or {}  # só o nome do plano sai daqui
             if m.get("type") == "control_response" and r.get("request_id") == "usage":
                 result = r.get("response") if r.get("subtype") == "success" else None
                 break
@@ -478,7 +480,12 @@ def _probe() -> None:
     if not result or not result.get("rate_limits_available"):
         return
     limits = result.get("rate_limits") or {}
-    data = {"updated": time.time(), "source": "get_usage"}
+    data = {"updated": time.time(), "probed": time.time(), "source": "get_usage"}
+    # O plano e a lista de limites que a conta tem hoje (o Max, por exemplo, não tem mais a janela de 5 h).
+    # A aba IA desenha uma barra por item desta lista, em vez de supor "5 h e semana".
+    data["plan"] = str(result.get("subscription_type") or "")
+    data["plan_label"] = str(conta.get("subscriptionType") or "")
+    data["limits"] = _limites_da_conta(limits.get("limits"))
     for key in ("five_hour", "seven_day"):
         w = limits.get(key)
         if not w or w.get("utilization") is None:
@@ -489,6 +496,23 @@ def _probe() -> None:
         data[key] = {"used_pct": round(float(w["utilization"]), 1), "resets_at": reset}
     LIMITS.write_text(json.dumps(data), encoding="utf-8")
     _history_add(data)
+
+
+def _limites_da_conta(lista) -> list[dict]:
+    """A lista `limits` do get_usage, só com o que a aba mostra: grupo, modelo (se for por modelo), % e reinício."""
+    saida = []
+    for item in lista if isinstance(lista, list) else []:
+        if not isinstance(item, dict) or item.get("percent") is None:
+            continue
+        reset = item.get("resets_at")
+        try:
+            reset = datetime.fromisoformat(str(reset).replace("Z", "+00:00")).timestamp() if reset else None
+        except ValueError:
+            reset = None
+        modelo = (((item.get("scope") or {}).get("model") or {}).get("display_name")) or ""
+        saida.append({"kind": str(item.get("kind") or ""), "group": str(item.get("group") or ""), "model": str(modelo),
+                      "used_pct": round(float(item.get("percent_precise", item["percent"])), 1), "resets_at": reset})
+    return saida
 
 
 HISTORY = MEMORIA / "claude_historico.jsonl"  # uma amostra a cada 10 min, para o gráfico da aba IA
@@ -524,13 +548,18 @@ def live_limits(refresh: bool = False) -> dict | None:
         d = json.loads(LIMITS.read_text(encoding="utf-8"))
     except Exception:
         d = None
-    if refresh and (not d or time.time() - (d.get("updated") or 0) > PROBE_EVERY):
+    # A status line do Claude Code mantém as duas janelas clássicas em dia, mas só a consulta à conta traz o plano
+    # e a lista de limites: mesmo com o arquivo fresco, consulta de novo a cada 5 minutos.
+    if refresh and (not d or time.time() - (d.get("updated") or 0) > PROBE_EVERY
+                    or time.time() - (d.get("probed") or 0) > 5 * PROBE_EVERY):
         _probe()
         return live_limits()
     if not d:
         return None
     now = time.time()
-    out = {"updated": d.get("updated")}
+    out = {"updated": d.get("updated"), "plan": d.get("plan") or "", "plan_label": d.get("plan_label") or "",
+           "limits": [{**w, "used_pct": 0.0, "resets_at": None} if w.get("resets_at") and w["resets_at"] <= now else w
+                      for w in d.get("limits") or []]}
     for key in ("five_hour", "seven_day"):
         w = d.get(key) or {}
         reset = w.get("resets_at")
@@ -581,7 +610,7 @@ def claude_quota(remind: bool = False) -> str:
             txt += (f"; reinicia às {reset:%H:%M} (daqui a {_ago((reset - now).total_seconds())}),"
                     f" e começou há {_ago(now.timestamp() - live['window_start'])}")
         lines.append(txt + ".")
-    else:
+    elif week.get("used_pct") is None:  # plano sem janela de 5 h (só a semana) não cai aqui
         lines.append("Ainda não sei quando a cota do Claude reinicia: esse horário aparece assim que o Claude Code"
                      " for usado de novo.")
     if week.get("used_pct") is not None:

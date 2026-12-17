@@ -16,7 +16,7 @@
     { id: 'monday', name: 'Monday', icon: 'kanban', desc: 'Os jobs em aberto do quadro geral do Monday e a etapa de cada vídeo na ilha de edição (editando, colorindo, enviado...), com o DaVinci de quem está em cada um. Cada pessoa conecta o próprio token em Configurações › Monday.' },
     { id: 'pastas', name: 'Pastas', icon: 'folderPlus', desc: 'Cria a estrutura padrão de pastas de um projeto novo no servidor, num SSD ou em outra pasta, com prévia do que vai nascer.' },
     { id: 'offload', opcional: true, name: 'Offload', icon: 'download', desc: 'Logagem de cartão pelo app Offload, que é instalado à parte: cartões conectados, cópia em andamento na pílula, aviso ao terminar e ejetar.' },
-    { id: 'ia', name: 'Uso de IA', icon: 'gauge', desc: 'Cota do Claude em tempo real, aviso quando uma tarefa longa termina, tokens, valor em API e projetos.' },
+    { id: 'ia', name: 'IA', icon: 'gauge', desc: 'As IAs desta máquina, com o plano e os limites de cada uma, o uso por projeto no dia, no mês e no ano, e as skills da casa por setor para instalar.' },
     { id: 'arquivos', name: 'Arquivos', icon: 'folder', desc: 'Downloads em andamento e recentes, e a Prateleira: arraste arquivos para a ilha e solte em outro lugar depois.' },
     { id: 'prints', name: 'Prints', icon: 'camera', desc: 'Os prints que você tira aparecem aqui na hora. Arraste para o Claude, um chat ou uma pasta, ou copie a imagem.' },
     { id: 'clipboard', name: 'Área de transferência', icon: 'clip', desc: 'Histórico do que você copiou. Clique para copiar de novo.' },
@@ -35,6 +35,7 @@
     },
     friday: { speakTyped: false, claudeDone: true, resolveLicense: true, mic: '' },
     team: { id: '', name: '', folder: '', share: true }, // sigla e nome na equipe, pasta compartilhada (vazio = padrão) e se publica o status
+    ia: { skills: '' }, // pasta das skills da casa (uma subpasta por setor), lida pela aba IA
     notif: { sound: true, monday: true }, // toque ao chegar notificação; novidades do Monday viram notificação
     clipboard: { max: 30 },
   };

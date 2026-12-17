@@ -555,81 +555,7 @@ async function systemStats() {
   };
 }
 
-// ---------- Uso de IA (Claude Code e Ollama) ----------
-
-const CLAUDE_DIR = path.join(os.homedir(), '.claude', 'projects');
-const tokenFiles = new Map(); // arquivo -> {offset, rest, entries: Map(id -> {day, model, tokens})}
-
-function dayKey(d) { return d.toLocaleDateString('sv-SE'); }
-
-// Valor estimado em API (US$ por milhão de tokens: entrada, saída). Cache: escrita 1,25x e leitura 0,1x da entrada.
-const PRICES = [[/haiku/, 1, 5], [/sonnet/, 3, 15], [/opus|fable/, 5, 25]];
-function cost(model, u) {
-  const p = PRICES.find(([re]) => re.test(model)) || PRICES[1];
-  return ((u.input_tokens || 0) * p[1] + (u.cache_creation_input_tokens || 0) * p[1] * 1.25
-    + (u.cache_read_input_tokens || 0) * p[1] * 0.1 + (u.output_tokens || 0) * p[2]) / 1e6;
-}
-
-// Lê só o que foi acrescentado desde a última vez (os registros chegam a dezenas de MB) e sem travar a janela.
-async function readAppended(full, st) {
-  let known = tokenFiles.get(full);
-  if (!known || st.size < known.offset) { known = { offset: 0, rest: '', entries: new Map() }; tokenFiles.set(full, known); }
-  if (st.size === known.offset) return;
-  const fh = await fs.promises.open(full, 'r');
-  try {
-    const len = st.size - known.offset;
-    const buf = Buffer.alloc(len);
-    await fh.read(buf, 0, len, known.offset);
-    known.offset = st.size;
-    const lines = (known.rest + buf.toString('utf8')).split('\n');
-    known.rest = lines.pop(); // linha ainda incompleta
-    for (const line of lines) {
-      if (!line.includes('"usage"')) continue;
-      try {
-        const j = JSON.parse(line);
-        const m = j.message;
-        if (!m || !m.usage || !m.id) continue;
-        const u = m.usage;
-        known.entries.set(m.id, {
-          day: dayKey(new Date(j.timestamp || st.mtimeMs)), model: m.model || '?',
-          input: (u.input_tokens || 0) + (u.cache_creation_input_tokens || 0),
-          cached: u.cache_read_input_tokens || 0, output: u.output_tokens || 0,
-          cost: cost(m.model || '', u), project: j.cwd ? path.basename(j.cwd) : '?',
-        });
-      } catch {}
-    }
-  } finally { await fh.close(); }
-}
-
-let scanning = null;
-function scanTokens() { return scanning || (scanning = scanTokensNow().finally(() => { scanning = null; })); }
-
-async function scanTokensNow() {
-  const since = Date.now() - 31 * 86400e3;
-  let dirs = [];
-  try { dirs = await fs.promises.readdir(CLAUDE_DIR); } catch { return null; }
-  for (const d of dirs) {
-    let files = [];
-    try { files = (await fs.promises.readdir(path.join(CLAUDE_DIR, d))).filter((f) => f.endsWith('.jsonl')); } catch { continue; }
-    for (const f of files) {
-      const full = path.join(CLAUDE_DIR, d, f);
-      let st;
-      try { st = await fs.promises.stat(full); } catch { continue; }
-      if (st.mtimeMs < since) continue;
-      try { await readAppended(full, st); } catch {}
-    }
-  }
-  // Por dia (últimos 31): tokens, valor em API, cache, modelos e projetos. A aba soma pelo período escolhido.
-  const days = {};
-  for (const { entries } of tokenFiles.values()) for (const e of entries.values()) {
-    const d = (days[e.day] ||= { input: 0, cached: 0, output: 0, cost: 0, messages: 0, models: {}, projects: {} });
-    d.input += e.input; d.cached += e.cached; d.output += e.output; d.cost += e.cost || 0; d.messages++;
-    const t = e.input + e.output + e.cached;
-    const m = (d.models[e.model] ||= { tokens: 0, cost: 0 }); m.tokens += t; m.cost += e.cost || 0;
-    const p = (d.projects[e.project] ||= { tokens: 0, cost: 0 }); p.tokens += t; p.cost += e.cost || 0;
-  }
-  return { days };
-}
+// ---------- IA: o modelo local (Ollama). O uso por IA, os planos e as skills vêm do bot (friday/ia.py). ----------
 
 function ollamaPs() {
   return new Promise((resolve) => {
@@ -967,7 +893,7 @@ ipcMain.handle('status', () => status);
 ipcMain.handle('theme', () => effectiveTheme());
 ipcMain.handle('system', () => systemStats());
 ipcMain.handle('speedtest', (e) => speedTest((p) => { if (!e.sender.isDestroyed()) e.sender.send('speed', p); }));
-ipcMain.handle('ai-usage', async () => ({ claude: await scanTokens(), ollama: await ollamaPs() }));
+ipcMain.handle('ai-usage', async () => ({ ollama: await ollamaPs() }));
 ipcMain.handle('clips', () => clips);
 ipcMain.on('island-rect', (_e, r) => { islandRect = r; });
 ipcMain.handle('downloads', () => dlList());

@@ -53,6 +53,7 @@ cd orbit && npm run beta
 | Equipe (status do DaVinci pela pasta do servidor) | `friday/equipe.py`, `modules/equipe.js` | Conferir o caminho padrão da pasta |
 | Pastas › Criar projeto | `friday/pastas.py`, `orbit/pastas` | Feito para os dois; conferir letras de unidade |
 | Pastas › Logar cartão | `friday/logagem.py`, `orbit/pastas/logar.js` | **Só Mac**: a aba fica escondida |
+| Aba IA (uso por IA, planos e skills por setor) | `friday/ia.py`, `friday/skills.py`, `orbit/island/modules/ia.js` | Testado no Windows com os registros reais e com skills inventadas; não testado no Mac |
 | Offload (plugin opcional, nasce desligado) | `friday/offload.py`, `orbit/island/modules/offload.js` | Funciona onde o Offload rodar (hoje, só Mac); testado só com um Offload de mentira |
 | DaVinci (aba, fila de render, aviso de licença) | `friday/resolve.py`, `resolve_license.py` | Já existia; conferir a licença |
 | Escolha de microfone | `mics.py` | Conferir |

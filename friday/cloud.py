@@ -180,3 +180,6 @@ def _add_usage(spent: dict, u) -> None:
     spent["read"] += u.cache_read_input_tokens or 0
     spent["out"] += u.output_tokens or 0
     spent["rounds"] += 1
+    from . import ia  # chamada paga por uso: entra no gasto da aba IA
+    ia.registrar_api(config.CLOUD_MODEL, u.input_tokens or 0, getattr(u, "cache_creation_input_tokens", 0) or 0,
+                     u.cache_read_input_tokens or 0, u.output_tokens or 0)

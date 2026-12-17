@@ -775,6 +775,42 @@ async def equipe_get(request):
         return web.json_response({**equipe.resumo(), "pastaOk": False, "erro": "O servidor não respondeu.", "pessoas": []})
 
 
+async def ia_get(request):
+    """Aba IA: as IAs desta máquina (plano e limites que a conta informa), o uso por dia e quem é o cérebro."""
+    from . import claude_watch, hub, ia
+    q = await asyncio.to_thread(hub.quota_status)
+    return web.json_response({
+        "provedores": await asyncio.to_thread(ia.provedores, q.get("live")),
+        "uso": await asyncio.to_thread(ia.uso),
+        "cerebro": ia.cerebro(), "tarefas": claude_watch.working(),
+        "limitado": q.get("limited"), "reset": q.get("reset"), "agora": time.time()})
+
+
+async def ia_skills_post(request):
+    """Aba IA › Skills: o que existe na pasta de skills da casa e a instalação nas IAs desta máquina."""
+    from . import skills
+    try:
+        b = await request.json() if request.can_read_body else {}
+    except Exception:
+        b = {}
+    pasta, texto = str(b.get("pasta") or ""), lambda k: str(b.get(k) or "")
+    chamadas = {
+        "listar": lambda: skills.listar(pasta),
+        "instalar": lambda: skills.instalar(pasta, texto("setor"), texto("id")),
+        "atualizar": lambda: skills.atualizar_todas(pasta),
+    }
+    acao = request.match_info["acao"]
+    if acao not in chamadas:
+        return web.json_response({"erro": "Ação desconhecida."}, status=404)
+    try:
+        return web.json_response({"valor": await asyncio.to_thread(chamadas[acao])})
+    except skills.Erro as e:
+        return web.json_response({"erro": str(e)})
+    except Exception:
+        log.exception("Skills: falha em %s", acao)
+        return web.json_response({"erro": "Não consegui concluir."})
+
+
 async def offload_get(request):
     """Aba Offload: se o app de logagem está aí e os jobs dele (em andamento e os concluídos de hoje)."""
     from . import offload
@@ -1085,6 +1121,8 @@ async def start(send_to_telegram=None) -> None:
     app.router.add_get("/orbit/equipe", equipe_get)
     app.router.add_post("/orbit/pastas/{acao}", pastas_post)
     app.router.add_post("/orbit/logar/{acao}", logar_post)
+    app.router.add_get("/orbit/ia", ia_get)
+    app.router.add_post("/orbit/ia/skills/{acao}", ia_skills_post)
     app.router.add_get("/orbit/offload", offload_get)
     app.router.add_post("/orbit/offload/{acao}", offload_post)
     app.router.add_get("/orbit/monday", monday_get)

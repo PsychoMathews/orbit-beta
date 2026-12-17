@@ -44,7 +44,13 @@ def main() -> None:
         try:
             OUT.parent.mkdir(exist_ok=True)
             tmp = OUT.with_suffix(".tmp")
-            tmp.write_text(json.dumps({"updated": time.time(), "five_hour": five, "seven_day": week}), encoding="utf-8")
+            novo = {"updated": time.time(), "five_hour": five, "seven_day": week}
+            try:  # o plano e a lista de limites vêm da consulta à conta (hub._probe); a status line não os apaga
+                antes = json.loads(OUT.read_text(encoding="utf-8"))
+                novo.update({k: antes[k] for k in ("plan", "plan_label", "limits", "probed") if k in antes})
+            except (OSError, ValueError):
+                pass
+            tmp.write_text(json.dumps(novo), encoding="utf-8")
             tmp.replace(OUT)
         except OSError:
             pass

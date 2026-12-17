@@ -12,7 +12,7 @@ mixer de som, mídia que está tocando, aba Windows (energia e faxina) e modo jo
   microfone; ela ouve (Whisper), pensa (Claude) e responde falando.
 - Sem modelo local: `OLLAMA_MODEL=nenhum` no `.env` (ou "Não usar modelo local" no guia). Nada é carregado na memória
   e tudo vai para o Claude Code deste computador. Recomendado em Mac com 16 GB ou menos.
-- Abas: Agenda, Lembretes, Timer, Sistema, DaVinci, Uso de IA, Arquivos, Prints (Cmd+Shift+4), Área de transferência,
+- Abas: Agenda, Lembretes, Timer, Sistema, DaVinci, IA, Arquivos, Prints (Cmd+Shift+4), Área de transferência,
   Notas e Notificações.
 
 ## Rodar da pasta do projeto
@@ -230,6 +230,28 @@ projeto". Precisa do pacote `xxhash` (já está nos `requirements`).
 Para testar sem cartão nem servidor: `LOGAR_VOLUMES=<pasta>` faz cada subpasta valer como um disco externo (uma com
 `DCIM/` vira "cartão"), `GERADOR_RAIZ=<pasta>` faz o papel de `CLIENTES` e `ORBIT_LOGAR_FILE=<arquivo>` guarda a fila
 fora da pasta de dados. Os testes ficam em `tests/test_logagem.py`.
+
+### IA (uso, planos e skills)
+
+A aba **IA** tem duas partes, **Uso** e **Skills**.
+
+- **Uso:** um cartão para cada IA encontrada nesta máquina (Claude Code, Codex, Claude por API quando há chave no
+  `.env`, modelo local quando ligado), com o plano e uma barra para cada limite que a própria conta informa. Nada é
+  fixo: plano sem a janela de 5 horas mostra só a semana. Abaixo, o gasto somado de todas as IAs por período (hoje,
+  7 dias, 30 dias e o ano, mês a mês), com os projetos e os modelos que mais pesaram.
+- **De onde vêm os números:** dos registros que o Claude Code e o Codex já gravam neste computador
+  (`~/.claude/projects` e `~/.codex/sessions`) e das chamadas de API feitas pelo próprio Orbit. A leitura é
+  incremental e o total por dia fica em `memoria/ia_historico.json`, que não diminui quando a IA apaga registros
+  antigos. O valor é o que custaria na API (tabela em `friday/ia.py`); modelo fora da tabela entra só com os
+  tokens, sem valor inventado. É o uso **deste computador**, não o da equipe.
+- **Skills:** aponte a pasta de skills da casa (botão da pasta). A estrutura é `<pasta>/<setor>/<skill>/SKILL.md`.
+  A aba lista por setor, mostra em quais IAs cada skill está (em dia, versão antiga ou ausente) e instala ou
+  atualiza nas pastas de skills do Claude Code e do Codex. A pasta da casa é só lida. A versão substituída vai
+  para `memoria/skills_antigas/`. Skill que ficou para trás vira notificação.
+- **Cérebro:** o cartão "Agora" mostra quem responde à conversa e às tarefas pesadas nesta máquina. A troca
+  continua no `.env` (`CLOUD_BACKEND=plano` ou `api` com `ANTHROPIC_API_KEY`); o Codex ainda não responde como
+  cérebro.
+- **Testes:** `tests/test_ia.py` e `tests/test_skills.py`, com pastas e nomes inventados.
 
 ### Offload (plugin opcional)
 A aba **Offload** liga o Orbit ao app de logagem Offload, que é instalado à parte. Ela nasce desligada: quem usa o
