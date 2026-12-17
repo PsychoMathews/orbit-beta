@@ -63,7 +63,7 @@ Orbit.register({
     const mj = !off && p.monday && p.monday.job;
     const job = mj ? `<div class="faint row" style="gap:5px;color:var(--dim)"><span style="display:flex;flex:none">${icon('kanban', 12)}</span><span class="ellipsis">${esc(mj.nome)}${mj.cliente ? ' · ' + esc(mj.cliente) : ''}${mj.etapa ? ' · <b style="font-weight:600">' + esc(mj.etapa) + '</b>' : ''}</span></div>` : '';
     // Acesso remoto: a pessoa está em outro computador, ligada à estação da sigla. Fica "COMPUTADOR (SIGLA)".
-    const remoto = p.remoto ? `<span class="faint" title="Acesso remoto" style="font-size:11px;white-space:nowrap">${icon('link', 12)} ${esc(p.maquina || 'remoto')} (${esc(p.id)})</span>` : '';
+    const remoto = p.remoto ? `<span class="faint" title="Acesso remoto" style="display:flex;align-items:center;gap:4px;font-size:11px;white-space:nowrap">${icon('link', 12)}${esc(p.maquina || 'remoto')} (${esc(p.id)})</span>` : '';
     const lic = !off && p.licenca === 'unlicensed'
       ? `<span title="DaVinci Resolve sem licença" style="color:var(--bad);display:flex;align-items:center;gap:4px;font-size:11px;white-space:nowrap">${icon('alert', 14)}Sem licença</span>` : '';
     return `<div class="item" style="${off ? 'opacity:.5' : ''}">
