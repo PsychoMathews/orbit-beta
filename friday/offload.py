@@ -25,6 +25,7 @@ from __future__ import annotations
 
 import json
 import os
+import subprocess
 import sys
 from pathlib import Path
 from urllib.parse import urlsplit
@@ -115,11 +116,35 @@ def status_do_app() -> dict | None:
             "controle": bool(d.get("controle"))}
 
 
+def programa() -> Path | None:
+    """Onde o Offload está instalado neste computador, para o Orbit poder abri-lo (None se não achou)."""
+    if sys.platform == "darwin":
+        p = Path("/Applications/Movid Offload.app")
+    elif sys.platform == "win32":
+        local = os.environ.get("LOCALAPPDATA") or str(Path.home() / "AppData" / "Local")
+        p = Path(local) / "Programs" / "movid-offload" / "movid-offload.exe"
+    else:
+        return None
+    return p if p.exists() else None
+
+
+def abrir() -> bool:
+    """Abre o Offload instalado. Ele sobe sozinho; a aba percebe quando ele responder."""
+    p = programa()
+    if p is None:
+        raise Erro("ausente", "Offload não encontrado neste computador.")
+    if sys.platform == "win32":
+        os.startfile(str(p))  # pelo próprio Windows: o Offload não fica preso ao processo do Orbit
+    else:
+        subprocess.Popen(["open", str(p)])
+    return True
+
+
 def instalado() -> bool:
-    """O Offload já rodou neste computador (a pasta de dados dele existe) ou o app está em Aplicativos."""
+    """O Offload já rodou neste computador (a pasta de dados dele existe) ou o app está instalado."""
     if os.environ.get("OFFLOAD_URL") or os.environ.get("OFFLOAD_SENHA"):
         return True
-    if sys.platform == "darwin" and Path("/Applications/Movid Offload.app").exists():
+    if programa():
         return True
     return any(p.is_dir() for p in _pastas_de_dados())
 
@@ -212,7 +237,7 @@ def _job(j: dict) -> dict:
 def estado() -> dict:
     """Tudo que a aba precisa de uma vez: se o Offload está aí e os jobs (ativos e os concluídos de hoje)."""
     base = {"instalado": instalado(), "aberto": False, "ligado": False, "motivo": "", "codigo": "", "versao": "",
-            "mais_novo": False, "jobs": [], "sistema": SISTEMAS.get(sys.platform, "Linux"), "baixar": ""}
+            "mais_novo": False, "jobs": [], "sistema": SISTEMAS.get(sys.platform, "Linux"), "baixar": "", "pode_abrir": False}
     app = status_do_app()
     if app is None:
         if not base["instalado"] and sys.platform not in SISTEMAS_COM_INSTALADOR:
@@ -220,7 +245,7 @@ def estado() -> dict:
         if not base["instalado"]:
             return {**base, "motivo": "Offload não encontrado neste computador.", "codigo": "ausente",
                     "baixar": pagina_do_instalador()}
-        return {**base, "motivo": "Offload fechado.", "codigo": "fechado"}
+        return {**base, "motivo": "Offload fechado.", "codigo": "fechado", "pode_abrir": programa() is not None}
     # `mais_novo`: o Offload já tem comandos que esta ponte ainda não conhece (o que existe segue funcionando).
     base.update(instalado=True, aberto=True, versao=app.get("versao", ""), mais_novo=app.get("api", 0) > API_CONHECIDA)
     if app and not app["controle"]:

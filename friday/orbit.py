@@ -818,7 +818,7 @@ async def offload_get(request):
 
 
 async def offload_post(request):
-    """Aba Offload: cartões e destinos que o Offload enxerga, começar uma cópia e ejetar. Responde {"valor": ...}
+    """Aba Offload: cartões e destinos que o Offload enxerga, começar uma cópia, ejetar e abrir o app. Responde {"valor": ...}
     ou {"erro": "texto"}: o Offload recusar um pedido (sem espaço, cartão em uso) não é falha da ponte."""
     from . import offload
     try:
@@ -832,6 +832,7 @@ async def offload_post(request):
         "comecar": lambda: offload.comecar(texto("origem"), [str(d) for d in b.get("destinos") or []],
                                            texto("numero"), texto("nome"), texto("rolo"), texto("nota")),
         "ejetar": lambda: offload.ejetar(texto("origem")),
+        "abrir": offload.abrir,
     }
     acao = request.match_info["acao"]
     if acao not in chamadas:

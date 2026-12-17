@@ -89,6 +89,14 @@ Orbit.register({
       this.avisoDe = origem;
       await this.carregar();
     } else if (acao === 'baixar') { if (this.data?.baixar) api.openUrl(this.data.baixar); }
+    else if (acao === 'abrir') {
+      // Pede ao Orbit para abrir o Offload e espera ele responder (leva alguns segundos para subir).
+      this.abrindo = true; this.pintar();
+      await api.post('/orbit/offload/abrir', {});
+      for (let i = 0; i < 15 && !this.data?.aberto; i++) { await new Promise((r) => setTimeout(r, 1500)); await this.refresh(); }
+      this.abrindo = false; this.pintar();
+      if (this.data?.ligado) await this.carregar();
+    }
     else if (acao === 'atualizar') {
       // O botão mostra que está procurando: sem isso, quando nada muda, parece que o clique não fez nada.
       this.procurando = true; this.pintar();
@@ -124,6 +132,7 @@ Orbit.register({
         fechado: 'Offload fechado', controle: 'Controle desligado no Offload', conexao: 'Conexão do Offload não encontrada' }[d.codigo];
       // Sem versão para este sistema não há o que tentar; não instalado ganha "Baixar" quando a casa disse de onde.
       const botoes = d.codigo === 'sem_versao' ? '' : (d.baixar ? '<button class="btn sm primary tint" data-of="baixar">Baixar</button>' : '') +
+        (d.codigo === 'fechado' && d.pode_abrir ? `<button class="btn sm primary tint" data-of="abrir"${this.abrindo ? ' disabled' : ''}>${this.abrindo ? 'Abrindo' : 'Abrir'}</button>` : '') +
         `<button class="btn sm" data-of="atualizar"${this.procurando ? ' disabled' : ''}>${this.procurando ? 'Procurando' : 'Tentar de novo'}</button>`;
       topo.innerHTML = `<div class="card row"><span style="color:var(--dim);display:flex">${icon('download', 20)}</span>
         <div style="flex:1;min-width:0"><div class="title" style="font-size:13.5px">${titulo || 'Offload fora do ar'}</div><div class="faint">${esc(titulo ? (d.versao ? 'Versão ' + d.versao : '') : d.motivo)}</div></div>

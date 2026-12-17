@@ -97,6 +97,23 @@ class TesteOffload(unittest.TestCase):
         self.assertEqual((com_pagina["baixar"], sem_pagina["baixar"]), ("https://exemplo.invalid/offload", ""))
         self.assertEqual((no_windows["codigo"], no_windows["sistema"], no_windows["baixar"]), ("sem_versao", "Windows", ""))
 
+    def test_fechado_diz_se_o_orbit_consegue_abrir(self):
+        self.falso.parar()
+        with tempfile.TemporaryDirectory() as t, mock.patch.dict(os.environ, {"LOCALAPPDATA": t}), \
+                mock.patch.object(offload.sys, "platform", "win32"):
+            self.assertFalse(offload.estado()["pode_abrir"])
+            with self.assertRaises(offload.Erro):
+                offload.abrir()
+            exe = Path(t) / "Programs" / "movid-offload" / "movid-offload.exe"
+            exe.parent.mkdir(parents=True)
+            exe.write_bytes(b"")
+            e = offload.estado()
+            with mock.patch.object(offload.os, "startfile", create=True) as abre:
+                self.assertTrue(offload.abrir())
+        self.assertEqual((e["codigo"], e["pode_abrir"]), ("fechado", True))
+        abre.assert_called_once_with(str(exe))
+        self.falso = OffloadFalso()                                     # para o tearDown ter o que parar
+
     def test_interruptor_desligado_e_dito_como_tal(self):
         self.falso.controle = False
         e = offload.estado()
