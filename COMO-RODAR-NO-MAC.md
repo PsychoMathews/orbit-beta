@@ -10,10 +10,6 @@ mixer de som, mídia que está tocando, aba Windows (energia e faxina) e modo jo
   comandos no Terminal (sempre com confirmação), área de transferência, links no Chrome.
 - Voz: o atalho do `.env` (`HOTKEY`, ex.: Control+Option+F), o microfone da ilha ou "Falar com…" no menu da barra abrem o
   microfone; ela ouve (Whisper), pensa (Claude) e responde falando.
-- Palavra de ativação (Configurações > "Atender quando eu chamar pelo nome", desligada por padrão): "AVA, abre o Chrome"
-  sem apertar nada. Usa o Whisper que já está carregado; o microfone fica aberto (fechado no mudo) e cada fala do
-  ambiente é conferida, o que gasta processador numa sala com muita conversa (ela pausa sozinha se passar de 12 s
-  de processamento por minuto). O que não começa com o nome é descartado sem registro.
 - Sem modelo local: `OLLAMA_MODEL=nenhum` no `.env` (ou "Não usar modelo local" no guia). Nada é carregado na memória
   e tudo vai para o Claude Code deste computador. Recomendado em Mac com 16 GB ou menos.
 - Abas: Agenda, Lembretes, Timer, Sistema, DaVinci, Uso de IA, Arquivos, Prints (Cmd+Shift+4), Área de transferência,
@@ -245,8 +241,8 @@ fora da pasta de dados. Os testes ficam em `tests/test_logagem.py`.
 ## Painel
 - **Configurações** abrem dentro do painel (engrenagem), não mais numa janela à parte.
 - **Layout do painel** (Configurações > Ilha): abas em cima ou menu lateral com os recursos em lista.
-- **Microfone** (Configurações, na página da assistente): escolhe por qual microfone ela te ouve (botão de falar,
-  atalho e chamar pelo nome). "Padrão do sistema" segue o microfone do macOS. A troca vale na hora; se o escolhido
+- **Microfone** (Configurações, na página da assistente): escolhe por qual microfone ela te ouve (botão de falar
+  e atalho). "Padrão do sistema" segue o microfone do macOS. A troca vale na hora; se o escolhido
   estiver desligado, ela usa o padrão e a tela avisa. `MIC_DEVICE` no `.env` continua valendo quando nada foi escolhido.
 
 ## Ainda falta

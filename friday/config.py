@@ -79,9 +79,6 @@ PROTECTED_PATHS = os.getenv("PROTECTED_PATHS", ";".join(rf"%USERPROFILE%\{d}" fo
 HOTKEY = os.getenv("HOTKEY", "ctrl+alt+f")
 # Microfone do atalho (parte do nome, ex. "Realtek"); vazio = padrão do Windows.
 MIC_DEVICE = os.getenv("MIC_DEVICE", "")
-# Palavra de ativação: ela ouve o próprio nome e atende sem atalho (friday/wake.py). A ilha também liga e desliga
-# isso em Configurações; aqui é para quem usa sem a ilha.
-WAKE_WORD = os.getenv("WAKE_WORD", "0") == "1"
 
 # Alexa: ID da sua skill (amzn1.ask.skill...). Vazio = recusa tudo.
 ALEXA_SKILL_ID = os.getenv("ALEXA_SKILL_ID", "")

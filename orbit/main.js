@@ -69,7 +69,7 @@ function saveConfig(next) {
   fs.mkdirSync(path.dirname(CONFIG_FILE), { recursive: true });
   fs.writeFileSync(CONFIG_FILE, JSON.stringify(config, null, 2));
   for (const w of [island, settingsWin]) sendAll(w, 'config', config);
-  syncWake();
+  syncPrefs();
   place();
   applyTheme();
 }
@@ -256,13 +256,12 @@ let muted = false;
 // Último estado conhecido, para a ilha pedir quando (re)carrega.
 const status = { online: false, state: 'idle', muted: false, game: false };
 
-// Palavra de ativação: quem guarda a escolha é a ilha (Configurações); o bot só obedece. Reenviado sempre que o bot
-// volta ao ar, porque ele sobe com a escuta desligada.
-// Preferências que valem no bot (palavra de ativação, aviso de tarefa do Claude Code): vão ao conectar e a cada mudança.
-function syncWake() {
+// Preferências que valem no bot (avisos, microfone, equipe): quem guarda a escolha é a ilha (Configurações); o bot só
+// obedece. Vão ao conectar e a cada mudança, porque ele sobe sem elas.
+function syncPrefs() {
   const f = config.friday || {};
   const t = config.team || {};
-  if (status.online) bridgePost('/orbit/prefs', { wake: !!f.wakeWord, claudeDone: f.claudeDone !== false, resolveLicense: f.resolveLicense !== false, mic: f.mic || '',
+  if (status.online) bridgePost('/orbit/prefs', { claudeDone: f.claudeDone !== false, resolveLicense: f.resolveLicense !== false, mic: f.mic || '',
     equipe: { id: t.id || '', nome: t.name || '', pasta: t.folder || '', compartilhar: t.share !== false } });
 }
 
@@ -273,7 +272,7 @@ function connect() {
     if (res.statusCode !== 200) { res.resume(); return retry(); }
     status.online = true;
     toIsland({ type: 'online' });
-    syncWake();
+    syncPrefs();
     let buf = '';
     res.setEncoding('utf8');
     res.on('data', (chunk) => {

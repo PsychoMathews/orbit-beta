@@ -128,11 +128,10 @@ const ISLAND = [
   toggle('island', 'compactPanel', 'Painel compacto', 'Ilha aberta mais baixa e abas só com ícone.'),
 ];
 const ASSIST_OPTS = [
-  { section: 'friday', key: 'mic', kind: 'mic', title: 'Microfone', desc: 'Por onde %a% te ouve: no botão de falar, no atalho e quando você chama pelo nome.' },
+  { section: 'friday', key: 'mic', kind: 'mic', title: 'Microfone', desc: 'Por onde %a% te ouve: no botão de falar e no atalho.' },
   toggle('friday', 'speakTyped', 'Responder em voz o que eu digitar', 'Perguntas digitadas na ilha também são respondidas pelas caixas de som.'),
   toggle('friday', 'claudeDone', 'Avisos de tarefas do Claude Code', 'Mostra na pílula quando o Claude Code está trabalhando e avisa (ilha, voz e Telegram) quando uma tarefa longa termina. Desligado, fica só na aba Uso de IA.'),
   toggle('friday', 'resolveLicense', 'Aviso de licença do DaVinci Resolve', 'Quando a licença do Resolve Studio cai, a pílula mostra um alerta até você reativar e eu aviso na hora (ilha, voz e Telegram). Com a licença ativa não aparece nada.'),
-  toggle('friday', 'wakeWord', 'Atender quando eu chamar pelo nome', 'Fale o nome dela e o pedido, sem apertar nada. O microfone fica aberto o tempo todo (fechado no mudo); só o que começa com o nome é usado.'),
 ];
 
 function text(section, key, title, desc, extra) {

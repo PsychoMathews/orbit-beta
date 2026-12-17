@@ -75,7 +75,7 @@ de teste divide a pasta de dados com o de uso: limpe avisos e preferências de t
 - Animação de abrir e fechar o painel refeita várias vezes até ficar boa: fechar é o abrir ao contrário, os ícones
   esmaecem rápido, a ilha sai da frente sozinha quando ele precisa clicar atrás dela, e o aviso de download ficou
   clicável.
-- AVA só com Claude, sem modelo local (o Mac tem pouca memória); atalho para falar; palavra de ativação pelo nome.
+- AVA só com Claude, sem modelo local (o Mac tem pouca memória); atalho para falar. A palavra de ativação pelo nome foi retirada em 17/12.
 - Voz local no Mac (Zonos): ele escolheu a voz "A", uma mulher mais madura. Ficou como padrão deste Mac.
 - Tirada a **tela 3D** (o "segundo app" com mapa, relógio e modelos): descontinuada, a pedido dele.
 - **Aviso de licença do DaVinci** na pílula, portado de um programinha dele; fila de render na aba DaVinci.

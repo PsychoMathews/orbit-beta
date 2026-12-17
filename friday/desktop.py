@@ -61,10 +61,6 @@ def start(loop: asyncio.AbstractEventLoop, send_to_telegram) -> None:
         threading.Thread(target=_conversation, args=(loop, send_to_telegram), daemon=True).start()
 
     orbit._trigger = on_hotkey
-    _ctx.update(loop=loop, send=send_to_telegram)
-    if config.WAKE_WORD:
-        from . import wake
-        wake.set_on(True)
     if config.WHISPER_DEVICE != "cuda":  # na placa ele carrega na hora do atalho (e sai depois de 10 min)
         threading.Thread(target=voice.preload_whisper, daemon=True, name="carrega-whisper").start()
     # Frases de espera prontas de antemão: gerar na hora atrasava a resposta.
@@ -120,43 +116,25 @@ def _expects_answer(reply: str) -> bool:
     return bool(_OFFER.search(last))
 
 
-_ctx: dict = {}  # loop e envio ao Telegram, guardados no start() para a palavra de ativação
-
-
-def ask_text(text: str) -> bool:
-    """Pedido que já chegou transcrito (palavra de ativação: "AVA, abre o Chrome"). Segue como uma conversa por voz."""
-    if not _ctx or _busy.is_set() or gamemode.is_on() or orbit.muted():
-        return False
-    _busy.set()
-    _started[0] = time.time()
-    threading.Thread(target=_conversation, args=(_ctx["loop"], _ctx["send"], text), daemon=True).start()
-    return True
-
-
-def _conversation(loop, send_to_telegram, first_text: str = "") -> None:
+def _conversation(loop, send_to_telegram) -> None:
     try:
         follow = False
         for turn in range(3):  # 1ª fala + até 2 respostas quando ela fizer uma pergunta
             _stop.clear()
-            if turn == 0 and first_text:  # já veio ouvido e transcrito pela palavra de ativação
-                orbit.state("thinking")
-                _beep(660, 90)
-                t0, t_stt, text = time.time(), 0.0, first_text
-            else:
-                orbit.state("listening")
-                # Carrega o reconhecimento de voz enquanto você fala (na placa ele sai depois de 10 min parado).
-                threading.Thread(target=voice.preload_whisper, daemon=True).start()
-                _beep(880, 120)
-                audio = _record()
-                orbit.state("thinking")
-                _beep(440, 120)
-                if audio.size < RATE * 0.4:
-                    if not follow:  # na resposta a uma pergunta, silêncio só encerra
-                        _didnt_hear("não detectei voz")
-                    return
-                t0 = time.time()
-                text = voice._whisper_stt(audio)
-                t_stt = time.time() - t0
+            orbit.state("listening")
+            # Carrega o reconhecimento de voz enquanto você fala (na placa ele sai depois de 10 min parado).
+            threading.Thread(target=voice.preload_whisper, daemon=True).start()
+            _beep(880, 120)
+            audio = _record()
+            orbit.state("thinking")
+            _beep(440, 120)
+            if audio.size < RATE * 0.4:
+                if not follow:  # na resposta a uma pergunta, silêncio só encerra
+                    _didnt_hear("não detectei voz")
+                return
+            t0 = time.time()
+            text = voice._whisper_stt(audio)
+            t_stt = time.time() - t0
             log.info("Ouvi: %r", text)
             if not text:
                 if not follow:
@@ -197,7 +175,6 @@ def _conversation(loop, send_to_telegram, first_text: str = "") -> None:
 
 
 _mic_choice: str | None = None  # escolhido nas Configurações do Orbit; None = o Orbit ainda não disse (vale o .env)
-mic_version = 0                 # sobe a cada troca: a escuta do nome reabre o microfone quando muda
 _mic_rescan = 0.0
 
 
@@ -207,11 +184,10 @@ def mic_name() -> str:
 
 
 def set_mic(name: str) -> None:
-    global _mic_choice, mic_version
+    global _mic_choice
     name = (name or "").strip()
     if name != (_mic_choice or ""):
         log.info("Microfone: %s", name or "padrão do sistema")
-        mic_version += 1
     _mic_choice = name
 
 

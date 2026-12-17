@@ -54,7 +54,7 @@ cd orbit && npm run beta
 | Pastas › Criar projeto | `friday/pastas.py`, `orbit/pastas` | Feito para os dois; conferir letras de unidade |
 | Pastas › Logar cartão | `friday/logagem.py`, `orbit/pastas/logar.js` | **Só Mac**: a aba fica escondida |
 | DaVinci (aba, fila de render, aviso de licença) | `friday/resolve.py`, `resolve_license.py` | Já existia; conferir a licença |
-| Palavra de ativação e escolha de microfone | `friday/wake.py`, `mics.py` | Conferir |
+| Escolha de microfone | `mics.py` | Conferir |
 | Voz local Zonos, som e mídia do Mac, abrir no login | `mac_audio.py`, `mac_media.py`, `tools/*-mac.sh` | Só Mac; o Windows segue como era |
 
 Os detalhes de cada parte estão no [COMO-RODAR-NO-MAC.md](COMO-RODAR-NO-MAC.md); quase tudo lá vale para os dois

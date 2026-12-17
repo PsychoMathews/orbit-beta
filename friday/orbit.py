@@ -191,22 +191,11 @@ async def mute(request: web.Request) -> web.Response:
     return web.json_response({"ok": True, "muted": _state["muted"]})
 
 
-async def wake(request: web.Request) -> web.Response:
-    """Liga/desliga a palavra de ativação (a ilha manda o que está em Configurações)."""
-    from . import wake as _wake
-    body = await request.json() if request.can_read_body else {}
-    if "on" in body:
-        _wake.set_on(bool(body["on"]))
-    return web.json_response({"ok": True, "on": _wake.is_on()})
-
-
 async def prefs(request: web.Request) -> web.Response:
-    """Preferências de Configurações que valem no bot: {"wake": bool, "claudeDone": bool, "resolveLicense": bool,
+    """Preferências de Configurações que valem no bot: {"claudeDone": bool, "resolveLicense": bool,
     "mic": nome do microfone ou "", "equipe": {id, nome, pasta, compartilhar}}. A ilha manda ao conectar e a cada mudança."""
-    from . import claude_watch, resolve_license, wake as _wake
+    from . import claude_watch, resolve_license
     body = await request.json() if request.can_read_body else {}
-    if "wake" in body:
-        _wake.set_on(bool(body["wake"]))
     if "claudeDone" in body:
         claude_watch.NOTIFY = bool(body["claudeDone"])
     if "resolveLicense" in body:
@@ -217,8 +206,7 @@ async def prefs(request: web.Request) -> web.Response:
     if isinstance(body.get("equipe"), dict):
         from . import equipe
         equipe.configurar(body["equipe"])
-    return web.json_response({"ok": True, "wake": _wake.is_on(), "claudeDone": claude_watch.NOTIFY,
-                              "resolveLicense": resolve_license.NOTIFY})
+    return web.json_response({"ok": True, "claudeDone": claude_watch.NOTIFY, "resolveLicense": resolve_license.NOTIFY})
 
 
 async def ask(request: web.Request) -> web.Response:
@@ -1030,7 +1018,6 @@ async def start(send_to_telegram=None) -> None:
     app.router.add_post("/orbit/trigger", trigger)
     app.router.add_post("/orbit/mute", mute)
     app.router.add_post("/orbit/ask", ask)
-    app.router.add_post("/orbit/wake", wake)
     app.router.add_post("/orbit/prefs", prefs)
     app.router.add_post("/orbit/tool", tool)
     app.router.add_get("/orbit/media", media_get)

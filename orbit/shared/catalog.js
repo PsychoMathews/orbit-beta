@@ -30,7 +30,7 @@
       panelWidth: 660, offsetY: 8, liveMusic: true, liveTimer: true, sounds: true, theme: 'escuro', lite: false, compactPanel: false, layout: 'horizontal',
       orbMode: 'grad', orbC1: '#2f7bff', orbC2: '#9b5cff', orbC3: '#ff6fb5',
     },
-    friday: { speakTyped: false, wakeWord: false, claudeDone: true, resolveLicense: true, mic: '' },
+    friday: { speakTyped: false, claudeDone: true, resolveLicense: true, mic: '' },
     team: { id: '', name: '', folder: '', share: true }, // sigla e nome na equipe, pasta compartilhada (vazio = padrão) e se publica o status
     notif: { sound: true, monday: true }, // toque ao chegar notificação; novidades do Monday viram notificação
     clipboard: { max: 30 },
