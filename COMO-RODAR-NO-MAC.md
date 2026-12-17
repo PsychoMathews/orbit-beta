@@ -268,6 +268,10 @@ Offload (`friday/offload.py` fala com ele, `orbit/island/modules/offload.js` é 
   está ligado. Com o interruptor ligado, o Offload mantém o `conexao.json` nos dados dele, com o endereço e a
   senha; o Orbit lê esse arquivo a cada pedido, não copia nem escreve em log, e só manda a senha para este
   computador. Ninguém copia senha à mão. `OFFLOAD_SENHA` e `OFFLOAD_URL` no `.env` são só para os testes.
+- **Sem o Offload:** em sistema para o qual o Offload não publica instalador (hoje, tudo que não é Mac), a aba diz
+  "Offload sem versão para ..." e não oferece botão. No Mac, sem o app, diz "Offload não instalado"; com
+  `OFFLOAD_BAIXAR=https://...` no `.env` aparece o botão "Baixar", que só abre essa página no navegador. Quando o
+  Offload sair para outro sistema, acrescente-o em `SISTEMAS_COM_INSTALADOR` (`friday/offload.py`).
 - **Testes:** `tests/test_offload.py`, contra um Offload de mentira (`tests/offload_falso.py`, que também roda
   sozinho com `python -m tests.offload_falso` para ver a aba na tela). Ainda não foi testado com o Offload de
   verdade.

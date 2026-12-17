@@ -84,8 +84,18 @@ class TesteOffload(unittest.TestCase):
         with tempfile.TemporaryDirectory() as t, mock.patch.object(offload, "_pastas_de_dados", return_value=[Path(t) / "nada"]), \
                 mock.patch.object(offload.Path, "exists", return_value=False), \
                 mock.patch.object(offload, "status_do_app", return_value=None):
-            e = offload.estado()
-        self.assertEqual((e["instalado"], e["ligado"], e["codigo"]), (False, False, "ausente"))
+            with mock.patch.object(offload.sys, "platform", "darwin"):
+                e = offload.estado()
+                os.environ["OFFLOAD_BAIXAR"] = "https://exemplo.invalid/offload"
+                com_pagina = offload.estado()
+                os.environ["OFFLOAD_BAIXAR"] = "file:///C:/qualquer.exe"     # só página https abre no navegador
+                sem_pagina = offload.estado()
+            with mock.patch.object(offload.sys, "platform", "win32"):        # o Offload não publica instalador aqui
+                no_windows = offload.estado()
+            os.environ.pop("OFFLOAD_BAIXAR")
+        self.assertEqual((e["instalado"], e["ligado"], e["codigo"], e["baixar"]), (False, False, "ausente", ""))
+        self.assertEqual((com_pagina["baixar"], sem_pagina["baixar"]), ("https://exemplo.invalid/offload", ""))
+        self.assertEqual((no_windows["codigo"], no_windows["sistema"], no_windows["baixar"]), ("sem_versao", "Windows", ""))
 
     def test_interruptor_desligado_e_dito_como_tal(self):
         self.falso.controle = False

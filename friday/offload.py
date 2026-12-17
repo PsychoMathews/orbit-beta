@@ -37,10 +37,14 @@ ARQUIVO_DA_SENHA = "mcp-senha.json"   # Offload até 1.2.1
 NOMES_DO_APP = ("Movid Offload", "movid-offload")  # a pasta de dados do app instalado e a do app rodando do código
 APP = "movid-offload"                 # o que o /status tem que dizer, para não confundir com outro programa na porta
 API_CONHECIDA = 1                     # a versão dos comandos que esta ponte conhece
+# Sistemas para os quais o Offload publica instalador (1.2.2: só Mac). Rever quando ele sair para outro sistema:
+# até lá, dizer "não instalado" nos demais seria mandar a pessoa atrás de um instalador que não existe.
+SISTEMAS_COM_INSTALADOR = ("darwin",)
+SISTEMAS = {"darwin": "Mac", "win32": "Windows"}
 
 
 class Erro(Exception):
-    """`codigo`: `ausente` (não instalado), `fechado` (não respondeu), `controle` (interruptor desligado),
+    """`codigo`: `ausente` (não instalado), `sem_versao` (não existe para este sistema), `fechado` (não respondeu), `controle` (interruptor desligado),
     `senha` (recusou a senha) ou `recusou` (o Offload respondeu que não dá, com o texto dele)."""
 
     def __init__(self, codigo: str, texto: str):
@@ -118,6 +122,13 @@ def instalado() -> bool:
     if sys.platform == "darwin" and Path("/Applications/Movid Offload.app").exists():
         return True
     return any(p.is_dir() for p in _pastas_de_dados())
+
+
+def pagina_do_instalador() -> str:
+    """Onde se baixa o Offload, quando a casa disse (`OFFLOAD_BAIXAR` no `.env`). Só https: o Orbit abre a página
+    no navegador e quem baixa e instala é a pessoa."""
+    url = (os.environ.get("OFFLOAD_BAIXAR") or "").strip()
+    return url if url.startswith("https://") else ""
 
 
 def _resposta(r: httpx.Response) -> dict:
@@ -201,11 +212,14 @@ def _job(j: dict) -> dict:
 def estado() -> dict:
     """Tudo que a aba precisa de uma vez: se o Offload está aí e os jobs (ativos e os concluídos de hoje)."""
     base = {"instalado": instalado(), "aberto": False, "ligado": False, "motivo": "", "codigo": "", "versao": "",
-            "mais_novo": False, "jobs": []}
+            "mais_novo": False, "jobs": [], "sistema": SISTEMAS.get(sys.platform, "Linux"), "baixar": ""}
     app = status_do_app()
     if app is None:
+        if not base["instalado"] and sys.platform not in SISTEMAS_COM_INSTALADOR:
+            return {**base, "motivo": "O Offload ainda não tem instalador para este sistema.", "codigo": "sem_versao"}
         if not base["instalado"]:
-            return {**base, "motivo": "Offload não encontrado neste computador.", "codigo": "ausente"}
+            return {**base, "motivo": "Offload não encontrado neste computador.", "codigo": "ausente",
+                    "baixar": pagina_do_instalador()}
         return {**base, "motivo": "Offload fechado.", "codigo": "fechado"}
     # `mais_novo`: o Offload já tem comandos que esta ponte ainda não conhece (o que existe segue funcionando).
     base.update(instalado=True, aberto=True, versao=app.get("versao", ""), mais_novo=app.get("api", 0) > API_CONHECIDA)

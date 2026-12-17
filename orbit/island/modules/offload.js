@@ -88,7 +88,14 @@ Orbit.register({
       this.aviso = r && r.valor ? (r.valor.aviso || '') : (r && r.erro) || 'O Orbit não conseguiu falar com o Offload.';
       this.avisoDe = origem;
       await this.carregar();
-    } else if (acao === 'atualizar') { await this.refresh(); if (this.data?.ligado) await this.carregar(); }
+    } else if (acao === 'baixar') { if (this.data?.baixar) api.openUrl(this.data.baixar); }
+    else if (acao === 'atualizar') {
+      // O botão mostra que está procurando: sem isso, quando nada muda, parece que o clique não fez nada.
+      this.procurando = true; this.pintar();
+      await Promise.all([this.refresh(), new Promise((r) => setTimeout(r, 700))]);
+      this.procurando = false; this.pintar();
+      if (this.data?.ligado) await this.carregar();
+    }
   },
 
   falta(s) {
@@ -113,10 +120,14 @@ Orbit.register({
     if (!d) { topo.innerHTML = this.failed ? failNote('o Offload') : '<div class="skel" style="height:56px"></div>'; return; }
     if (!d.ligado) {
       // O Offload diz o que falta: não instalado, fechado ou com o interruptor de controle desligado.
-      const titulo = { ausente: 'Offload não instalado', fechado: 'Offload fechado', controle: 'Controle desligado no Offload' }[d.codigo];
+      const titulo = { ausente: 'Offload não instalado', sem_versao: 'Offload sem versão para ' + (d.sistema || 'este sistema'),
+        fechado: 'Offload fechado', controle: 'Controle desligado no Offload' }[d.codigo];
+      // Sem versão para este sistema não há o que tentar; não instalado ganha "Baixar" quando a casa disse de onde.
+      const botoes = d.codigo === 'sem_versao' ? '' : (d.baixar ? '<button class="btn sm primary tint" data-of="baixar">Baixar</button>' : '') +
+        `<button class="btn sm" data-of="atualizar"${this.procurando ? ' disabled' : ''}>${this.procurando ? 'Procurando' : 'Tentar de novo'}</button>`;
       topo.innerHTML = `<div class="card row"><span style="color:var(--dim);display:flex">${icon('download', 20)}</span>
         <div style="flex:1;min-width:0"><div class="title" style="font-size:13.5px">${titulo || 'Offload fora do ar'}</div><div class="faint">${esc(titulo ? (d.versao ? 'Versão ' + d.versao : '') : d.motivo)}</div></div>
-        <button class="btn sm" data-of="atualizar">Tentar de novo</button></div>`;
+        ${botoes}</div>`;
       jobs.innerHTML = feitos.innerHTML = '';
       this.view.querySelector('#of-cartoes').innerHTML = '';
       return;
