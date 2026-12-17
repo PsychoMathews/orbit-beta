@@ -4,6 +4,7 @@ import os
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 from friday import equipe
 
@@ -17,7 +18,7 @@ class TesteEquipe(unittest.TestCase):
         self.tmp = tempfile.TemporaryDirectory()
         self.pasta = Path(self.tmp.name) / "Orbit" / "equipe"
         os.environ.pop("ORBIT_EQUIPE_DIR", None)
-        equipe._cfg.update(id="", nome="", pasta="", compartilhar=True)
+        equipe._cfg.update(id="", nome="", pasta="", compartilhar=True, remoto=False)
         equipe._gravado.update(texto="", quando=0.0, arquivo=None)
         equipe._estado.update(erro="", desde_chave=None, desde=0.0)
         equipe._cache.update(quando=0.0, pessoas=[])
@@ -97,6 +98,31 @@ class TesteEquipe(unittest.TestCase):
         self.assertEqual(pessoas[0]["licenca"], "unlicensed")
         r = equipe.info()
         self.assertTrue(r["pastaOk"] and r["compartilhando"])
+
+    def test_acesso_remoto_tem_arquivo_proprio_e_nao_toma_o_da_estacao(self):
+        equipe.publicar(EDIT, agora=1000)                       # a estação da ilha, que ficou ligada
+        estacao = self.arquivo().read_text(encoding="utf-8")
+        with mock.patch.object(equipe.socket, "gethostname", return_value="notebook-teste.local"):
+            equipe._gravado.update(texto="", quando=0.0, arquivo=None)
+            equipe._cfg["remoto"] = True                        # outro Orbit, em casa, com a mesma sigla
+            self.assertTrue(equipe.publicar(RENDER, agora=1005))
+            remoto = self.arquivo("SFO--NOTEBOOK-TESTE")
+            d = json.loads(remoto.read_text(encoding="utf-8"))
+            self.assertEqual((d["id"], d["maquina"], d["remoto"]), ("SFO", "notebook-teste", True))
+            self.assertEqual(self.arquivo().read_text(encoding="utf-8"), estacao)   # o da estação ficou intacto
+            pessoas = equipe.ler(agora=1010)
+            self.assertEqual([(p["id"], p["maquina"], p["remoto"], p["eu"]) for p in pessoas],
+                             [("SFO", pessoas[0]["maquina"], False, False), ("SFO", "notebook-teste", True, True)])
+            self.assertEqual((equipe.resumo()["remoto"], equipe.resumo()["maquina"]), (True, "notebook-teste"))
+            equipe.configurar({"remoto": False})                # desligou a opção: o arquivo remoto sai
+            self.assertFalse(remoto.exists())
+            self.assertTrue(self.arquivo().exists())
+
+    def test_status_antigo_sem_remoto_continua_lido(self):
+        status = self.pasta / "status"; status.mkdir(parents=True)
+        (status / "AAA.json").write_text(json.dumps({"v": 1, "id": "AAA", "t": 1000, "davinci": {"aberto": False}}), encoding="utf-8")
+        p = equipe.ler(agora=1010)[0]
+        self.assertEqual((p["id"], p["remoto"], p["maquina"]), ("AAA", False, ""))
 
 
 if __name__ == "__main__":

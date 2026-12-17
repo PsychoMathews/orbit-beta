@@ -8,6 +8,9 @@ Não há servidor novo nem internet: basta todo mundo enxergar a mesma pasta (o 
 - O que vai no arquivo: sigla, nome, projeto, timeline, página do Resolve, render em andamento e estado da licença.
   Quem conectou o Monday também publica em qual vídeo disse estar (`monday.py`).
   Nada de teclas, telas, arquivos ou tempo parado.
+- Acesso remoto (Configurações > Equipe, "Este computador é de acesso remoto"): a sigla é da estação da ilha, e em
+  casa a pessoa está em outro computador. Com a opção ligada, o status vai para um arquivo próprio
+  (`status/<SIGLA>--<COMPUTADOR>.json`), para não brigar com o Orbit da estação, e a equipe vê "COMPUTADOR (SIGLA)".
 - A gravação é atômica (arquivo temporário + troca de nome), para ninguém ler um arquivo pela metade.
 - Quem para de gravar há mais de `VIVO` segundos aparece como fora do ar. Os relógios das máquinas precisam estar
   certos (o normal, com hora automática); uma diferença de até `VIVO` segundos não atrapalha.
@@ -39,7 +42,7 @@ VERSAO = 1
 PAGINAS = {"media": "Media", "cut": "Cut", "edit": "Edit", "fusion": "Fusion", "color": "Color",
            "fairlight": "Fairlight", "deliver": "Deliver"}
 
-_cfg = {"id": "", "nome": "", "pasta": "", "compartilhar": True}
+_cfg = {"id": "", "nome": "", "pasta": "", "compartilhar": True, "remoto": False}
 _gravado = {"texto": "", "quando": 0.0, "arquivo": None}
 _estado = {"erro": "", "desde_chave": None, "desde": 0.0}
 _cache = {"quando": 0.0, "pessoas": []}
@@ -51,8 +54,14 @@ def _sigla(bruto) -> str:
     return re.sub(r"[^A-Za-z0-9_-]", "", str(bruto or "")).upper()[:12]
 
 
+def maquina() -> str:
+    """O nome deste computador, sem o domínio."""
+    return socket.gethostname().split(".")[0]
+
+
 def configurar(dados: dict) -> dict:
-    """Aplica o que veio das Configurações. Trocar de sigla ou parar de compartilhar tira o arquivo antigo."""
+    """Aplica o que veio das Configurações. Trocar de sigla, parar de compartilhar ou ligar/desligar o acesso remoto
+    tira o arquivo antigo."""
     antes = _arquivo() if compartilhando() else None
     if "id" in dados:
         _cfg["id"] = _sigla(dados["id"])
@@ -62,6 +71,8 @@ def configurar(dados: dict) -> dict:
         _cfg["pasta"] = str(dados["pasta"] or "").strip()
     if "compartilhar" in dados:
         _cfg["compartilhar"] = bool(dados["compartilhar"])
+    if "remoto" in dados:
+        _cfg["remoto"] = bool(dados["remoto"])
     agora = _arquivo() if compartilhando() else None
     if antes is not None and antes != agora:
         _apagar(antes)
@@ -90,11 +101,17 @@ def compartilhando() -> bool:
 def resumo() -> dict:
     """O bastante para as abas dizerem, à vista, se este Orbit está publicando e como quem."""
     return {"id": _cfg["id"], "nome": _cfg["nome"], "compartilhando": compartilhando(),
-            "ligado": bool(_cfg["compartilhar"]), "pasta": str(pasta()), "erro": _estado["erro"]}
+            "ligado": bool(_cfg["compartilhar"]), "pasta": str(pasta()), "erro": _estado["erro"],
+            "remoto": bool(_cfg["remoto"]), "maquina": maquina()}
 
 
 def _arquivo(sigla: str | None = None) -> Path:
-    return pasta() / "status" / f"{sigla or _cfg['id']}.json"
+    """O arquivo de status deste Orbit. No acesso remoto leva também o nome do computador: o Orbit da estação, se
+    ficou ligado na ilha, continua dono do arquivo da sigla e os dois não se sobrescrevem."""
+    nome = sigla or _cfg["id"]
+    if _cfg["remoto"]:
+        nome += "--" + (re.sub(r"[^A-Za-z0-9_-]", "", maquina()).upper()[:24] or "REMOTO")
+    return pasta() / "status" / f"{nome}.json"
 
 
 def _apagar(arquivo: Path) -> None:
@@ -132,9 +149,9 @@ def montar(dv: dict, licenca: str = "", agora: float | None = None) -> dict:
     chave = (aberto, davinci["projeto"], davinci["pagina"], renderizando)
     if chave != _estado["desde_chave"]:
         _estado.update(desde_chave=chave, desde=agora)
-    return {"v": VERSAO, "id": _cfg["id"], "nome": _cfg["nome"], "maquina": socket.gethostname().split(".")[0],
+    return {"v": VERSAO, "id": _cfg["id"], "nome": _cfg["nome"], "maquina": maquina(),
             "t": round(agora), "desde": round(_estado["desde"]), "davinci": davinci, "licenca": licenca or "unknown",
-            **_extra}
+            **({"remoto": True} if _cfg["remoto"] else {}), **_extra}
 
 
 def publicar(dv: dict, licenca: str = "", agora: float | None = None) -> bool:
@@ -189,14 +206,18 @@ def ler(agora: float | None = None) -> list[dict]:
             continue
         if agora - t > ESQUECER:
             continue
-        sigla = _sigla(d.get("id")) or arquivo.stem
-        pessoas.append({"id": sigla, "nome": str(d.get("nome") or ""), "maquina": str(d.get("maquina") or ""),
+        sigla = _sigla(d.get("id")) or arquivo.stem.split("--")[0]
+        nome_maquina, remoto = str(d.get("maquina") or ""), bool(d.get("remoto"))
+        # "Eu" é este Orbit: a mesma sigla no mesmo lugar (a estação, ou este computador de acesso remoto).
+        eu = bool(_cfg["id"]) and sigla == _cfg["id"] and remoto == bool(_cfg["remoto"]) \
+            and (not remoto or nome_maquina == maquina())
+        pessoas.append({"id": sigla, "nome": str(d.get("nome") or ""), "maquina": nome_maquina, "remoto": remoto,
                         "t": t, "desde": d.get("desde") or t, "online": abs(agora - t) <= VIVO,
-                        "eu": bool(_cfg["id"]) and sigla == _cfg["id"],
+                        "eu": eu,
                         "davinci": d["davinci"], "licenca": str(d.get("licenca") or "unknown"),
                         "monday": d["monday"] if isinstance(d.get("monday"), dict) else None})
     # No ar e com o DaVinci aberto primeiro; depois quem está no ar com ele fechado; por último quem saiu.
-    pessoas.sort(key=lambda p: (not p["online"], not p["davinci"].get("aberto"), p["id"]))
+    pessoas.sort(key=lambda p: (not p["online"], not p["davinci"].get("aberto"), p["id"], p["remoto"], p["maquina"]))
     return pessoas
 
 

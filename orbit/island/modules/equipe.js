@@ -30,7 +30,7 @@ Orbit.register({
     let cor = 'var(--dim)', titulo, texto;
     if (d.compartilhando) {
       cor = 'var(--accent)';
-      titulo = `Você aparece para a equipe como ${esc(d.id)}${d.nome ? ' · ' + esc(d.nome) : ''}`;
+      titulo = `Você aparece para a equipe como ${d.remoto ? esc(d.maquina) + ' (' + esc(d.id) + ')' : esc(d.id)}${d.nome ? ' · ' + esc(d.nome) : ''}`;
       texto = 'Seu projeto, a página do Resolve e o render estão sendo compartilhados.';
     } else if (!d.id) {
       titulo = 'Você está só olhando';
@@ -62,12 +62,14 @@ Orbit.register({
     // O vídeo do Monday em que a pessoa disse estar (aba Monday, "estou neste").
     const mj = !off && p.monday && p.monday.job;
     const job = mj ? `<div class="faint row" style="gap:5px;color:var(--dim)"><span style="display:flex;flex:none">${icon('kanban', 12)}</span><span class="ellipsis">${esc(mj.nome)}${mj.cliente ? ' · ' + esc(mj.cliente) : ''}${mj.etapa ? ' · <b style="font-weight:600">' + esc(mj.etapa) + '</b>' : ''}</span></div>` : '';
+    // Acesso remoto: a pessoa está em outro computador, ligada à estação da sigla. Fica "COMPUTADOR (SIGLA)".
+    const remoto = p.remoto ? `<span class="faint" title="Acesso remoto" style="font-size:11px;white-space:nowrap">${icon('link', 12)} ${esc(p.maquina || 'remoto')} (${esc(p.id)})</span>` : '';
     const lic = !off && p.licenca === 'unlicensed'
       ? `<span title="DaVinci Resolve sem licença" style="color:var(--bad);display:flex;align-items:center;gap:4px;font-size:11px;white-space:nowrap">${icon('alert', 14)}Sem licença</span>` : '';
     return `<div class="item" style="${off ? 'opacity:.5' : ''}">
       <span class="team-id" style="${p.eu ? 'box-shadow:inset 0 0 0 1.5px var(--accent);color:var(--accent)' : ''}">${esc(p.id)}</span>
       <div style="flex:1;min-width:0">
-        <div class="row" style="gap:6px"><span class="ellipsis" style="font-weight:600">${esc(p.nome || p.id)}</span>${p.eu ? '<span class="faint" style="font-size:11px">você</span>' : ''}${lic}</div>
+        <div class="row" style="gap:6px"><span class="ellipsis" style="font-weight:600">${esc(p.nome || p.id)}</span>${p.eu ? '<span class="faint" style="font-size:11px">você</span>' : ''}${remoto}${lic}</div>
         <div class="faint ellipsis">${linha}</div>${job}${barra}
       </div>
       <div class="row" style="gap:8px;flex:none">${chip}</div></div>`;

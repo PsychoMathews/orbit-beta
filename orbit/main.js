@@ -263,7 +263,7 @@ function syncPrefs() {
   const f = config.friday || {};
   const t = config.team || {};
   if (status.online) bridgePost('/orbit/prefs', { claudeDone: f.claudeDone !== false, resolveLicense: f.resolveLicense !== false, mic: f.mic || '',
-    equipe: { id: t.id || '', nome: t.name || '', pasta: t.folder || '', compartilhar: t.share !== false } });
+    equipe: { id: t.id || '', nome: t.name || '', pasta: t.folder || '', compartilhar: t.share !== false, remoto: !!t.remote } });
 }
 
 function toIsland(ev) { if (island && !island.isDestroyed()) island.webContents.send('orbit-event', ev); }

@@ -241,6 +241,10 @@ fora da pasta de dados. Os testes ficam em `tests/test_logagem.py`.
 ## Painel
 - **Configurações** abrem dentro do painel (engrenagem), não mais numa janela à parte.
 - **Layout do painel** (Configurações > Ilha): abas em cima ou menu lateral com os recursos em lista.
+- **Acesso remoto** (Configurações > Equipe, "Este computador é de acesso remoto"): para o computador de casa, com
+  a mesma sigla da estação. A equipe vê o nome do computador com a sigla entre parênteses, e o status vai para um
+  arquivo próprio, sem tomar o lugar do Orbit da estação. Em casa a pasta da equipe precisa estar ao alcance (VPN
+  ligada); no Windows, se o nome do servidor não abrir pela VPN, aponte "Pasta da equipe" para o endereço dele.
 - **Navegador dos links** (Configurações > Ilha): escolhe em qual navegador o Orbit abre os links do Monday, das
   reuniões e dos arquivos, entre os instalados no computador. "Padrão do sistema" segue o do macOS ou do Windows.
 - **Microfone** (Configurações, na página da assistente): escolhe por qual microfone ela te ouve (botão de falar
