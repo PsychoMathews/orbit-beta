@@ -46,6 +46,9 @@ input[type=range] { width: 180px; accent-color: var(--accent); }
 .switch input:checked + i { background: var(--accent); }
 .switch input:checked + i::after { transform: translateX(18px); }
 .hint { color: var(--faint); margin-top: 14px; font-size: 13px; }
+/* Texto de ajuda (explicação de cada opção, introdução da página, dicas): só aparece com o Modo fácil ligado.
+   Aviso de erro e estado real não levam a classe e aparecem sempre. */
+html:not(.facil) .lead, html:not(.facil) .hint, html:not(.facil) .ajuda { display: none !important; }
 
 .pill { flex: none; font-size: 11.5px; font-weight: 600; padding: 4px 10px; border-radius: 12px; background: rgba(127,127,127,.15); color: var(--dim, #9a9aa2); }
 .pill.ok { background: rgba(74,222,128,.14); color: #4ade80; } .pill.warn { background: rgba(255,204,77,.14); color: #ffcc4d; }

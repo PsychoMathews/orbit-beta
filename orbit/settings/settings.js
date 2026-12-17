@@ -33,6 +33,10 @@ if (location.hash) go(location.hash.slice(1));
 
 function save(next) { window.orbit.configSet(next); }
 
+// Texto de ajuda: só aparece com o Modo fácil ligado (settings.css). Sem ele, a explicação fica na dica do mouse.
+const ajuda = (t) => (t ? `<span class="ajuda">${t}</span>` : '');
+const dica = (el, t) => { if (t && !cfg.island.easy) el.title = String(t).replace(/<[^>]+>/g, ''); };
+
 function renderFeatures() {
   const box = document.getElementById('features');
   box.innerHTML = '';
@@ -44,9 +48,10 @@ function renderFeatures() {
     row.innerHTML = `
       <div class="move"><button data-d="-1" title="Subir">${icon('up', 16)}</button><button data-d="1" title="Descer">${icon('down', 16)}</button></div>
       <div class="fi">${icon(m.icon, 20)}</div>
-      <div class="txt"><b>${m.name}</b><span>${m.desc}</span></div>
+      <div class="txt"><b>${m.name}</b>${ajuda(m.desc)}</div>
       <label class="switch"><input type="checkbox" ${on ? 'checked' : ''}><i></i></label>`;
     row.dataset.id = id;
+    dica(row.querySelector('.txt'), m.desc);
     row.querySelector('input').onchange = (e) => save({ modules: { enabled: { [id]: e.target.checked } } });
     row.querySelectorAll('[data-d]').forEach((b) => {
       b.onclick = () => {
@@ -111,6 +116,7 @@ function choice(section, key, title, desc, options) {
 
 const ISLAND = [
   { section: 'island', kind: 'colors', title: 'Cores %da%', desc: 'Anel e ondas da pílula. Gradiente usa as 3 cores; sólida, só a primeira.' },
+  toggle('island', 'easy', 'Modo fácil', 'Mostra a explicação de cada opção e dicas de uso, aqui nas Configurações.'),
   choice('island', 'theme', 'Tema do Orbit', 'Ilha e Configurações.', [['escuro', 'Escuro'], ['claro', 'Claro'], ['sistema', /Mac/.test(navigator.userAgent) ? 'Igual ao macOS' : 'Igual ao Windows']]),
   toggle('island', 'expandOnHover', 'Abrir ao passar o mouse', 'Desligado: abre só com clique.'),
   range('island', 'hoverDelay', 'Atraso para abrir', 'Quanto tempo o mouse fica em cima antes de abrir.', 0, 800, 20, (v) => v + ' ms'),
@@ -190,8 +196,8 @@ async function renderMonday() {
   if (!s.conectado) {
     const onde = s.conta ? 'O Orbit abre o Monday já na página certa.' : 'O Orbit abre o Monday; lá, clique na sua foto › Desenvolvedores (Developers) › API token.';
     html = mondayUi.cap
-      ? `<div class="opt"><i class="wait"></i><div><b>${mondayUi.cap === 'conferindo' ? 'Conferindo com o Monday…' : 'Esperando você copiar o token no Monday…'}</b><span>No Monday, clique em “Copiar” (Copy) ao lado do seu token. Não precisa colar em lugar nenhum: o Orbit percebe e conecta. Se a página não abriu no token: sua foto › Desenvolvedores (Developers) › API token.</span></div><button class="btn" id="mo-cancelar">Cancelar</button></div>`
-      : `<div class="opt"><div><b>Sua conta do Monday</b><span>${onde} Clique em “Copiar” (Copy) ao lado do seu token e pronto: o Orbit conecta sozinho e acha os quadros da equipe.</span></div><button class="btn go" id="mo-ligar">Conectar minha conta</button></div>`;
+      ? `<div class="opt"><i class="wait"></i><div><b>${mondayUi.cap === 'conferindo' ? 'Conferindo com o Monday…' : 'Esperando você copiar o token no Monday…'}</b><span class="ajuda">No Monday, clique em “Copiar” (Copy) ao lado do seu token. Não precisa colar em lugar nenhum: o Orbit percebe e conecta. Se a página não abriu no token: sua foto › Desenvolvedores (Developers) › API token.</span></div><button class="btn" id="mo-cancelar">Cancelar</button></div>`
+      : `<div class="opt"><div><b>Sua conta do Monday</b><span class="ajuda">${onde} Clique em “Copiar” (Copy) ao lado do seu token e pronto: o Orbit conecta sozinho e acha os quadros da equipe.</span></div><button class="btn go" id="mo-ligar">Conectar minha conta</button></div>`;
     html += mondayUi.manual
       ? `<div class="opt sub"><div><span>Já tem o token copiado? Cole aqui.</span></div><input type="password" class="field" id="mo-token" placeholder="Token do Monday" autocomplete="off" spellcheck="false" style="width:220px"><button class="btn" id="mo-on">Conectar</button></div>`
       : `<div class="opt sub"><div><button class="btn link" id="mo-manual">Prefiro colar o token</button></div></div>`;
@@ -215,17 +221,17 @@ async function renderMonday() {
     };
     const comp = () => conta('mo-comp', s.compartilhada);
     html = `<div class="opt"><div><b>Sua conta do Monday</b><span>Conectado como ${h(s.eu.nome)}.</span></div><span class="pill ok">Conectado</span><button class="btn" id="mo-off">Desconectar</button></div>
-    <div class="opt"><div><b>Quadros</b><span>${falta || `${nome(s.geral)} e ${nome(s.ilha)}${daEquipe ? ', os mesmos da equipe' : ''}. Os dois andam juntos: mudou a etapa na ilha, muda o Status no quadro geral, no seu nome.`}</span></div><span class="pill ${falta ? 'warn' : 'ok'}">${falta ? 'Falta um passo' : 'Tudo certo'}</span></div>
-    <div class="opt"><div><b>Acompanhar o DaVinci</b><span>No vídeo que você começou (▶), a etapa segue a página do Resolve: Edit vira Editando, Color vira Colorindo, Fairlight vira Áudio e o render vira Renderizando. Só troca depois de uns minutos na página e nunca mexe num vídeo já enviado.</span></div>
+    <div class="opt"><div><b>Quadros</b><span>${falta || `${nome(s.geral)} e ${nome(s.ilha)}${daEquipe ? ', os mesmos da equipe' : ''}.`}</span>${falta ? '' : ajuda(' Os dois andam juntos: mudou a etapa na ilha, muda o Status no quadro geral, no seu nome.')}</div><span class="pill ${falta ? 'warn' : 'ok'}">${falta ? 'Falta um passo' : 'Tudo certo'}</span></div>
+    <div class="opt"><div><b>Acompanhar o DaVinci</b><span class="ajuda">No vídeo que você começou (▶), a etapa segue a página do Resolve: Edit vira Editando, Color vira Colorindo, Fairlight vira Áudio e o render vira Renderizando. Só troca depois de uns minutos na página e nunca mexe num vídeo já enviado.</span></div>
       <label class="switch"><input type="checkbox" id="mo-auto" ${s.auto ? 'checked' : ''}><i></i></label></div>
-    <div class="opt"><div><b>Ajustes da equipe</b><span>Quais são os quadros e a conta compartilhada. Quem cuida da ilha mexe aqui uma vez e vale para todo mundo.</span></div>${falta ? '' : `<button class="btn" id="mo-abrir">${aberto ? 'Fechar' : 'Abrir'}</button>`}</div>`;
+    <div class="opt"><div><b>Ajustes da equipe</b><span class="ajuda">Quais são os quadros e a conta compartilhada. Quem cuida da ilha mexe aqui uma vez e vale para todo mundo.</span></div>${falta ? '' : `<button class="btn" id="mo-abrir">${aberto ? 'Fechar' : 'Abrir'}</button>`}</div>`;
     if (aberto) html += `
-    <div class="opt sub"><div><b>Quadro geral de jobs</b><span>O quadro que a produtora inteira usa. Escolha da lista dos quadros que a sua conta enxerga.</span></div>${escolher('mo-geral', s.geral, 'Escolher…')}</div>
-    <div class="opt sub"><div><b>Quadro da ilha</b><span>${s.ilha ? 'As etapas dos vídeos da ilha. Fechado: só aparece para quem está nele, e quem liga o Monday no Orbit entra sozinho.' : 'Ainda não existe. O Orbit cria para você, fechado e já com as etapas.'}</span></div>
+    <div class="opt sub"><div><b>Quadro geral de jobs</b><span class="ajuda">O quadro que a produtora inteira usa. Escolha da lista dos quadros que a sua conta enxerga.</span></div>${escolher('mo-geral', s.geral, 'Escolher…')}</div>
+    <div class="opt sub"><div><b>Quadro da ilha</b>${s.ilha ? ajuda('As etapas dos vídeos da ilha. Fechado: só aparece para quem está nele, e quem liga o Monday no Orbit entra sozinho.') : '<span>Ainda não existe.</span>' + ajuda(' O Orbit cria para você, fechado e já com as etapas.')}</div>
       ${s.ilha ? escolher('mo-ilha', s.ilha, 'Escolher…') : '<button class="btn go" id="mo-criar">Criar agora</button>'}</div>
-    <div class="opt sub"><div><b>Conta compartilhada</b><span>A conta do Monday que é de todo mundo, se houver. Vídeo só com ela na pós conta como “sem editor”.</span></div>${comp()}</div>
-    <div class="opt sub"><div><b>Conta dos freelas</b><span>A conta do Monday que representa quem é de fora da produtora. Aparece como “Freela” em todo menu de editor, para pôr num vídeo quem não é fixo.</span></div>${conta('mo-freela', s.freela)}</div>
-    <div class="opt sub"><div><b>Editores da ilha</b><span>Quem aparece em “Repassar para”, mesmo sem ter pegado nenhum vídeo. ${(s.editoresEscolhidos || []).length ? 'Vale a sua escolha, para a equipe toda.' : s.editoresFonte === 'equipe' ? `Ninguém marcado: vale a equipe “${h(s.editoresEquipe)}” do Monday.` : 'Ninguém marcado: aparece a conta inteira. Marque só quem edita.'}</span>
+    <div class="opt sub"><div><b>Conta compartilhada</b><span class="ajuda">A conta do Monday que é de todo mundo, se houver. Vídeo só com ela na pós conta como “sem editor”.</span></div>${comp()}</div>
+    <div class="opt sub"><div><b>Conta dos freelas</b><span class="ajuda">A conta do Monday que representa quem é de fora da produtora. Aparece como “Freela” em todo menu de editor, para pôr num vídeo quem não é fixo.</span></div>${conta('mo-freela', s.freela)}</div>
+    <div class="opt sub"><div><b>Editores da ilha</b><span class="ajuda">Quem aparece em “Repassar para”, mesmo sem ter pegado nenhum vídeo. ${(s.editoresEscolhidos || []).length ? 'Vale a sua escolha, para a equipe toda.' : s.editoresFonte === 'equipe' ? `Ninguém marcado: vale a equipe “${h(s.editoresEquipe)}” do Monday.` : 'Ninguém marcado: aparece a conta inteira. Marque só quem edita.'}</span>
       <div class="picks">${((mondayUi.lista && mondayUi.lista.pessoas) || []).filter((p) => !(s.deTodos || []).includes(p.id) && p.nome !== s.freela).map((p) => `<button class="btn pick${(s.editoresEscolhidos || []).includes(p.id) ? ' on' : ''}" data-ed="${h(p.id)}">${h(p.nome)}</button>`).join('') || '<span>Carregando…</span>'}</div></div></div>
     <div class="opt sub"><div><b>Etapas da ilha</b><span>${s.etapas.map((e) => `<i style="font-style:normal;white-space:nowrap"><i style="display:inline-block;width:7px;height:7px;border-radius:50%;background:${h(e.cor)};margin-right:5px"></i>${h(e.nome)}</i>`).join(' &nbsp; ')}</span></div></div>`;
   }
@@ -271,7 +277,7 @@ function renderOpts(boxId, opts) {
     if (o.kind === 'colors') {
       const c = cfg.island, presets = { 'Padrão': ['#2f7bff', '#9b5cff', '#ff6fb5'], Ciano: ['#00e5ff', '#2f7bff', '#7cf7ff'], Brasa: ['#ff6a00', '#ff2d55', '#ff9a3c'], Verde: ['#2bff9a', '#00b3ff', '#c6ff6b'] };
       const on = (m) => (c.orbMode === m ? 'background:var(--accent);color:#000' : '');
-      row.innerHTML = `<div><b>${o.title}</b><span>${o.desc}</span></div><div style="display:flex;flex-direction:column;gap:8px;align-items:flex-end">
+      row.innerHTML = `<div><b>${o.title}</b>${ajuda(o.desc)}</div><div style="display:flex;flex-direction:column;gap:8px;align-items:flex-end">
         <div class="presets" style="margin:0"><button data-m="grad" style="${on('grad')}">Gradiente</button><button data-m="solid" style="${on('solid')}">Sólida</button></div>
         <div style="display:flex;gap:6px;align-items:center">${Object.entries(presets).map(([n, p]) => `<button data-p="${p}" title="${n}" style="width:22px;height:22px;border-radius:50%;border:2px solid #fff3;background:linear-gradient(135deg,${p})"></button>`).join('')}
         ${['orbC1', 'orbC2', 'orbC3'].map((k) => `<input type="color" data-k="${k}" value="${c[k]}" style="width:28px;height:24px;border:0;background:none;padding:0">`).join('')}</div></div>`;
@@ -279,12 +285,12 @@ function renderOpts(boxId, opts) {
       row.querySelectorAll('[data-p]').forEach((b) => { const [a, d, e] = b.dataset.p.split(','); b.onclick = () => save({ island: { orbC1: a, orbC2: d, orbC3: e } }); });
       row.querySelectorAll('[data-k]').forEach((i) => { let t = null; i.oninput = () => { clearTimeout(t); t = setTimeout(() => save({ island: { [i.dataset.k]: i.value } }), 80); }; });
     } else if (o.kind === 'choice') {
-      row.innerHTML = `<div><b>${o.title}</b><span>${o.desc}</span></div><div class="presets" style="margin:0">${o.options.map(([v, l]) =>
+      row.innerHTML = `<div><b>${o.title}</b>${ajuda(o.desc)}</div><div class="presets" style="margin:0">${o.options.map(([v, l]) =>
         `<button data-v="${v}" style="${v === cfg[o.section][o.key] ? 'background:var(--accent);color:#000' : ''}">${l}</button>`).join('')}</div>`;
       row.querySelectorAll('[data-v]').forEach((b) => { b.onclick = () => save({ [o.section]: { [o.key]: b.dataset.v } }); });
     } else if (o.kind === 'browser') {
       // Só os navegadores instalados neste computador. "Padrão do sistema" segue o que o Windows ou o macOS abrir.
-      row.innerHTML = `<div><b>${o.title}</b><span data-nav-note>${o.desc}</span></div><select class="pick" disabled><option>Carregando…</option></select>`;
+      row.innerHTML = `<div><b>${o.title}</b><span data-nav-note class="ajuda">${o.desc}</span></div><select class="pick" disabled><option>Carregando…</option></select>`;
       const sel = row.querySelector('select'), note = row.querySelector('[data-nav-note]'), chosen = cfg.island.browser || '';
       window.orbit.browsers().then((list) => {
         const gone = chosen && !list.some((b) => b.id === chosen);
@@ -292,24 +298,26 @@ function renderOpts(boxId, opts) {
           + (gone ? `<option value="${chosen}">${chosen} (não instalado)</option>` : '');
         sel.value = chosen;
         sel.disabled = false;
+        note.classList.toggle('ajuda', !gone);
         if (gone) { note.textContent = 'O navegador escolhido não está instalado aqui; enquanto isso uso o padrão do sistema.'; note.style.color = 'var(--warn, #ffb020)'; }
       });
       sel.onchange = () => save({ island: { browser: sel.value } });
     } else if (o.kind === 'mic') {
       // A lista vem do bot (o que está ligado agora). Escolher "padrão" segue o microfone do sistema.
       const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
-      row.innerHTML = `<div><b>${o.title}</b><span data-mic-note>${o.desc}</span></div><select class="pick" disabled><option>Carregando…</option></select>`;
+      row.innerHTML = `<div><b>${o.title}</b><span data-mic-note class="ajuda">${o.desc}</span></div><select class="pick" disabled><option>Carregando…</option></select>`;
       const sel = row.querySelector('select'), note = row.querySelector('[data-mic-note]');
       const fill = async () => {
         const r = await window.orbit.get('/orbit/mics').catch(() => null);
         const chosen = cfg.friday.mic || '';
-        if (!r) { sel.innerHTML = `<option>${esc(chosen || 'Padrão do sistema')}</option>`; note.textContent = 'Lista de microfones indisponível: o assistente está fora do ar.'; return; }
+        if (!r) { sel.innerHTML = `<option>${esc(chosen || 'Padrão do sistema')}</option>`; note.classList.remove('ajuda'); note.textContent = 'Lista de microfones indisponível: o assistente está fora do ar.'; return; }
         const gone = chosen && !r.devices.some((n) => n.toLowerCase().includes(chosen.toLowerCase()));
         sel.innerHTML = `<option value="">Padrão do sistema${r.default ? ' (' + esc(r.default) + ')' : ''}</option>`
           + r.devices.map((n) => `<option value="${esc(n)}">${esc(n)}</option>`).join('')
           + (gone ? `<option value="${esc(chosen)}">${esc(chosen)} (desligado)</option>` : '');
         sel.value = gone ? chosen : (r.devices.find((n) => chosen && n.toLowerCase().includes(chosen.toLowerCase())) || '');
         sel.disabled = false;
+        note.classList.toggle('ajuda', !gone);
         note.textContent = gone ? `"${chosen}" não está ligado agora; enquanto isso uso o padrão do sistema.` : o.desc;
         note.style.color = gone ? 'var(--warn, #ffb020)' : '';
       };
@@ -318,7 +326,7 @@ function renderOpts(boxId, opts) {
       sel.at = Date.now();
       fill();
     } else if (o.kind === 'text') {
-      row.innerHTML = `<div><b>${o.title}</b><span>${o.desc}</span></div><input type="text" class="field" spellcheck="false" autocomplete="off" maxlength="${o.max}" placeholder="${o.placeholder || ''}" style="width:${o.width}px${o.upper ? ';text-transform:uppercase;letter-spacing:.06em' : ''}">`;
+      row.innerHTML = `<div><b>${o.title}</b>${ajuda(o.desc)}</div><input type="text" class="field" spellcheck="false" autocomplete="off" maxlength="${o.max}" placeholder="${o.placeholder || ''}" style="width:${o.width}px${o.upper ? ';text-transform:uppercase;letter-spacing:.06em' : ''}">`;
       const input = row.querySelector('input');
       input.value = v || '';
       // Grava ao sair do campo ou no Enter: salvar a cada tecla redesenharia a página e tiraria o cursor.
@@ -335,14 +343,14 @@ function renderOpts(boxId, opts) {
         if (!r) { note.textContent = 'O assistente está fora do ar.'; return; }
         const onde = `<br>Pasta: ${esc(r.pasta)}`;
         if (r.erro) { note.innerHTML = esc(r.erro) + onde; note.style.color = 'var(--warn, #ffb020)'; }
-        else if (r.compartilhando) note.innerHTML = `Publicando o seu status como ${esc(r.id)}. ${r.pessoas.filter((p) => p.online).length} no ar agora.` + onde;
+        else if (r.compartilhando) note.innerHTML = `Publicando o seu status como ${r.remoto ? esc(r.maquina) + ' (' + esc(r.id) + ')' : esc(r.id)}. ${r.pessoas.filter((p) => p.online).length} no ar agora.` + onde;
         else note.innerHTML = (r.id ? 'Compartilhamento desligado: você não aparece para a equipe.' : 'Sem sigla: você não aparece para a equipe.') + onde;
       }, 700);
     } else if (o.kind === 'toggle') {
-      row.innerHTML = `<div><b>${o.title}</b><span>${o.desc}</span></div><label class="switch"><input type="checkbox" ${v ? 'checked' : ''}><i></i></label>`;
+      row.innerHTML = `<div><b>${o.title}</b>${ajuda(o.desc)}</div><label class="switch"><input type="checkbox" ${v ? 'checked' : ''}><i></i></label>`;
       row.querySelector('input').onchange = (e) => save({ [o.section]: { [o.key]: e.target.checked } });
     } else {
-      row.innerHTML = `<div><b>${o.title}</b><span>${o.desc}</span></div><input type="range" min="${o.min}" max="${o.max}" step="${o.step}" value="${v}"><output>${o.fmt(v)}</output>`;
+      row.innerHTML = `<div><b>${o.title}</b>${ajuda(o.desc)}</div><input type="range" min="${o.min}" max="${o.max}" step="${o.step}" value="${v}"><output>${o.fmt(v)}</output>`;
       const input = row.querySelector('input'), out = row.querySelector('output');
       // Aplica enquanto arrasta (com um pequeno intervalo), para ver a ilha mudando na hora.
       let t = null;
@@ -352,11 +360,13 @@ function renderOpts(boxId, opts) {
         t = setTimeout(() => save({ [o.section]: { [o.key]: +input.value } }), 120);
       };
     }
+    dica(row.firstElementChild, o.desc);
     box.appendChild(row);
   }
 }
 
 function render() {
+  document.documentElement.classList.toggle('facil', !!cfg.island.easy);
   const c = cfg.island, rs = document.documentElement.style;
   rs.setProperty('--orb1', c.orbC1);
   rs.setProperty('--accent', c.orbC1); // chaves, abas e destaques na cor da assistente
@@ -394,13 +404,13 @@ function googleCard(g) {
   const note = googleNote ? `<span style="color:var(--bad)">${esc(googleNote)}</span>` : '';
   if (googleBusy) return `<div class="opt">${ico}<div style="flex:1"><b>Google Agenda</b><span>${esc(googleBusy)}</span></div></div>`;
   if (g.connected) return `<div class="opt">${ico}<div style="flex:1"><b>Google Agenda</b>
-      <span>Conectado${g.email ? ' como ' + esc(g.email) : ''}. A aba Agenda mostra as suas reuniões e você recebe o aviso 5 minutos antes.${g.comEmail ? ' O Gmail também está liberado para %a%.' : ''}</span>${note}</div>
+      <span>Conectado${g.email ? ' como ' + esc(g.email) : ''}.${g.comEmail ? ' Gmail liberado para %a%.' : ''}</span>${ajuda(' A aba Agenda mostra as suas reuniões e você recebe o aviso 5 minutos antes.')}${note}</div>
       <span class="pill ok">Conectado</span><button class="btn" id="gg-off" style="margin-left:8px">Desconectar</button></div>`;
   if (g.disponivel) return `<div class="opt">${ico}<div style="flex:1"><b>Google Agenda</b>
-      <span>Entre com a sua conta da empresa para ver as reuniões na aba Agenda e ser avisado antes de cada uma. O login é na página do Google; a senha nunca passa pelo Orbit.</span>${note}</div>
+      <span class="ajuda">Entre com a sua conta da empresa para ver as reuniões na aba Agenda e ser avisado antes de cada uma. O login é na página do Google; a senha nunca passa pelo Orbit.</span>${note}</div>
       <button class="btn primary" id="gg-on">Entrar com Google</button></div>`;
   return `<div class="opt">${ico}<div style="flex:1"><b>Google Agenda</b>
-      <span>Falta o app do Google da produtora. Quem cuida do Orbit cria uma vez no Google Cloud e escolhe o arquivo aqui; depois disso, cada pessoa só clica em “Entrar com Google”.</span>${note}</div>
+      <span>Falta o app do Google da produtora.</span>${ajuda(' Quem cuida do Orbit cria uma vez no Google Cloud e escolhe o arquivo aqui; depois disso, cada pessoa só clica em “Entrar com Google”.')}${note}</div>
       <button class="btn" id="gg-app">Escolher o arquivo</button></div>`;
 }
 function wireGoogle() {
@@ -424,13 +434,14 @@ async function renderAccounts() {
   const [s, g] = await Promise.all([window.orbit.get('/orbit/spotify').catch(() => null), window.orbit.get('/orbit/google').catch(() => null)]);
   if (!s) { box.innerHTML = googleCard(g) + '<div class="opt"><div><b>Spotify</b><span>%A% está fora do ar.</span></div></div>'; wireGoogle(); return; }
   const setup = !s.client_id ? `<div class="opt" style="flex-direction:column;align-items:stretch;gap:8px">
-      <div><b>Primeira vez: criar o app do Spotify (2 min)</b><span>1. Entre em developer.spotify.com/dashboard e clique em “Create app”.<br>
-      2. Em “Redirect URIs” coloque exatamente: <code style="user-select:all">${s.redirect}</code><br>
-      3. Marque “Web API”, salve, e copie o <b>Client ID</b> aqui embaixo. Quem for usar a sua instalação precisa estar em “User Management” do app (até 25 pessoas).</span></div>
+      <div><b>Criar o app do Spotify</b><span class="ajuda">1. Entre em developer.spotify.com/dashboard e clique em “Create app”.<br>
+      2. Em “Redirect URIs” coloque exatamente o endereço abaixo.<br>
+      3. Marque “Web API”, salve, e copie o Client ID aqui embaixo. Quem for usar a sua instalação precisa estar em “User Management” do app (até 25 pessoas).<br></span>
+      <span>Redirect URI: <code style="user-select:all">${s.redirect}</code></span></div>
       <div style="display:flex;gap:8px"><input id="sp-cid" placeholder="Client ID" style="flex:1;height:34px;border-radius:10px;border:0;padding:0 12px;background:var(--card2);color:inherit;font:inherit">
       <button class="btn" id="sp-save">Salvar</button><button class="btn" id="sp-dash">Abrir o painel</button></div></div>` : '';
   box.innerHTML = googleCard(g) + setup + `<div class="opt"><div class="fi" style="margin-right:12px;color:#1ed760">${icon('music', 18)}</div>
-    <div style="flex:1"><b>Spotify</b><span>${s.connected ? 'Conectado' + (s.user ? ' como ' + s.user : '') + '. A aba Música mostra a fila e %a% põe músicas na fila por voz.' : 'Conecte para ver a fila na aba Música e pedir “coloca tal música na fila”. O login é no site do Spotify; a senha nunca passa pelo Orbit.'}</span></div>
+    <div style="flex:1"><b>Spotify</b>${s.connected ? '<span>Conectado' + (s.user ? ' como ' + s.user : '') + '.</span>' + ajuda(' A aba Música mostra a fila e %a% põe músicas na fila por voz.') : ajuda('Conecte para ver a fila na aba Música e pedir “coloca tal música na fila”. O login é no site do Spotify; a senha nunca passa pelo Orbit.')}</div>
     ${s.connected ? '<span class="pill ok">Conectado</span><button class="btn" id="sp-off" style="margin-left:8px">Desconectar</button>' : `<button class="btn" id="sp-on" ${s.client_id ? '' : 'disabled'}>Conectar</button>`}</div>`;
   wireGoogle();
   const $ = (id) => document.getElementById(id);
@@ -452,7 +463,7 @@ async function renderPerms() {
     if (p.key === 'google' && st) state = st.agenda?.connected ? '<span class="pill ok">Conectado</span>' : '<span class="pill">Não conectado</span>';
     if (p.key === 'claude' && st?.claude?.live) state = '<span class="pill ok">Lendo a cota</span>';
     return `<div class="opt"><div class="fi" style="margin-right:12px">${icon(p.icon, 18)}</div>
-      <div style="flex:1"><b>${p.name}</b><span>${p.what}</span><span class="uses">Usado por: ${p.uses.map((id) => `<i class="${cfg.modules.enabled[id] ? '' : 'offu'}">${name(id)}</i>`).join('')}</span></div>${state}</div>`;
+      <div style="flex:1"><b>${p.name}</b>${ajuda(p.what)}<span class="uses">Usado por: ${p.uses.map((id) => `<i class="${cfg.modules.enabled[id] ? '' : 'offu'}">${name(id)}</i>`).join('')}</span></div>${state}</div>`;
   }).join('');
 }
 

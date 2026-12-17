@@ -245,6 +245,9 @@ fora da pasta de dados. Os testes ficam em `tests/test_logagem.py`.
   a mesma sigla da estação. A equipe vê o nome do computador com a sigla entre parênteses, e o status vai para um
   arquivo próprio, sem tomar o lugar do Orbit da estação. Em casa a pasta da equipe precisa estar ao alcance (VPN
   ligada); no Windows, se o nome do servidor não abrir pela VPN, aponte "Pasta da equipe" para o endereço dele.
+- **Modo fácil** (Configurações > Ilha, desligado por padrão): as Configurações mostram só o rótulo de cada opção e o
+  estado real (conectado, erro, o que falta). Ligado, voltam a explicação de cada opção, a introdução de cada página
+  e as dicas. Texto novo de ajuda entra com a classe `ajuda` (ou a função `ajuda()` em `settings.js`); aviso e estado não.
 - **Navegador dos links** (Configurações > Ilha): escolhe em qual navegador o Orbit abre os links do Monday, das
   reuniões e dos arquivos, entre os instalados no computador. "Padrão do sistema" segue o do macOS ou do Windows.
 - **Microfone** (Configurações, na página da assistente): escolhe por qual microfone ela te ouve (botão de falar
