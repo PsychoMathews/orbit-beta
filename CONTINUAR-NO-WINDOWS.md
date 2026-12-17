@@ -84,8 +84,14 @@ de uso: avisos e preferências de teste aparecem lá, então limpe depois.
 
 ## 5. O que falta para a versão de Windows
 
-1. **Subir e passar os testes** (item 2) e corrigir o que quebrar.
-2. **Olhar cada aba na tela**: Notificações, Agenda, Monday, Equipe, Pastas, DaVinci, Configurações.
+1. **Subir e passar os testes** (item 2) e corrigir o que quebrar. **Feito em 17/12** (`258 OK, 9 pulados`): cinco
+   testes supunham o Mac (barra `/` no caminho, link simbólico sem ser administrador, acento decomposto no nome da
+   pasta); faltava `anthropic` no `requirements.txt`; e a porta da beta (8790) batia com a do app do celular, então
+   a beta agora procura portas livres de 8790 em diante (`beta.pickPorts`).
+2. **Olhar cada aba na tela**: Notificações, Agenda, Monday, Equipe, Pastas, DaVinci, Configurações. **Feito em 17/12
+   pelo DevTools**, com Monday e servidor de mentira: as 18 abas e as Configurações abrem sem erro; criar projeto,
+   começar tarefa, etapa, editor e o status da equipe funcionam. **Falta ver na tela de verdade** (transparência,
+   animação, clique atravessando) e a conversa com a assistente, que depende do Claude Code logado no computador.
 3. **Pasta da equipe no Windows:** o padrão em `friday/equipe.py` (`PADRAO`) é um nome de exemplo; acertar para o
    caminho de rede da produtora ou deixar por Configurações › Equipe.
 4. **Logar cartão no Windows:** o motor (`friday/logagem.py`) já separa o que é do macOS. Falta a parte do sistema:

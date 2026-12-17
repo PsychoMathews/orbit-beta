@@ -36,6 +36,15 @@ _guardado = {}
 _RODAR_DE_VERDADE = logagem._rodar
 
 
+def link(alvo, nome) -> bool:
+    """Cria um link simbólico. No Windows sem modo de desenvolvedor (ou sem ser administrador) não dá: devolve False."""
+    try:
+        os.symlink(alvo, nome)
+        return True
+    except OSError:
+        return False
+
+
 def setUpModule():
     # Cinto e suspensório: os testes nunca procuram o servidor nem chamam programas do sistema.
     _guardado["tmp"] = tempfile.TemporaryDirectory()
@@ -297,7 +306,7 @@ class TesteMotor(Base):
 
         plano = logagem.planejar(c)
         e = self.erro("Conflito", logagem.logar_plano, plano, [destino])
-        self.assertTrue(e.dados[0].endswith("DCIM/100MVD_2/PM020002.MP4"), e.dados[0])
+        self.assertTrue(Path(e.dados[0]).as_posix().endswith("DCIM/100MVD_2/PM020002.MP4"), e.dados[0])
         self.assertEqual((destino / "DCIM/100MVD_2/PM020002.MP4").read_bytes(), b"OUTRO conteudo com o mesmo nome")
         self.assertFalse((destino / "ascmhl").exists(), "sem MHL quando a logagem falha")
         # Nada sobrou pela metade.
@@ -376,7 +385,7 @@ class TesteMotor(Base):
         (c / "DCIM/100MVD_2/PM020002.MP4").write_bytes(b"SEGUNDO CLIPE")
         fases = []
         e = self.erro("CartaoInstavel", logagem.reler_origem, plano, r.hashes_origem, lambda p: fases.append(p.fase))
-        self.assertTrue(e.dados[0].endswith("DCIM/100MVD_2/PM020002.MP4"))
+        self.assertTrue(Path(e.dados[0]).as_posix().endswith("DCIM/100MVD_2/PM020002.MP4"), e.dados[0])
         self.assertIn(logagem.SEGUNDA_LEITURA, fases)
 
     # ---------- destinos que não podem ser usados ----------
@@ -638,8 +647,9 @@ class TesteMotor(Base):
         t = self.tmp()
         c = cartao(t)
         fora = escreve(t, "fora/segredo.txt", b"nao e do cartao")
-        os.symlink(fora, c / "DCIM/atalho.txt")
-        os.symlink(t / "fora", c / "DCIM/pasta_atalho")
+        if not link(fora, c / "DCIM/atalho.txt"):
+            self.skipTest("este Windows não deixa criar link sem ser administrador")
+        link(t / "fora", c / "DCIM/pasta_atalho")
         self.assertEqual(len(logagem.planejar(c).itens), 4)
 
     def test_dois_destinos_no_mesmo_disco_somam_o_espaco(self):
@@ -757,7 +767,7 @@ class TesteCartoes(Base):
         pasta(self.volumes, "SSD_AURORA/FESTIVAL AURORA")
         pasta(self.volumes, "ARQUIVO")
         escreve(self.volumes, "solto.txt", b"arquivo nao e disco")
-        os.symlink("/", self.volumes / "Disco do Sistema")  # como o link do disco do sistema
+        link(os.path.abspath(os.sep), self.volumes / "Disco do Sistema")  # como o link do disco do sistema
         (self.volumes / "LUMIX" / logagem.ARQUIVO_ID_DE_TESTE).write_text("UUID-1\n")
 
         v = logagem.listar_volumes()

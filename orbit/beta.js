@@ -11,7 +11,28 @@ const path = require('path');
 const MAC = process.platform === 'darwin';
 // No Mac não há Agendador de Tarefas ligando o bot: a ilha sempre cuida dele (instalada ou rodando da pasta).
 const ON = app.isPackaged || !!process.env.ORBIT_BETA || MAC;
-const PORT = 8790; // diferente do 8788 da versão de desenvolvimento, para as duas poderem rodar no mesmo PC
+// Portas: a ilha fala com o bot numa e o app do celular atende em outra. Saem de 8790 em diante, pulando o que já está
+// ocupado por outro programa (a versão de desenvolvimento usa 8788 na ilha e 8790 no celular, e as duas têm de poder
+// rodar no mesmo PC). ORBIT_PORT e MOBILE_PORT fixam as portas à mão.
+let PORT = Number(process.env.ORBIT_PORT) || 8790, MOBILE_PORT = Number(process.env.MOBILE_PORT) || 0;
+function portFree(port) {
+  return new Promise((resolve) => {
+    const s = require('net').createServer();
+    s.once('error', () => resolve(false));
+    s.once('listening', () => s.close(() => resolve(true)));
+    s.listen(port, '127.0.0.1');
+  });
+}
+// Um bot do Orbit que ficou de uma abertura anterior: a ilha volta a falar com ele, em vez de procurar outra porta.
+async function ourBot(port) {
+  const r = await request(http, { host: '127.0.0.1', port, path: '/orbit/timers', method: 'GET', timeout: 1500, headers: { 'X-Orbit': '1' } });
+  return r.status === 200 && !!r.json;
+}
+async function pickPorts() {
+  if (!process.env.ORBIT_PORT) for (let i = 0; i < 20 && !(await portFree(PORT)) && !(await ourBot(PORT)); i++) PORT++;
+  if (!MOBILE_PORT) { MOBILE_PORT = PORT + 1; for (let i = 0; i < 20 && !(await portFree(MOBILE_PORT)); i++) MOBILE_PORT++; }
+  return PORT;
+}
 
 function dataDir() { return path.join(app.getPath('userData'), 'dados'); }
 function core() { return app.isPackaged ? path.join(process.resourcesPath, 'core') : path.join(__dirname, '..'); }
@@ -25,7 +46,7 @@ function configured() { return fs.existsSync(path.join(dataDir(), 'assistente.js
 
 function env() {
   const py = pyDir();
-  return { ...process.env, ORBIT_DATA_DIR: dataDir(), ORBIT_PORT: String(PORT), PYTHONIOENCODING: 'utf-8', PYTHONUTF8: '1',
+  return { ...process.env, ORBIT_DATA_DIR: dataDir(), ORBIT_PORT: String(PORT), MOBILE_PORT: String(MOBILE_PORT || PORT + 1), PYTHONIOENCODING: 'utf-8', PYTHONUTF8: '1',
     PATH: [py, path.join(py, 'Scripts'), ...(MAC ? macPath() : []), process.env.PATH].join(path.delimiter) }; // ffmpeg.exe mora junto do Python
 }
 // Aberto pelo Finder, o app herda um PATH mínimo (/usr/bin:/bin): sem isso o bot não acha o claude, o ffmpeg nem o ollama.
@@ -200,4 +221,4 @@ function setupIpc() {
   });
 }
 
-module.exports = { ON, MAC, PORT, dataDir, configured, startBot, stopBot, restartBot, openSetup, setupIpc };
+module.exports = { ON, MAC, get PORT() { return PORT; }, pickPorts, dataDir, configured, startBot, stopBot, restartBot, openSetup, setupIpc };

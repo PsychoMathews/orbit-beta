@@ -710,7 +710,8 @@ class TesteComandos(Base):
         mk(t / "2026", ["ITAU/Séries"])
         if not (t / "2026/itau").is_dir():
             self.skipTest("disco que diferencia maiúsculas de minúsculas")
-        nfd = "Se\u0301ries"
+        # O acento decomposto (NFD) só é a mesma pasta no macOS; no Windows e no Linux seria outra pasta.
+        nfd = "Se\u0301ries" if sys.platform == "darwin" else "Séries"
         self.assertEqual(pastas.local_de_caminho(c, t / "2026/itau" / nfd), "ITAU/Séries")
         self.assertEqual(pastas.escolha_de_caminho(str(t / "2026/ITAU" / nfd), ctx=c), {"base": None, "local": "ITAU/Séries"})
 

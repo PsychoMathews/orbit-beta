@@ -15,7 +15,7 @@ const beta = require('./beta');
 if (beta.ON) app.setPath('userData', path.join(app.getPath('appData'), 'Orbit Beta'));
 // Versão de desenvolvimento (rodando da pasta do projeto): pasta própria e fixa, separada da beta, mesmo com o nome "Orbit Beta" no package.json.
 else app.setPath('userData', path.join(app.getPath('appData'), 'orbit'));
-const PORT = Number(process.env.ORBIT_PORT || (beta.ON ? beta.PORT : 8788));
+let PORT = Number(process.env.ORBIT_PORT || (beta.ON ? beta.PORT : 8788)); // na beta, acertada ao abrir (beta.pickPorts)
 // A janela é maior que a ilha; o que sobra é transparente e deixa o clique passar.
 const WIN_W = 1240, WIN_H = 780; // altura: cabe a lista lateral com todas as abas ligadas (o hub cresce); largura: largura máxima do painel aberto (ele cresce com o número de abas)
 
@@ -1061,8 +1061,9 @@ function startAll() {
   readLink(); setInterval(readLink, 60000);
 }
 
-app.whenReady().then(() => {
+app.whenReady().then(async () => {
   olog('Orbit iniciado', app.getVersion());
+  if (beta.ON) { PORT = await beta.pickPorts(); olog('Porta do assistente:', PORT); }
   if (MAC && app.dock) app.dock.hide(); // vive na barra de menus e na ilha, sem ícone no Dock
   app.setAppUserModelId(beta.ON ? 'Orbit.Beta' : 'Orbit.App');
   if (!beta.ON) return startAll();
