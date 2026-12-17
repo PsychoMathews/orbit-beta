@@ -241,6 +241,8 @@ fora da pasta de dados. Os testes ficam em `tests/test_logagem.py`.
 ## Painel
 - **Configurações** abrem dentro do painel (engrenagem), não mais numa janela à parte.
 - **Layout do painel** (Configurações > Ilha): abas em cima ou menu lateral com os recursos em lista.
+- **Navegador dos links** (Configurações > Ilha): escolhe em qual navegador o Orbit abre os links do Monday, das
+  reuniões e dos arquivos, entre os instalados no computador. "Padrão do sistema" segue o do macOS ou do Windows.
 - **Microfone** (Configurações, na página da assistente): escolhe por qual microfone ela te ouve (botão de falar
   e atalho). "Padrão do sistema" segue o microfone do macOS. A troca vale na hora; se o escolhido
   estiver desligado, ela usa o padrão e a tela avisa. `MIC_DEVICE` no `.env` continua valendo quando nada foi escolhido.

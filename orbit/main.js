@@ -12,6 +12,7 @@ const MAC = process.platform === 'darwin';
 
 // Programa instalado (ou ORBIT_BETA=1): pasta e porta próprias, e o Orbit liga o bot sozinho (beta.js).
 const beta = require('./beta');
+const navegador = require('./navegador');
 if (beta.ON) app.setPath('userData', path.join(app.getPath('appData'), 'Orbit Beta'));
 // Versão de desenvolvimento (rodando da pasta do projeto): pasta própria e fixa, separada da beta, mesmo com o nome "Orbit Beta" no package.json.
 else app.setPath('userData', path.join(app.getPath('appData'), 'orbit'));
@@ -664,7 +665,7 @@ function mondayCapStop(state, erro) {
 }
 function mondayCapStart(url) {
   if (mondayCap) clearInterval(mondayCap.timer);
-  if (/^https:\/\/(?:[a-z0-9-]+\.)?monday\.com\//.test(String(url))) shell.openExternal(url);
+  if (/^https:\/\/(?:[a-z0-9-]+\.)?monday\.com\//.test(String(url))) openLink(url);
   const cap = { until: Date.now() + MONDAY_WAIT, busy: false, tried: new Set(), timer: null };
   cap.timer = setInterval(async () => {
     if (mondayCap !== cap || cap.busy) return;
@@ -952,7 +953,13 @@ function micShortcut() {
 }
 ipcMain.on('menu', () => Menu.buildFromTemplate(menuTemplate()).popup({ window: island }));
 ipcMain.on('open-settings', (_e, page) => openSettings(page));
-ipcMain.on('open-url', (_e, url) => { if (/^https:\/\//.test(url)) shell.openExternal(url); });
+// Links abrem no navegador escolhido em Configurações > Ilha; sem escolha (ou se ele foi desinstalado), no padrão do sistema.
+function openLink(url) {
+  const usado = navegador.abrir(String(url), (config.island || {}).browser || '', (u) => shell.openExternal(u));
+  if (usado) olog('Link aberto em', usado);
+}
+ipcMain.on('open-url', (_e, url) => { if (/^https:\/\//.test(url)) openLink(url); });
+ipcMain.handle('browsers', () => navegador.instalados());
 ipcMain.on('monday-captura', (_e, url) => (url ? mondayCapStart(url) : mondayCapStop()));
 ipcMain.handle('monday-captura-estado', () => (mondayCap ? 'esperando' : 'parado'));
 ipcMain.handle('bridge', (_e, method, p, body) => (p.startsWith('/orbit/') ? bridge(method, p, body) : null));

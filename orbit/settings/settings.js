@@ -126,6 +126,7 @@ const ISLAND = [
   toggle('notif', 'monday', 'Notificações do Monday', 'Avisa quando alguém põe um vídeo com você e quando o status de um vídeo seu muda.'),
   toggle('island', 'lite', 'Modo leve', 'Para PCs mais fracos: sem animações, sem batida da música e atualizações mais espaçadas. Tudo continua funcionando.'),
   toggle('island', 'compactPanel', 'Painel compacto', 'Ilha aberta mais baixa e abas só com ícone.'),
+  { section: 'island', key: 'browser', kind: 'browser', title: 'Navegador dos links', desc: 'Onde o Orbit abre os links do Monday, das reuniões e dos arquivos.' },
 ];
 const ASSIST_OPTS = [
   { section: 'friday', key: 'mic', kind: 'mic', title: 'Microfone', desc: 'Por onde %a% te ouve: no botão de falar e no atalho.' },
@@ -280,6 +281,19 @@ function renderOpts(boxId, opts) {
       row.innerHTML = `<div><b>${o.title}</b><span>${o.desc}</span></div><div class="presets" style="margin:0">${o.options.map(([v, l]) =>
         `<button data-v="${v}" style="${v === cfg[o.section][o.key] ? 'background:var(--accent);color:#000' : ''}">${l}</button>`).join('')}</div>`;
       row.querySelectorAll('[data-v]').forEach((b) => { b.onclick = () => save({ [o.section]: { [o.key]: b.dataset.v } }); });
+    } else if (o.kind === 'browser') {
+      // Só os navegadores instalados neste computador. "Padrão do sistema" segue o que o Windows ou o macOS abrir.
+      row.innerHTML = `<div><b>${o.title}</b><span data-nav-note>${o.desc}</span></div><select class="pick" disabled><option>Carregando…</option></select>`;
+      const sel = row.querySelector('select'), note = row.querySelector('[data-nav-note]'), chosen = cfg.island.browser || '';
+      window.orbit.browsers().then((list) => {
+        const gone = chosen && !list.some((b) => b.id === chosen);
+        sel.innerHTML = '<option value="">Padrão do sistema</option>' + list.map((b) => `<option value="${b.id}">${b.nome}</option>`).join('')
+          + (gone ? `<option value="${chosen}">${chosen} (não instalado)</option>` : '');
+        sel.value = chosen;
+        sel.disabled = false;
+        if (gone) { note.textContent = 'O navegador escolhido não está instalado aqui; enquanto isso uso o padrão do sistema.'; note.style.color = 'var(--warn, #ffb020)'; }
+      });
+      sel.onchange = () => save({ island: { browser: sel.value } });
     } else if (o.kind === 'mic') {
       // A lista vem do bot (o que está ligado agora). Escolher "padrão" segue o microfone do sistema.
       const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));

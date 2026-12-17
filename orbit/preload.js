@@ -17,6 +17,7 @@ contextBridge.exposeInMainWorld('orbit', {
   openSettings: (page) => ipcRenderer.send('open-settings', page),
   onOpenConfig: (fn) => ipcRenderer.on('open-config', (_e, page) => fn(page)),
   openUrl: (url) => ipcRenderer.send('open-url', url),
+  browsers: () => ipcRenderer.invoke('browsers'),
   get: (p) => ipcRenderer.invoke('bridge', 'GET', p),
   post: (p, body) => ipcRenderer.invoke('bridge', 'POST', p, body),
   status: () => ipcRenderer.invoke('status'),
