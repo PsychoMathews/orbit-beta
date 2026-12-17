@@ -1,17 +1,22 @@
 """Offload: a ponte do Orbit com o app de logagem de cartão da produtora (um app à parte, opcional).
 
 O Orbit não copia cartão por aqui: quem copia, confere e gera os relatórios é o Offload. Esta ponte só conversa
-com ele pela porta de automação que o próprio Offload oferece (o "Controle pelo Claude", em Configurações do
-Offload): um servidor MCP local, em `127.0.0.1:47821/mcp`, com senha. Cinco comandos, os mesmos que o Offload
-publica: `listar_cartoes`, `listar_destinos`, `comecar_job`, `status` e `ejetar_cartao`. Um job começado por aqui
-é igual ao feito na tela do Offload e aparece lá.
+com ele pelo contrato que o próprio Offload publica (README dele, seção "Para o Orbit", a partir da versão 1.2.2):
 
-Sem o Offload instalado, fechado ou com o controle desligado, nada quebra: `estado()` diz o que falta e a aba
-mostra isso.
+- `GET http://127.0.0.1:47821/status`, sem senha: `{app: "movid-offload", versao, api, controle}`. Diz que o
+  Offload está aberto e se o interruptor "Deixar o Claude Code e o Orbit controlarem o Offload" está ligado.
+- `conexao.json`, nos dados do Offload, só enquanto o interruptor está ligado: `{url, senha, versao, api}`.
+- `POST /mcp` com `Authorization: Bearer <senha>`: os comandos `listar_cartoes`, `listar_destinos`, `comecar_job`,
+  `status` e `ejetar_cartao`. Interruptor desligado = 403; senha trocada = 401 (é só ler o arquivo de novo).
 
-- A senha é do Offload, que a guarda nos dados dele (`mcp-senha.json`). O Orbit lê de lá a cada pedido, não copia
-  para lugar nenhum e nunca a escreve em log. `OFFLOAD_SENHA` no `.env` vale no lugar do arquivo.
-- `OFFLOAD_URL` troca o endereço (os testes apontam para um Offload de mentira).
+Um job começado por aqui é igual ao feito na tela do Offload e aparece lá. Sem o Offload instalado, fechado ou com
+o interruptor desligado, nada quebra: `estado()` diz o que falta e a aba mostra isso.
+
+- A senha é do Offload. O Orbit lê o arquivo a cada pedido, não copia para lugar nenhum e nunca a escreve em log.
+  Ela só é mandada para este computador (`127.0.0.1` ou `localhost`), venha o endereço de onde vier.
+- Offload antigo (até 1.2.1) não tem `/status` nem `conexao.json`: vale a senha de `mcp-senha.json`.
+- `OFFLOAD_URL` e `OFFLOAD_SENHA` no `.env` trocam o endereço e a senha (os testes apontam para um Offload de
+  mentira).
 - O servidor do Offload não guarda sessão: cada pedido é um POST completo, e a resposta pode vir como JSON ou
   como um fluxo de eventos com um único evento.
 """
@@ -22,25 +27,25 @@ import json
 import os
 import sys
 from pathlib import Path
+from urllib.parse import urlsplit
 
 import httpx
 
 URL_PADRAO = "http://127.0.0.1:47821/mcp"
-ARQUIVO_DA_SENHA = "mcp-senha.json"
+ARQUIVO_DA_CONEXAO = "conexao.json"   # Offload 1.2.2 em diante
+ARQUIVO_DA_SENHA = "mcp-senha.json"   # Offload até 1.2.1
 NOMES_DO_APP = ("Movid Offload", "movid-offload")  # a pasta de dados do app instalado e a do app rodando do código
+APP = "movid-offload"                 # o que o /status tem que dizer, para não confundir com outro programa na porta
+API_CONHECIDA = 1                     # a versão dos comandos que esta ponte conhece
 
 
 class Erro(Exception):
-    """`codigo`: `ausente` (não instalado), `fechado` (não respondeu), `senha` (recusou a senha) ou `recusou`
-    (o Offload respondeu que não dá, com o texto dele)."""
+    """`codigo`: `ausente` (não instalado), `fechado` (não respondeu), `controle` (interruptor desligado),
+    `senha` (recusou a senha) ou `recusou` (o Offload respondeu que não dá, com o texto dele)."""
 
     def __init__(self, codigo: str, texto: str):
         super().__init__(texto)
         self.codigo = codigo
-
-
-def _url() -> str:
-    return os.environ.get("OFFLOAD_URL") or URL_PADRAO
 
 
 def _pastas_de_dados() -> list[Path]:
@@ -54,18 +59,56 @@ def _pastas_de_dados() -> list[Path]:
     return [base / nome for nome in NOMES_DO_APP]
 
 
-def _senha() -> str:
-    direta = os.environ.get("OFFLOAD_SENHA")
-    if direta:
-        return direta
+def _json_de(nome: str) -> dict:
     for pasta in _pastas_de_dados():
         try:
-            valor = json.loads((pasta / ARQUIVO_DA_SENHA).read_text(encoding="utf-8")).get("senha")
-        except (OSError, ValueError, AttributeError):
+            d = json.loads((pasta / nome).read_text(encoding="utf-8"))
+        except (OSError, ValueError):
             continue
-        if isinstance(valor, str) and valor:
-            return valor
-    return ""
+        if isinstance(d, dict):
+            return d
+    return {}
+
+
+def _neste_computador(url: str) -> bool:
+    try:
+        return urlsplit(url).scheme == "http" and urlsplit(url).hostname in ("127.0.0.1", "localhost")
+    except ValueError:
+        return False
+
+
+def _conexao() -> tuple[str, str]:
+    """(endereço do /mcp, senha), relidos a cada pedido: o arquivo some quando o interruptor desliga e muda
+    quando a senha é trocada."""
+    conexao = _json_de(ARQUIVO_DA_CONEXAO)
+    url = os.environ.get("OFFLOAD_URL") or str(conexao.get("url") or "")
+    if not _neste_computador(url):
+        url = URL_PADRAO
+    senha = os.environ.get("OFFLOAD_SENHA") or conexao.get("senha") or _json_de(ARQUIVO_DA_SENHA).get("senha")
+    return url, senha if isinstance(senha, str) else ""
+
+
+def _url() -> str:
+    return _conexao()[0]
+
+
+def status_do_app() -> dict | None:
+    """O `/status` do Offload aberto: `{versao, api, controle}`. `{}` se quem respondeu é um Offload antigo, sem
+    `/status`; None se ninguém respondeu ou se quem está na porta não é o Offload."""
+    try:
+        r = httpx.get(_url().rsplit("/", 1)[0] + "/status", timeout=3)
+    except httpx.HTTPError:
+        return None
+    if r.status_code == 404:
+        return {}
+    try:
+        d = r.json() if r.status_code == 200 else None
+    except ValueError:
+        d = None
+    if not isinstance(d, dict) or d.get("app") != APP:
+        return None
+    return {"versao": str(d.get("versao") or ""), "api": d.get("api") if isinstance(d.get("api"), int) else 0,
+            "controle": bool(d.get("controle"))}
 
 
 def instalado() -> bool:
@@ -98,22 +141,24 @@ def _resposta(r: httpx.Response) -> dict:
 
 def chamar(ferramenta: str, argumentos: dict | None = None, prazo: float = 15):
     """Chama um comando do Offload e devolve o que ele respondeu (já como dict). Levanta `Erro`."""
-    senha = _senha()
+    url, senha = _conexao()
     if not senha:
-        raise Erro("ausente" if not instalado() else "senha",
-                   "Offload não encontrado neste computador." if not instalado()
-                   else "Abra o Offload uma vez para ele criar a senha do controle.")
+        if not instalado():
+            raise Erro("ausente", "Offload não encontrado neste computador.")
+        raise Erro("controle", "Controle desligado no Offload.")
     corpo = {"jsonrpc": "2.0", "id": 1, "method": "tools/call",
              "params": {"name": ferramenta, "arguments": argumentos or {}}}
     try:
-        r = httpx.post(_url(), json=corpo, timeout=prazo, headers={
+        r = httpx.post(url, json=corpo, timeout=prazo, headers={
             "Authorization": f"Bearer {senha}", "Accept": "application/json, text/event-stream"})
     except httpx.TimeoutException:
         raise Erro("fechado", "O Offload demorou demais para responder.") from None
     except httpx.HTTPError:
-        raise Erro("fechado", "Offload fechado ou com o controle desligado.") from None
+        raise Erro("fechado", "Offload fechado.") from None
+    if r.status_code == 403:
+        raise Erro("controle", "Controle desligado no Offload.")
     if r.status_code == 401:
-        raise Erro("senha", "O Offload recusou a senha. Feche e abra o Offload.")
+        raise Erro("senha", "O Offload recusou a senha.")
     if r.status_code != 200:
         raise Erro("recusou", f"O Offload respondeu com o erro {r.status_code}.")
     msg = _resposta(r)
@@ -155,12 +200,22 @@ def _job(j: dict) -> dict:
 
 def estado() -> dict:
     """Tudo que a aba precisa de uma vez: se o Offload está aí e os jobs (ativos e os concluídos de hoje)."""
-    base = {"instalado": instalado(), "ligado": False, "motivo": "", "codigo": "", "jobs": []}
+    base = {"instalado": instalado(), "aberto": False, "ligado": False, "motivo": "", "codigo": "", "versao": "",
+            "mais_novo": False, "jobs": []}
+    app = status_do_app()
+    if app is None:
+        if not base["instalado"]:
+            return {**base, "motivo": "Offload não encontrado neste computador.", "codigo": "ausente"}
+        return {**base, "motivo": "Offload fechado.", "codigo": "fechado"}
+    # `mais_novo`: o Offload já tem comandos que esta ponte ainda não conhece (o que existe segue funcionando).
+    base.update(instalado=True, aberto=True, versao=app.get("versao", ""), mais_novo=app.get("api", 0) > API_CONHECIDA)
+    if app and not app["controle"]:
+        return {**base, "motivo": "Controle desligado no Offload.", "codigo": "controle"}
     try:
         r = chamar("status", prazo=6)
     except Erro as e:
         return {**base, "motivo": str(e), "codigo": e.codigo}
-    return {**base, "instalado": True, "ligado": True, "jobs": [_job(j) for j in r.get("jobs") or []]}
+    return {**base, "ligado": True, "jobs": [_job(j) for j in r.get("jobs") or []]}
 
 
 def cartoes() -> list[dict]:

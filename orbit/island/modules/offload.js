@@ -112,8 +112,10 @@ Orbit.register({
     const d = this.data, topo = this.view.querySelector('#of-topo'), jobs = this.view.querySelector('#of-jobs'), feitos = this.view.querySelector('#of-feitos');
     if (!d) { topo.innerHTML = this.failed ? failNote('o Offload') : '<div class="skel" style="height:56px"></div>'; return; }
     if (!d.ligado) {
+      // O Offload diz o que falta: não instalado, fechado ou com o interruptor de controle desligado.
+      const titulo = { ausente: 'Offload não instalado', fechado: 'Offload fechado', controle: 'Controle desligado no Offload' }[d.codigo];
       topo.innerHTML = `<div class="card row"><span style="color:var(--dim);display:flex">${icon('download', 20)}</span>
-        <div style="flex:1;min-width:0"><div class="title" style="font-size:13.5px">${d.instalado ? 'Offload fora do ar' : 'Offload não instalado'}</div><div class="faint">${esc(d.motivo)}</div></div>
+        <div style="flex:1;min-width:0"><div class="title" style="font-size:13.5px">${titulo || 'Offload fora do ar'}</div><div class="faint">${esc(titulo ? (d.versao ? 'Versão ' + d.versao : '') : d.motivo)}</div></div>
         <button class="btn sm" data-of="atualizar">Tentar de novo</button></div>`;
       jobs.innerHTML = feitos.innerHTML = '';
       this.view.querySelector('#of-cartoes').innerHTML = '';

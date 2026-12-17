@@ -1,8 +1,10 @@
 """Um Offload de mentira, para testar a ponte (`friday/offload.py`) sem o app e sem cartão nenhum.
 
-Responde como o servidor de automação do Offload responde (lido no código dele, `src/main/mcp/`): só `POST /mcp`,
-senha no cabeçalho `Authorization: Bearer`, 401 sem a senha certa, 403 se vier `Origin`, 405 para outro método, e
-a resposta como um fluxo com um único evento. Os cinco comandos devolvem os mesmos campos. Tudo aqui é inventado.
+Responde como o servidor de automação do Offload 1.2.2 responde (lido no código dele, `src/main/mcp/`):
+`GET /status` sem senha (`{app, versao, api, controle}`) e `POST /mcp` com a senha no cabeçalho
+`Authorization: Bearer`. 403 se vier `Origin`, se o `Host` não for deste computador ou se o interruptor estiver
+desligado; 401 sem a senha certa; 405 para outro método. A resposta do `/mcp` vem como um fluxo com um único evento.
+`antigo=True` imita o Offload até 1.2.1, que não tinha `/status`. Os cinco comandos devolvem os mesmos campos. Tudo aqui é inventado.
 
 Também roda sozinho, para ver a aba na tela:
 
@@ -23,8 +25,10 @@ SENHA = "senha-de-teste"
 
 
 class OffloadFalso:
-    def __init__(self, senha: str = SENHA, porta: int = 0, anda_sozinho: bool = False, em_json: bool = False):
+    def __init__(self, senha: str = SENHA, porta: int = 0, anda_sozinho: bool = False, em_json: bool = False,
+                 antigo: bool = False):
         self.senha, self.anda_sozinho, self.em_json = senha, anda_sozinho, em_json
+        self.antigo, self.controle, self.app, self.versao, self.api = antigo, True, "movid-offload", "1.2.2", 1
         self.cartoes = [
             {"origem": "/Volumes/CARTAO_A", "descricao": "Leitor de teste", "removivel": True, "rotulo": "A001",
              "copiado_antes": "2026-01-02", "em_job_ativo": False},
@@ -51,13 +55,32 @@ class OffloadFalso:
                 self.end_headers()
                 self.wfile.write(corpo)
 
+            def _barrado(self) -> bool:
+                """Página de navegador (Origin) e nome que não é deste computador (Host) levam 403."""
+                porta = self.server.server_address[1]
+                if self.headers.get("Origin") is not None or self.headers.get("Host") not in (f"127.0.0.1:{porta}", f"localhost:{porta}"):
+                    self._fim(403)
+                    return True
+                return False
+
             def do_GET(self):
-                self._fim(404 if self.path.split("?")[0] != "/mcp" else 405)
+                caminho = self.path.split("?")[0]
+                if caminho == "/status" and not ponte.antigo:
+                    if self._barrado():
+                        return
+                    corpo = json.dumps({"app": ponte.app, "versao": ponte.versao, "api": ponte.api, "controle": ponte.controle})
+                    return self._fim(200, corpo.encode(), "application/json")
+                self._fim(405 if caminho == "/mcp" else 404)
 
             def do_POST(self):
-                if self.path.split("?")[0] != "/mcp":
+                caminho = self.path.split("?")[0]
+                if caminho == "/status" and not ponte.antigo:
+                    return self._fim(405)
+                if caminho != "/mcp":
                     return self._fim(404)
-                if self.headers.get("Origin") is not None:
+                if self._barrado():
+                    return
+                if not ponte.controle:
                     return self._fim(403)
                 auth = self.headers.get("Authorization") or ""
                 if not auth.startswith("Bearer ") or auth[7:] != ponte.senha:

@@ -22,7 +22,8 @@ class TesteOffload(unittest.TestCase):
 
     def test_estado_sem_job_e_com_job(self):
         e = offload.estado()
-        self.assertEqual((e["instalado"], e["ligado"], e["jobs"], e["motivo"]), (True, True, [], ""))
+        self.assertEqual((e["instalado"], e["aberto"], e["ligado"], e["jobs"], e["motivo"]), (True, True, True, [], ""))
+        self.assertEqual((e["versao"], e["mais_novo"]), ("1.2.2", False))
         offload.comecar("/Volumes/CARTAO_A", ["/Volumes/SSD_TESTE"], " 123_26_01 ", "PROJETO TESTE")
         j = offload.estado()["jobs"][0]
         self.assertEqual((j["nome"], j["rolo"], j["estado"], j["ativo"], j["pct"], j["arquivos"]),
@@ -71,29 +72,64 @@ class TesteOffload(unittest.TestCase):
     def test_senha_errada_fechado_e_ausente(self):
         os.environ["OFFLOAD_SENHA"] = "outra"
         e = offload.estado()
-        self.assertEqual((e["ligado"], e["codigo"]), (False, "senha"))
+        self.assertEqual((e["aberto"], e["ligado"], e["codigo"]), (True, False, "senha"))
         self.assertNotIn("outra", json.dumps(e))                        # a senha não aparece em resposta nenhuma
         os.environ["OFFLOAD_SENHA"] = SENHA
         self.falso.parar()
         e = offload.estado()
-        self.assertEqual((e["instalado"], e["ligado"], e["codigo"], e["jobs"]), (True, False, "fechado", []))
+        self.assertEqual((e["instalado"], e["aberto"], e["ligado"], e["codigo"], e["jobs"]), (True, False, False, "fechado", []))
         self.falso = OffloadFalso()                                     # para o tearDown ter o que parar
         os.environ.pop("OFFLOAD_SENHA")
         os.environ.pop("OFFLOAD_URL")
         with tempfile.TemporaryDirectory() as t, mock.patch.object(offload, "_pastas_de_dados", return_value=[Path(t) / "nada"]), \
-                mock.patch.object(offload.Path, "exists", return_value=False):
+                mock.patch.object(offload.Path, "exists", return_value=False), \
+                mock.patch.object(offload, "status_do_app", return_value=None):
             e = offload.estado()
         self.assertEqual((e["instalado"], e["ligado"], e["codigo"]), (False, False, "ausente"))
 
-    def test_senha_vem_do_arquivo_do_offload(self):
+    def test_interruptor_desligado_e_dito_como_tal(self):
+        self.falso.controle = False
+        e = offload.estado()
+        self.assertEqual((e["aberto"], e["ligado"], e["codigo"], e["versao"]), (True, False, "controle", "1.2.2"))
+        self.assertEqual(self.falso.pedidos, [])                        # nem tenta o /mcp
+        with self.assertRaises(offload.Erro) as erro:
+            offload.cartoes()
+        self.assertEqual(erro.exception.codigo, "controle")
+
+    def test_status_confere_quem_esta_na_porta_e_avisa_de_comandos_novos(self):
+        self.assertEqual(offload.status_do_app(), {"versao": "1.2.2", "api": 1, "controle": True})
+        self.falso.api = 2
+        self.assertTrue(offload.estado()["mais_novo"])
+        self.falso.app = "outro-programa"
+        self.assertIsNone(offload.status_do_app())
+        self.assertEqual(offload.estado()["codigo"], "fechado")
+
+    def test_offload_antigo_sem_status_continua_funcionando(self):
+        self.falso.parar()
+        self.falso = OffloadFalso(antigo=True)
+        os.environ["OFFLOAD_URL"] = self.falso.url
+        self.assertEqual(offload.status_do_app(), {})
+        e = offload.estado()
+        self.assertEqual((e["aberto"], e["ligado"], e["versao"]), (True, True, ""))
+
+    def test_conexao_vem_do_arquivo_do_offload(self):
         os.environ.pop("OFFLOAD_SENHA")
+        os.environ.pop("OFFLOAD_URL")
         with tempfile.TemporaryDirectory() as t:
             pasta = Path(t) / "Movid Offload"
+            pasta.mkdir()
             with mock.patch.object(offload, "_pastas_de_dados", return_value=[Path(t) / "outra", pasta]):
-                pasta.mkdir()
-                self.assertEqual(offload.estado()["codigo"], "senha")   # o app existe, mas ainda não criou a senha
-                (pasta / offload.ARQUIVO_DA_SENHA).write_text(json.dumps({"senha": SENHA}), encoding="utf-8")
+                self.assertEqual(offload._conexao(), (offload.URL_PADRAO, ""))  # interruptor desligado: sem arquivo
+                (pasta / offload.ARQUIVO_DA_SENHA).write_text(json.dumps({"senha": "antiga"}), encoding="utf-8")
+                self.assertEqual(offload._conexao(), (offload.URL_PADRAO, "antiga"))  # Offload até 1.2.1
+                (pasta / offload.ARQUIVO_DA_CONEXAO).write_text(json.dumps(
+                    {"url": self.falso.url, "senha": SENHA, "versao": "1.2.2", "api": 1}), encoding="utf-8")
+                self.assertEqual(offload._conexao(), (self.falso.url, SENHA))
                 self.assertTrue(offload.estado()["ligado"])
+                # Endereço de fora deste computador no arquivo: a senha não vai para lá.
+                (pasta / offload.ARQUIVO_DA_CONEXAO).write_text(json.dumps(
+                    {"url": "http://exemplo.invalid:47821/mcp", "senha": SENHA}), encoding="utf-8")
+                self.assertEqual(offload._conexao(), (offload.URL_PADRAO, SENHA))
 
 
 if __name__ == "__main__":

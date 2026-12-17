@@ -240,15 +240,18 @@ Offload (`friday/offload.py` fala com ele, `orbit/island/modules/offload.js` é 
   acompanha na pílula, avisa quando termina e ejeta. É o que a automação do Offload oferece hoje: `listar_cartoes`,
   `listar_destinos`, `comecar_job`, `status` e `ejetar_cartao`. Decupagem com IA e montagem no DaVinci continuam só
   na tela do Offload, porque ele não as oferece por automação.
-- **Para ligar:** no Offload, Ajustes › "Controle pelo Claude". Com ele desligado ou o Offload fechado, a aba mostra
-  "Offload fora do ar".
-- **Senha:** é a do Offload (`mcp-senha.json`, nos dados dele). O Orbit lê de lá a cada pedido e não copia nem
-  escreve em log. `OFFLOAD_SENHA` e `OFFLOAD_URL` no `.env` trocam a senha e o endereço (uso dos testes).
+- **Para ligar:** no Offload (1.2.2 em diante), Configurações › "Deixar o Claude Code e o Orbit controlarem o
+  Offload". A aba diz o que falta: "Offload não instalado", "Offload fechado" ou "Controle desligado no Offload".
+- **Como o Orbit acha o Offload:** `GET /status` (sem senha) diz que ele está aberto, a versão e se o interruptor
+  está ligado. Com o interruptor ligado, o Offload mantém o `conexao.json` nos dados dele, com o endereço e a
+  senha; o Orbit lê esse arquivo a cada pedido, não copia nem escreve em log, e só manda a senha para este
+  computador. Ninguém copia senha à mão. `OFFLOAD_SENHA` e `OFFLOAD_URL` no `.env` são só para os testes.
 - **Testes:** `tests/test_offload.py`, contra um Offload de mentira (`tests/offload_falso.py`, que também roda
   sozinho com `python -m tests.offload_falso` para ver a aba na tela). Ainda não foi testado com o Offload de
   verdade.
 - **Quando o Offload mudar:** os nomes e os campos dos comandos estão em `src/main/mcp/ferramentas.ts` do
-  repositório dele. Comando novo lá vira função nova em `friday/offload.py`.
+  repositório dele, e o `api` do `/status` sobe quando eles mudam (a ponte conhece o `api` 1). Comando novo lá vira
+  função nova em `friday/offload.py`.
 
 ## Música e Som
 - **Música**: mostra o que está tocando em qualquer player (Spotify, Música, YouTube no navegador) e controla
