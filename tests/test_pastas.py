@@ -738,6 +738,17 @@ class TesteComandos(Base):
             self.assertIsNone(pastas.descobrir_raiz())
         pastas.esquecer_raiz()
 
+
+    def test_rede_ligadas_primeiro_depois_as_outras_pastas_do_mesmo_servidor(self):
+        ligadas = ["\\\\servidor-teste\\Publico", "\\\\SERVIDOR-TESTE\\publico\\", "\\\\outro-teste\\Arquivo", "X:"]
+        pastas_de = {"servidor-teste": ["Publico", "Trabalhos"], "outro-teste": []}
+        with mock.patch.object(pastas, "_ligacoes_de_rede", return_value=ligadas), \
+                mock.patch.object(pastas, "_pastas_do_servidor", side_effect=lambda s: pastas_de[s]):
+            self.assertEqual(pastas._candidatos_de_rede(), [
+                "\\\\servidor-teste\\Publico", "\\\\outro-teste\\Arquivo", "\\\\servidor-teste\\Trabalhos"])
+        with mock.patch.object(pastas, "_ligacoes_de_rede", return_value=[]):
+            self.assertEqual(pastas._candidatos_de_rede(), [])
+
     def test_mensagens_de_erro_iguais_as_do_rust(self):
         casos = [
             (Erro("PastaLivreSumiu", "/V/SSD/x"), "A pasta escolhida não está mais disponível:\n\n/V/SSD/x\n\nConfira se o SSD está conectado."),

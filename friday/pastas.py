@@ -1226,9 +1226,106 @@ def previa_de(ctx: Contexto, local: str, nome: str, template: Template) -> dict:
 # ======================================================================================
 
 
-def _candidatos() -> list[Path]:
+def _ligacoes_de_rede() -> list[str]:
+    """Windows: as pastas de rede a que este computador já está ligado (`\\\\servidor\\pasta`), com ou sem letra de
+    unidade. É a lista do `net use`, lida direto do sistema. Em rede local ou por VPN dá no mesmo: se o Windows
+    está ligado ao servidor, a pasta aparece aqui."""
+    if os.name != "nt":
+        return []
+    import ctypes
+    from ctypes import wintypes
+
+    class Recurso(ctypes.Structure):
+        _fields_ = [("escopo", wintypes.DWORD), ("tipo", wintypes.DWORD), ("exibicao", wintypes.DWORD),
+                    ("uso", wintypes.DWORD), ("local", wintypes.LPWSTR), ("remoto", wintypes.LPWSTR),
+                    ("comentario", wintypes.LPWSTR), ("provedor", wintypes.LPWSTR)]
+
+    achadas: list[str] = []
+    try:
+        mpr = ctypes.WinDLL("mpr")
+        mpr.WNetOpenEnumW.argtypes = [wintypes.DWORD, wintypes.DWORD, wintypes.DWORD, ctypes.c_void_p,
+                                      ctypes.POINTER(wintypes.HANDLE)]
+        mpr.WNetEnumResourceW.argtypes = [wintypes.HANDLE, ctypes.POINTER(wintypes.DWORD), ctypes.c_void_p,
+                                          ctypes.POINTER(wintypes.DWORD)]
+        mpr.WNetCloseEnum.argtypes = [wintypes.HANDLE]
+        h = wintypes.HANDLE()
+        if mpr.WNetOpenEnumW(1, 1, 0, None, ctypes.byref(h)) != 0:  # ligadas agora, só discos
+            return []
+        try:
+            buf = ctypes.create_string_buffer(32768)
+            while True:
+                quantos, tamanho = wintypes.DWORD(0xFFFFFFFF), wintypes.DWORD(len(buf))
+                if mpr.WNetEnumResourceW(h, ctypes.byref(quantos), buf, ctypes.byref(tamanho)) != 0:
+                    break
+                itens = ctypes.cast(buf, ctypes.POINTER(Recurso))
+                achadas += [itens[i].remoto for i in range(quantos.value) if itens[i].remoto]
+        finally:
+            mpr.WNetCloseEnum(h)
+    except (OSError, AttributeError):
+        pass
+    return achadas
+
+
+def _pastas_do_servidor(servidor: str) -> list[str]:
+    """Windows: as pastas que um servidor compartilha (só as de disco, sem as administrativas). Vazio se ele não
+    responde ou não deixa listar."""
+    if os.name != "nt":
+        return []
+    import ctypes
+    from ctypes import wintypes
+
+    class Pasta(ctypes.Structure):
+        _fields_ = [("nome", wintypes.LPWSTR), ("tipo", wintypes.DWORD), ("comentario", wintypes.LPWSTR)]
+
+    nomes: list[str] = []
+    try:
+        net = ctypes.WinDLL("netapi32")
+        net.NetShareEnum.argtypes = [wintypes.LPWSTR, wintypes.DWORD, ctypes.POINTER(ctypes.c_void_p), wintypes.DWORD,
+                                     ctypes.POINTER(wintypes.DWORD), ctypes.POINTER(wintypes.DWORD), ctypes.c_void_p]
+        net.NetApiBufferFree.argtypes = [ctypes.c_void_p]
+        buf, lidas, total = ctypes.c_void_p(), wintypes.DWORD(), wintypes.DWORD()
+        if net.NetShareEnum(servidor, 1, ctypes.byref(buf), 0xFFFFFFFF, ctypes.byref(lidas), ctypes.byref(total),
+                            None) != 0:
+            return []
+        try:
+            itens = ctypes.cast(buf, ctypes.POINTER(Pasta))
+            nomes = [itens[i].nome for i in range(lidas.value) if itens[i].tipo == 0 and itens[i].nome]
+        finally:
+            net.NetApiBufferFree(buf)
+    except (OSError, AttributeError):
+        pass
+    return nomes
+
+
+def _candidatos_de_rede() -> list[str]:
+    """Onde procurar o servidor quando nenhuma letra de unidade leva a ele: primeiro as pastas de rede já ligadas,
+    depois as outras pastas dos mesmos servidores (a pessoa abriu uma pasta do servidor, mas não a dos projetos)."""
+    ligadas = [l.rstrip("\\") for l in _ligacoes_de_rede() if l.startswith("\\\\") and l.count("\\") >= 3]
+    vistas, saida = set(), []
+
+    def entra(caminho: str) -> None:
+        if caminho.lower() not in vistas:
+            vistas.add(caminho.lower())
+            saida.append(caminho)
+
+    for l in ligadas:
+        entra(l)
+    for servidor in dict.fromkeys(l.split("\\")[2].lower() for l in ligadas):
+        for nome in _pastas_do_servidor(servidor):
+            entra(f"\\\\{servidor}\\{nome}")
+    return saida
+
+
+def _candidatos():
     if os.name == "nt":
-        return [Path(f"{letra}:\\") for letra in "DEFGHIJKLMNOPQRSTUVWXYZ"]
+        # Primeiro as letras de unidade. A rede só é consultada se nenhuma letra levar ao servidor.
+        yield from (Path(f"{letra}:\\") for letra in "DEFGHIJKLMNOPQRSTUVWXYZ")
+        yield from (Path(c + "\\") for c in _candidatos_de_rede())
+        return
+    yield from _candidatos_do_mac()
+
+
+def _candidatos_do_mac() -> list[Path]:
     v: list[Path] = []
     try:
         with os.scandir("/Volumes") as varredura:
@@ -1247,8 +1344,8 @@ def _candidatos() -> list[Path]:
 
 
 def descobrir_raiz(salvo=None) -> Path | None:
-    """Procura `CLIENTES` num caminho salvo, depois em cada volume montado (`/Volumes/*` no Mac,
-    letras de unidade no Windows). Ignora o link do disco do sistema."""
+    """Procura `CLIENTES` num caminho salvo, depois em cada volume montado (`/Volumes/*` no Mac; no Windows,
+    letras de unidade e depois as pastas de rede já ligadas). Ignora o link do disco do sistema."""
     # Para testes e desenvolvimento: aponta para um servidor falso, nunca para o JOBS.
     p = os.environ.get("GERADOR_RAIZ")
     if p is not None:

@@ -70,7 +70,9 @@ Nada de chave, token ou dado da empresa entra no repositório, que é público.
 - **Google:** sem o `google.json` o botão "Entrar com Google" avisa que falta o app. Leve o arquivo por um meio seu
   e escolha em Configurações › Permissões › Google Agenda, ou ponha na pasta de `ORBIT_EQUIPE_DIR`.
 - **Monday:** cada pessoa conecta a própria conta. Sem a pasta da equipe, o Orbit procura os quadros pelo nome.
-- **Servidor de projetos:** a aba Pastas procura a pasta `CLIENTES` nas unidades montadas.
+- **Servidor de projetos:** a aba Pastas procura a pasta `CLIENTES` nas unidades montadas. No Windows: primeiro nas letras de
+  unidade; se nenhuma levar ao servidor, nas pastas de rede a que o computador já está ligado (a lista do `net use`)
+  e nas outras pastas dos mesmos servidores. Rede local ou VPN dá no mesmo: vale o que o Windows está enxergando.
 
 Para desenvolver sem tocar em nada real:
 
