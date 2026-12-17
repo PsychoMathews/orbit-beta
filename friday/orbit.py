@@ -193,7 +193,7 @@ async def mute(request: web.Request) -> web.Response:
 
 async def prefs(request: web.Request) -> web.Response:
     """Preferências de Configurações que valem no bot: {"claudeDone": bool, "resolveLicense": bool,
-    "mic": nome do microfone ou "", "equipe": {id, nome, pasta, compartilhar, remoto}}. A ilha manda ao conectar e a cada mudança."""
+    "mic": nome do microfone ou "", "equipe": {id, nome, pasta, compartilhar}}. A ilha manda ao conectar e a cada mudança."""
     from . import claude_watch, resolve_license
     body = await request.json() if request.can_read_body else {}
     if "claudeDone" in body:

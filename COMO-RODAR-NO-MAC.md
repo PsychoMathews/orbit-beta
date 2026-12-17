@@ -241,10 +241,12 @@ fora da pasta de dados. Os testes ficam em `tests/test_logagem.py`.
 ## Painel
 - **Configurações** abrem dentro do painel (engrenagem), não mais numa janela à parte.
 - **Layout do painel** (Configurações > Ilha): abas em cima ou menu lateral com os recursos em lista.
-- **Acesso remoto** (Configurações > Equipe, "Este computador é de acesso remoto"): para o computador de casa, com
-  a mesma sigla da estação. A equipe vê o nome do computador com a sigla entre parênteses, e o status vai para um
-  arquivo próprio, sem tomar o lugar do Orbit da estação. Em casa a pasta da equipe precisa estar ao alcance (VPN
-  ligada); no Windows, se o nome do servidor não abrir pela VPN, aponte "Pasta da equipe" para o endereço dele.
+- **Acesso remoto**: não tem opção para ligar. Com a mesma sigla da estação, o Orbit de casa percebe sozinho que
+  chega ao servidor por VPN (o caminho até ele sai por outra rede) e a equipe vê o nome do computador com a sigla
+  entre parênteses. O status vai para um arquivo próprio, sem tomar o lugar do Orbit da estação. Parte do princípio
+  de que as estações ficam na mesma rede do servidor; numa rede diferente disso, `ORBIT_EQUIPE_REMOTO=1` ou `0` no
+  `.env` decide à mão. No Windows, se o nome do servidor não abrir pela VPN, aponte "Pasta da equipe" para o
+  endereço dele.
 - **Modo fácil** (Configurações > Ilha, desligado por padrão): as Configurações mostram só o rótulo de cada opção e o
   estado real (conectado, erro, o que falta). Ligado, voltam a explicação de cada opção, a introdução de cada página
   e as dicas. Texto novo de ajuda entra com a classe `ajuda` (ou a função `ajuda()` em `settings.js`); aviso e estado não.

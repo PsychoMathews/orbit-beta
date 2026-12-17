@@ -8,9 +8,10 @@ Não há servidor novo nem internet: basta todo mundo enxergar a mesma pasta (o 
 - O que vai no arquivo: sigla, nome, projeto, timeline, página do Resolve, render em andamento e estado da licença.
   Quem conectou o Monday também publica em qual vídeo disse estar (`monday.py`).
   Nada de teclas, telas, arquivos ou tempo parado.
-- Acesso remoto (Configurações > Equipe, "Este computador é de acesso remoto"): a sigla é da estação da ilha, e em
-  casa a pessoa está em outro computador. Com a opção ligada, o status vai para um arquivo próprio
-  (`status/<SIGLA>--<COMPUTADOR>.json`), para não brigar com o Orbit da estação, e a equipe vê "COMPUTADOR (SIGLA)".
+- Acesso remoto: a sigla é da estação da ilha, e em casa a pessoa está em outro computador. O Orbit percebe
+  sozinho (`_detectar_remoto`): se o caminho até o servidor da pasta sai por outra rede que não a dele, é VPN.
+  Aí o status vai para um arquivo próprio (`status/<SIGLA>--<COMPUTADOR>.json`), para não brigar com o Orbit da
+  estação, e a equipe vê "COMPUTADOR (SIGLA)". Ninguém liga nem desliga isso à mão.
 - A gravação é atômica (arquivo temporário + troca de nome), para ninguém ler um arquivo pela metade.
 - Quem para de gravar há mais de `VIVO` segundos aparece como fora do ar. Os relógios das máquinas precisam estar
   certos (o normal, com hora automática); uma diferença de até `VIVO` segundos não atrapalha.
@@ -24,6 +25,7 @@ import logging
 import os
 import re
 import socket
+import subprocess
 import sys
 import time
 from pathlib import Path
@@ -42,7 +44,10 @@ VERSAO = 1
 PAGINAS = {"media": "Media", "cut": "Cut", "edit": "Edit", "fusion": "Fusion", "color": "Color",
            "fairlight": "Fairlight", "deliver": "Deliver"}
 
-_cfg = {"id": "", "nome": "", "pasta": "", "compartilhar": True, "remoto": False}
+REDE_VALE = 60     # segundos que vale a última conferência de "estou em casa, pela VPN?"
+
+_cfg = {"id": "", "nome": "", "pasta": "", "compartilhar": True}
+_rede = {"quando": 0.0, "remoto": False}
 _gravado = {"texto": "", "quando": 0.0, "arquivo": None}
 _estado = {"erro": "", "desde_chave": None, "desde": 0.0}
 _cache = {"quando": 0.0, "pessoas": []}
@@ -59,9 +64,59 @@ def maquina() -> str:
     return socket.gethostname().split(".")[0]
 
 
+def _servidor() -> str:
+    """O computador onde mora a pasta da equipe (nome ou endereço), ou "" quando ela é uma pasta deste computador."""
+    p = str(pasta())
+    if p.startswith(("\\\\", "//")):                    # Windows: \\servidor\volume\...
+        return p.replace("/", "\\").lstrip("\\").split("\\")[0]
+    if sys.platform == "darwin" and p.startswith("/Volumes/"):
+        volume = "/".join(p.split("/")[:3])
+        try:                                            # Mac: //usuario@servidor/volume on /Volumes/volume (smbfs, ...)
+            saida = subprocess.run(["mount"], capture_output=True, text=True, timeout=3).stdout
+        except (OSError, subprocess.SubprocessError):
+            return ""
+        for linha in saida.splitlines():
+            m = re.match(r"//(?:[^@/]*@)?([^/:]+)(?::\d+)?/\S* on (.+?) \(", linha)
+            if m and m.group(2) == volume:
+                return m.group(1)
+    return ""
+
+
+def _detectar_remoto() -> bool:
+    """Este computador chega ao servidor da pasta por VPN? Pergunta ao sistema por qual endereço ele sairia para
+    falar com o servidor (nada é enviado): na produtora é um endereço da mesma rede do servidor; em casa, pela VPN,
+    é o do túnel ou o da rede de casa. Parte do princípio de que as estações ficam na mesma rede do servidor."""
+    forcado = os.environ.get("ORBIT_EQUIPE_REMOTO")     # rede fora do comum: 1 ou 0 decide à mão
+    if forcado in ("0", "1"):
+        return forcado == "1"
+    host = _servidor()
+    if not host:
+        return False
+    try:
+        ip = socket.gethostbyname(host)
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+            s.connect((ip, 445))
+            meu = s.getsockname()[0]
+    except OSError:
+        return False
+    if ip.startswith("127.") or meu == ip:
+        return False
+    return ip.split(".")[:3] != meu.split(".")[:3]
+
+
+def remoto() -> bool:
+    """A última resposta de `_detectar_remoto`. Quem refaz a conta é `publicar`, que roda fora do laço principal
+    (descobrir o endereço do servidor pode demorar alguns segundos sem rede)."""
+    return _rede["remoto"]
+
+
+def _conferir_rede(agora: float) -> None:
+    if agora - _rede["quando"] >= REDE_VALE or agora < _rede["quando"]:
+        _rede.update(quando=agora, remoto=_detectar_remoto())
+
+
 def configurar(dados: dict) -> dict:
-    """Aplica o que veio das Configurações. Trocar de sigla, parar de compartilhar ou ligar/desligar o acesso remoto
-    tira o arquivo antigo."""
+    """Aplica o que veio das Configurações. Trocar de sigla ou parar de compartilhar tira o arquivo antigo."""
     antes = _arquivo() if compartilhando() else None
     if "id" in dados:
         _cfg["id"] = _sigla(dados["id"])
@@ -71,8 +126,8 @@ def configurar(dados: dict) -> dict:
         _cfg["pasta"] = str(dados["pasta"] or "").strip()
     if "compartilhar" in dados:
         _cfg["compartilhar"] = bool(dados["compartilhar"])
-    if "remoto" in dados:
-        _cfg["remoto"] = bool(dados["remoto"])
+    if "pasta" in dados:
+        _rede["quando"] = 0.0  # outra pasta pode ser outro servidor: confere a rede de novo
     agora = _arquivo() if compartilhando() else None
     if antes is not None and antes != agora:
         _apagar(antes)
@@ -102,16 +157,20 @@ def resumo() -> dict:
     """O bastante para as abas dizerem, à vista, se este Orbit está publicando e como quem."""
     return {"id": _cfg["id"], "nome": _cfg["nome"], "compartilhando": compartilhando(),
             "ligado": bool(_cfg["compartilhar"]), "pasta": str(pasta()), "erro": _estado["erro"],
-            "remoto": bool(_cfg["remoto"]), "maquina": maquina()}
+            "remoto": remoto(), "maquina": maquina()}
 
 
 def _arquivo(sigla: str | None = None) -> Path:
     """O arquivo de status deste Orbit. No acesso remoto leva também o nome do computador: o Orbit da estação, se
     ficou ligado na ilha, continua dono do arquivo da sigla e os dois não se sobrescrevem."""
     nome = sigla or _cfg["id"]
-    if _cfg["remoto"]:
-        nome += "--" + (re.sub(r"[^A-Za-z0-9_-]", "", maquina()).upper()[:24] or "REMOTO")
+    if remoto():
+        nome += _sufixo_remoto()
     return pasta() / "status" / f"{nome}.json"
+
+
+def _sufixo_remoto() -> str:
+    return "--" + (re.sub(r"[^A-Za-z0-9_-]", "", maquina()).upper()[:24] or "REMOTO")
 
 
 def _apagar(arquivo: Path) -> None:
@@ -151,7 +210,7 @@ def montar(dv: dict, licenca: str = "", agora: float | None = None) -> dict:
         _estado.update(desde_chave=chave, desde=agora)
     return {"v": VERSAO, "id": _cfg["id"], "nome": _cfg["nome"], "maquina": maquina(),
             "t": round(agora), "desde": round(_estado["desde"]), "davinci": davinci, "licenca": licenca or "unknown",
-            **({"remoto": True} if _cfg["remoto"] else {}), **_extra}
+            **({"remoto": True} if remoto() else {}), **_extra}
 
 
 def publicar(dv: dict, licenca: str = "", agora: float | None = None) -> bool:
@@ -159,9 +218,17 @@ def publicar(dv: dict, licenca: str = "", agora: float | None = None) -> bool:
     if not compartilhando():
         return False
     agora = time.time() if agora is None else agora
+    _conferir_rede(agora)
     dados = montar(dv, licenca, agora)
     texto = json.dumps({k: v for k, v in dados.items() if k != "t"}, ensure_ascii=False, sort_keys=True)
     arquivo = _arquivo()
+    # Mudou de rede com o Orbit aberto (o notebook saiu da produtora, ou voltou): o arquivo que este Orbit vinha
+    # gravando sai. De volta à produtora, sai também o arquivo de acesso remoto deste computador, se sobrou.
+    velhos = [_gravado["arquivo"]] if _gravado["arquivo"] not in (None, arquivo) else []
+    if not remoto():
+        velhos.append(arquivo.with_name(f"{_cfg['id']}{_sufixo_remoto()}.json"))
+    for velho in velhos:
+        _apagar(velho)
     if texto == _gravado["texto"] and arquivo == _gravado["arquivo"] and agora - _gravado["quando"] < BATIDA:
         return False
     try:
@@ -207,11 +274,11 @@ def ler(agora: float | None = None) -> list[dict]:
         if agora - t > ESQUECER:
             continue
         sigla = _sigla(d.get("id")) or arquivo.stem.split("--")[0]
-        nome_maquina, remoto = str(d.get("maquina") or ""), bool(d.get("remoto"))
+        nome_maquina, de_fora = str(d.get("maquina") or ""), bool(d.get("remoto"))
         # "Eu" é este Orbit: a mesma sigla no mesmo lugar (a estação, ou este computador de acesso remoto).
-        eu = bool(_cfg["id"]) and sigla == _cfg["id"] and remoto == bool(_cfg["remoto"]) \
-            and (not remoto or nome_maquina == maquina())
-        pessoas.append({"id": sigla, "nome": str(d.get("nome") or ""), "maquina": nome_maquina, "remoto": remoto,
+        eu = bool(_cfg["id"]) and sigla == _cfg["id"] and de_fora == remoto() \
+            and (not de_fora or nome_maquina == maquina())
+        pessoas.append({"id": sigla, "nome": str(d.get("nome") or ""), "maquina": nome_maquina, "remoto": de_fora,
                         "t": t, "desde": d.get("desde") or t, "online": abs(agora - t) <= VIVO,
                         "eu": eu,
                         "davinci": d["davinci"], "licenca": str(d.get("licenca") or "unknown"),

@@ -148,7 +148,6 @@ const TEAM_OPTS = [
   text('team', 'id', 'Sua sigla', 'Como você aparece para a equipe, por exemplo SFO. Sem sigla o seu Orbit não publica nada.', { placeholder: 'SFO', max: 12, upper: true, width: 110 }),
   text('team', 'name', 'Seu nome', 'Aparece ao lado da sigla.', { placeholder: 'Nome', max: 40, width: 200 }),
   toggle('team', 'share', 'Compartilhar meu status do DaVinci', 'A equipe vê seu projeto aberto, a página do Resolve (Edit, Color, Fairlight…), se está renderizando e se a licença caiu. Desligado, você continua vendo os outros, mas não aparece.'),
-  toggle('team', 'remote', 'Este computador é de acesso remoto', 'Ligue no computador de casa, com a mesma sigla da sua estação. A equipe vê o nome dele com a sigla entre parênteses, por exemplo NOTEBOOK (SFO), e a estação da ilha continua aparecendo no lugar dela.'),
   text('team', 'folder', 'Pasta da equipe', 'A pasta no servidor que todos os Orbits usam. Em branco vale a padrão.', { placeholder: 'Padrão', max: 300, width: 260 }),
   { section: 'team', kind: 'teamStatus' },
 ];
